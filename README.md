@@ -12,8 +12,8 @@ Built in phases — see [PLAN.md](PLAN.md) for the full design and roadmap.
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Foundation: auth (JWT + refresh tokens), staff, roles & permissions, branches, settings, activity log, web shell | **Done** (Laravel) |
-| 1 | Catalogue & pricing (products, pack units, barcodes, price lists, distributor list import) | Next |
-| 2 | Inventory (batches, opening-stock import, min levels, adjustments, expiry) | |
+| 1 | Catalogue & pricing (products, pack units, barcodes, price lists, distributor list import, labels) | **Done** |
+| 2 | Inventory (batches, opening-stock import, min levels, adjustments, expiry) | Next |
 | 3 | Purchasing (reorder list, POs, goods received, returns, supplier ledger) | |
 | 4 | POS (scanner-first billing, returns, voids, cash closing, credit & corporate customers) | |
 | 5 | Dashboard & reports | |
@@ -46,6 +46,9 @@ cd frontend
 npm install
 npm run dev
 ```
+
+The demo seeder also adds a small catalogue (Panadol, Brufen, Augmentin…), two suppliers
+and main-list prices.
 
 Demo sign-ins (local only, password `password`):
 

@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { Buildings, ClockCounterClockwise, GearSix, House, Shield, Users } from '@phosphor-icons/react';
+import { Barcode, Buildings, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -13,13 +13,19 @@ export interface NavItem {
   group: NavGroup;
 }
 
-export type NavGroup = 'Home' | 'Sell' | 'Stock' | 'Insights' | 'Admin';
+export type NavGroup = 'Home' | 'Sell' | 'Catalogue' | 'Stock' | 'Insights' | 'Admin';
 /** Sidebar section order. */
-export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Stock', 'Insights', 'Admin'];
+export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'Insights', 'Admin'];
 
 /** Single source of truth for pages: drives the sidebar, the phone tab bar and route guards. */
 export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Home', permission: [], icon: House, mobileTab: true, group: 'Home' },
+  { path: '/products', label: 'Products', permission: ['products:view'], icon: Pill, mobileTab: true, group: 'Catalogue' },
+  { path: '/price-lists', label: 'Price lists', permission: ['products:view'], icon: Tag, group: 'Catalogue' },
+  { path: '/labels', label: 'Labels', permission: ['products:view'], icon: Barcode, group: 'Catalogue' },
+  { path: '/import', label: 'Import product list', permission: ['catalog:import'], icon: FileArrowUp, group: 'Catalogue' },
+  { path: '/suppliers', label: 'Suppliers', permission: ['suppliers:view', 'suppliers:manage'], icon: Truck, group: 'Catalogue' },
+  { path: '/catalogue-setup', label: 'Generics & makers', permission: ['products:view'], icon: ListBullets, group: 'Catalogue' },
   { path: '/staff', label: 'Staff', permission: ['users:view'], icon: Users, group: 'Admin' },
   { path: '/roles', label: 'Roles & Permissions', permission: ['roles:manage'], icon: Shield, group: 'Admin' },
   { path: '/branches', label: 'Branches', permission: ['branches:manage'], icon: Buildings, group: 'Admin' },

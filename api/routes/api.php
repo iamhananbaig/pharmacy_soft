@@ -3,8 +3,14 @@
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BranchController;
+use App\Http\Controllers\Api\CatalogImportController;
+use App\Http\Controllers\Api\LabelController;
+use App\Http\Controllers\Api\LookupController;
+use App\Http\Controllers\Api\PriceListController;
+use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -55,6 +61,40 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/branches/{branch}', [BranchController::class, 'show'])->middleware('permission:branches:manage');
     Route::post('/branches', [BranchController::class, 'store'])->middleware('permission:branches:manage');
     Route::put('/branches/{branch}', [BranchController::class, 'update'])->middleware('permission:branches:manage');
+
+    // Catalogue: generics, manufacturers, categories (one controller, `lookup` = table)
+    foreach (['generics', 'manufacturers', 'categories'] as $lookup) {
+        Route::get("/{$lookup}", [LookupController::class, 'index'])->defaults('lookup', $lookup)->middleware('permission:products:view');
+        Route::post("/{$lookup}", [LookupController::class, 'store'])->defaults('lookup', $lookup)->middleware('permission:products:edit');
+        Route::put("/{$lookup}/{id}", [LookupController::class, 'update'])->defaults('lookup', $lookup)->whereNumber('id')->middleware('permission:products:edit');
+    }
+
+    // Products, units, barcodes
+    Route::get('/products', [ProductController::class, 'index'])->middleware('permission:products:view');
+    Route::get('/products/lookup', [ProductController::class, 'lookup'])->middleware('permission:products:view');
+    Route::get('/products/{product}', [ProductController::class, 'show'])->middleware('permission:products:view');
+    Route::post('/products', [ProductController::class, 'store'])->middleware('permission:products:edit');
+    Route::put('/products/{product}', [ProductController::class, 'update'])->middleware('permission:products:edit');
+    Route::post('/barcodes/generate', [ProductController::class, 'generateBarcodes'])->middleware('permission:products:edit');
+    Route::get('/labels', [LabelController::class, 'index'])->middleware(['permission:products:view', 'branch']);
+
+    // Distributor list import
+    Route::post('/catalog-import/preview', [CatalogImportController::class, 'preview'])->middleware('permission:catalog:import');
+    Route::post('/catalog-import/commit', [CatalogImportController::class, 'commit'])->middleware('permission:catalog:import');
+
+    // Price lists
+    Route::get('/price-lists', [PriceListController::class, 'index'])->middleware('permission:products:view');
+    Route::post('/price-lists', [PriceListController::class, 'store'])->middleware('permission:prices:edit');
+    Route::put('/price-lists/{priceList}', [PriceListController::class, 'update'])->middleware('permission:prices:edit');
+    Route::get('/price-lists/{priceList}/items', [PriceListController::class, 'items'])->middleware('permission:products:view');
+    Route::put('/price-lists/{priceList}/items', [PriceListController::class, 'updateItems'])->middleware('permission:prices:edit');
+    Route::get('/prices/resolve', [PriceListController::class, 'resolve'])->middleware(['permission:products:view', 'branch']);
+
+    // Suppliers
+    Route::get('/suppliers', [SupplierController::class, 'index'])->middleware('permission:suppliers:view|suppliers:manage');
+    Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->middleware('permission:suppliers:view|suppliers:manage');
+    Route::post('/suppliers', [SupplierController::class, 'store'])->middleware('permission:suppliers:manage');
+    Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:suppliers:manage');
 
     // Settings
     Route::get('/settings', [SettingController::class, 'index'])->middleware('permission:settings:view|settings:edit');

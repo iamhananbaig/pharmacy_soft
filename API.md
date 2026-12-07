@@ -79,8 +79,92 @@ resetting or changing a password invalidates their access tokens immediately.
 | GET | `/branches` | signed in | `branches:manage` → all (incl. inactive); otherwise the active branches the user can use. |
 | GET | `/branches/current` | signed in 🏬 | The branch in `X-Branch-Id`, after access checks. |
 | GET | `/branches/{id}` | `branches:manage` | |
-| POST | `/branches` | `branches:manage` | `{ code (A-Z0-9-, ≤10, unique), name, type?: store\|warehouse, address?, phone?, licence_no?, is_active? }` → 201 |
+| POST | `/branches` | `branches:manage` | `{ code (A-Z0-9-, ≤10, unique), name, type?: store\|warehouse, address?, phone?, licence_no?, price_list_id? (an override list, never the main one), is_active? }` → 201 |
 | PUT | `/branches/{id}` | `branches:manage` | Any of the above. Deactivate instead of deleting. |
+
+## Catalogue
+
+Products are global (shared by every branch). Each has **pack units** — the base unit
+(multiplier 1, what stock is counted in) and larger packs (strip ×10, box ×100). Barcodes
+belong to a unit, so scanning a box finds the box.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/generics` · `/manufacturers` · `/categories` | `products:view` | Paginated (default 50). `?search&status=active\|inactive\|all`. Rows `{ id, name, is_active, products_count }` |
+| POST | same | `products:edit` | `{ name }` (unique) → 201 |
+| PUT | `…/{id}` | `products:edit` | `{ name?, is_active? }` |
+| GET | `/products` | `products:view` | Paginated (25). `?search` (name, generic, exact code or barcode in any GTIN form) `&generic_id&manufacturer_id&category_id&dosage_form&status`. Units carry their **main-list** `price`. |
+| GET | `/products/{id}` | `products:view` | |
+| GET | `/products/lookup` | `products:view` | `?code=` barcode (EAN-13, UPC-A, GTIN-14 all match) or product code → `{ product, product_unit_id }` (unit null for a code match); 404 if unknown. For scanners. |
+| POST | `/products` | `products:edit` | Below → 201. `code` is generated (`P00001`) if left out. |
+| PUT | `/products/{id}` | `products:edit` | Any field; `units`, if sent, is the full set. |
+| POST | `/barcodes/generate` | `products:edit` | `{ product_unit_ids: [] }` (≤500) — units without a barcode get an in-store EAN-13 (`20…`). → `[{ product_unit_id, barcode }]` |
+| GET | `/labels` | `products:view` 🏬 | `?product_unit_ids[]=` → `[{ product_unit_id, code, name, unit_name, barcode, barcode_is_ean13, price }]` with this branch's price. |
+
+```jsonc
+// product (request: send *_id instead of the objects)
+{ "id": 1, "code": "P00001", "name": "Panadol", "strength": "500mg", "display_name": "Panadol 500mg",
+  "dosage_form": "tablet",            // tablet capsule syrup suspension drops injection infusion cream ointment gel
+                                      // lotion inhaler spray sachet powder suppository solution device other
+  "generic": { "id": 1, "name": "Paracetamol" }, "manufacturer": {…}, "category": null,
+  "allow_loose_sale": true, "is_prescription": false, "tax_rate": 0, "pct_code": null, "notes": null, "is_active": true,
+  "units": [
+    { "id": 1, "name": "Tablet", "multiplier": 1,   "is_purchase_unit": false, "is_sale_unit": true, "is_active": true, "barcodes": [], "price": null },
+    { "id": 2, "name": "Strip",  "multiplier": 10,  …, "barcodes": [{ "barcode": "4006381333931", "type": "manufacturer" }], "price": 3000 },
+    { "id": 3, "name": "Box",    "multiplier": 100, "is_purchase_unit": true, …, "price": 28000 }
+  ] }
+```
+
+Unit rules (422 otherwise): exactly one unit with multiplier 1, multipliers distinct, ≤5
+units, one purchase unit (default: the largest). Units are matched by `id`, else by
+multiplier; units left out are **deactivated** (prices point at them). A barcode can belong
+to one product only — the 422 names the product that has it. `barcodes` per unit is the
+full list (`type` is inferred: `internal` for `2…` EAN-13s, `gs1` for 14 digits).
+
+## Price lists
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/price-lists` | `products:view` | Main first: `[{ id, name, is_main, discount_percent, is_active, items_count, branches: [{ id, code, name }] }]` |
+| POST | `/price-lists` | `prices:edit` | `{ name, discount_percent?, is_active? }` → 201 (always an override list) |
+| PUT | `/price-lists/{id}` | `prices:edit` | Same fields. The main list can't be deactivated or given a discount (422). |
+| GET | `/price-lists/{id}/items` | `products:view` | Paginated (50), one row per sellable unit: `{ product_unit_id, product_id, code, name, strength, unit_name, multiplier, price, main_price, updated_at }`. `?search&filter=all\|priced\|missing` (default `all` on the main list, `priced` on overrides). |
+| PUT | `/price-lists/{id}/items` | `prices:edit` | `{ items: [{ product_unit_id, price: paisa \| null }] }` (≤2000; `null` removes) → `{ changed }`. Audited as one `price-list.prices-changed` entry (first 300 changes listed). |
+| GET | `/prices/resolve` | `products:view` 🏬 | `?product_unit_ids[]=&price_list_id=` (a customer's list, optional) → `[{ product_unit_id, price, price_list_id, source: customer\|branch\|main, derived, discount_percent }]` |
+
+**Resolution** (`PricingService`): customer's list → the branch's override list → main
+list; the first list that prices the product wins — the unit's own price, else one
+**derived** from another unit in that list (base price × multiplier, else the smallest
+priced pack pro rata, e.g. box Rs.280 → strip Rs.28 → tablet Rs.2.80). An override list
+with `discount_percent` that doesn't price the product passes the next price on, less its
+discount. Inactive lists are skipped.
+
+## Distributor list import
+
+The browser reads the Excel/CSV file and maps its columns; the API gets rows.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/catalog-import/preview` | `catalog:import` | `{ price_list_id? (default main), rows: [{ row, name, strength?, pack?, dosage_form?, manufacturer?, generic?, category?, barcode?, price? (paisa per pack) }] }` (≤10 000) → `{ summary: { total, new, update, unchanged, duplicate, error }, rows: [{ row, status, errors, product_id, product, unit, units, price_from, price_to }] }`. Writes nothing. |
+| POST | `/catalog-import/commit` | `catalog:import` | Same body; re-checks every row, then in one transaction creates the `new` products (units from the pack, manufacturer / generic / category found by name or created) and sets prices for `new` and `update` rows → `{ summary }`. One `catalog.imported` audit entry. |
+
+Matching: barcode (any GTIN form) first, else name + strength + pack size — names are
+compared without case, spaces, punctuation or a leading form word (`Tab.`, `Syp.`…), and
+the pack size is the largest unit (`10x10` = 100). A second row for the same product in the
+file is a `duplicate`. Matched products only get their price (and the row's barcode if
+they had none) — names and units are never overwritten.
+
+Pack text → units: `10x10` → Tablet, Strip ×10, Box ×100 · `1x14` → Tablet, Strip ×14 ·
+`20's` / `30` → Tablet, Pack ×N · `120ml` or blank → one unit (Bottle, Tube, Vial… by form).
+
+## Suppliers
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/suppliers` | `suppliers:view \| suppliers:manage` | Paginated. `?search` (name, contact, phone) `&status` |
+| GET | `/suppliers/{id}` | same | |
+| POST | `/suppliers` | `suppliers:manage` | `{ name (unique), contact_person?, phone?, email?, address?, ntn?, payment_terms_days? (0–365), notes?, is_active? }` → 201 |
+| PUT | `/suppliers/{id}` | `suppliers:manage` | Any of the above |
 
 ## Settings
 
@@ -89,7 +173,8 @@ resetting or changing a password invalidates their access tokens immediately.
 | GET | `/settings` | `settings:view \| settings:edit` | Every key merged over its defaults. |
 | PUT | `/settings/{key}` | `settings:edit` | Partial object; unknown fields ignored, wrong types → 422. |
 
-Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[] }`.
+Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[] }`. Text
+fields accept `""` or `null` (stored as `""`).
 
 ## Activity log
 
@@ -100,7 +185,9 @@ Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[]
 Actions so far: `auth.login`, `auth.failed`, `auth.password-changed`, `auth.refresh-reuse`,
 `user.created`, `user.updated`, `user.deactivated`, `user.password-reset`, `user.signed-out`,
 `role.created`, `role.updated`, `role.deleted`, `branch.created`, `branch.updated`,
-`settings.updated`.
+`settings.updated`, `product.created`, `product.updated`, `barcode.generated`,
+`generic.*` / `manufacturer.*` / `category.*` / `supplier.*` (`created`, `updated`),
+`price-list.created`, `price-list.updated`, `price-list.prices-changed`, `catalog.imported`.
 
 ## Health
 

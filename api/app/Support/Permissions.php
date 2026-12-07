@@ -26,6 +26,16 @@ final class Permissions
             'branches:manage' => 'Add and edit branches',
             'branches:all' => 'Work in every branch (without being assigned)',
         ],
+        'Catalogue' => [
+            'products:view' => 'See products, prices and price lists',
+            'products:edit' => 'Add and edit products, units, barcodes, generics, manufacturers, categories',
+            'prices:edit' => 'Edit price lists',
+            'catalog:import' => 'Import distributor product and price lists',
+        ],
+        'Suppliers' => [
+            'suppliers:view' => 'See suppliers',
+            'suppliers:manage' => 'Add and edit suppliers',
+        ],
         'Settings' => [
             'settings:view' => 'See settings',
             'settings:edit' => 'Change settings',
@@ -39,10 +49,10 @@ final class Permissions
     public const ROLE_DEFAULTS = [
         'super-admin' => [],
         'admin' => '*',
-        'branch-manager' => ['users:view', 'activity:view', 'settings:view'],
-        'pharmacist' => [],
-        'cashier' => [],
-        'store-keeper' => [],
+        'branch-manager' => ['users:view', 'activity:view', 'settings:view', 'products:view', 'suppliers:view'],
+        'pharmacist' => ['products:view', 'products:edit', 'suppliers:view'],
+        'cashier' => ['products:view'],
+        'store-keeper' => ['products:view', 'products:edit', 'suppliers:view'],
     ];
 
     /** @return string[] */

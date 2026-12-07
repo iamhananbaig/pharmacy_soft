@@ -10,6 +10,8 @@ import { FormField } from '@/components/FormField';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import type { PriceList } from '@/types/catalog';
 import { PencilSimple, Plus } from '@phosphor-icons/react';
 
 interface Branch {
@@ -20,10 +22,11 @@ interface Branch {
   address: string | null;
   phone: string | null;
   licence_no: string | null;
+  price_list_id: number | null;
   is_active: boolean;
 }
 
-const EMPTY = { code: '', name: '', address: '', phone: '', licence_no: '', is_active: true };
+const EMPTY = { code: '', name: '', address: '', phone: '', licence_no: '', price_list_id: '', is_active: true };
 
 export function BranchesPage() {
   const { reload } = useAuth();
@@ -32,6 +35,7 @@ export function BranchesPage() {
   const [editing, setEditing] = useState<Branch | 'new' | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [priceLists, setPriceLists] = useState<PriceList[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -43,16 +47,17 @@ export function BranchesPage() {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { api.get<PriceList[]>('/price-lists').then((r) => setPriceLists(r.data.filter((l) => !l.is_main))).catch(() => {}); }, []);
 
   const open = (b: Branch | 'new') => {
-    setForm(b === 'new' ? EMPTY : { code: b.code, name: b.name, address: b.address ?? '', phone: b.phone ?? '', licence_no: b.licence_no ?? '', is_active: b.is_active });
+    setForm(b === 'new' ? EMPTY : { code: b.code, name: b.name, address: b.address ?? '', phone: b.phone ?? '', licence_no: b.licence_no ?? '', price_list_id: b.price_list_id ? String(b.price_list_id) : '', is_active: b.is_active });
     setEditing(b);
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const body = { ...form, code: form.code.trim().toUpperCase(), address: form.address || null, phone: form.phone || null, licence_no: form.licence_no || null };
+    const body = { ...form, code: form.code.trim().toUpperCase(), address: form.address || null, phone: form.phone || null, licence_no: form.licence_no || null, price_list_id: form.price_list_id ? Number(form.price_list_id) : null };
     try {
       if (editing === 'new') await api.post('/branches', body);
       else if (editing) await api.put(`/branches/${editing.id}`, body);
@@ -91,6 +96,7 @@ export function BranchesPage() {
                 {b.address && <div>{b.address}</div>}
                 {b.phone && <div>{b.phone}</div>}
                 {b.licence_no && <div>Licence {b.licence_no}</div>}
+                {b.price_list_id && <div>Prices: {priceLists.find((l) => l.id === b.price_list_id)?.name ?? 'override list'}</div>}
               </div>
             </li>
           ))}
@@ -118,6 +124,12 @@ export function BranchesPage() {
               <FormField label="Phone"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></FormField>
               <FormField label="Drug licence no."><Input value={form.licence_no} onChange={(e) => setForm({ ...form, licence_no: e.target.value })} /></FormField>
             </div>
+            <FormField label="Override price list">
+              <NativeSelect className="w-full" value={form.price_list_id} onChange={(e) => setForm({ ...form, price_list_id: e.target.value })}>
+                <NativeSelectOption value="">None — main price list only</NativeSelectOption>
+                {priceLists.map((l) => <NativeSelectOption key={l.id} value={String(l.id)}>{l.name}{l.is_active ? '' : ' (inactive)'}</NativeSelectOption>)}
+              </NativeSelect>
+            </FormField>
             {editing !== 'new' && (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="size-4" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />

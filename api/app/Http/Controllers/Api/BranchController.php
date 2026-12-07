@@ -66,6 +66,8 @@ class BranchController extends Controller
             'address' => ['sometimes', 'nullable', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'licence_no' => ['sometimes', 'nullable', 'string', 'max:50'],
+            // Override price list (never the main list — that one always applies underneath).
+            'price_list_id' => ['sometimes', 'nullable', 'integer', Rule::exists('price_lists', 'id')->where('is_main', false)],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

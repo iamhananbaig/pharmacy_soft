@@ -14,11 +14,17 @@ paisa, stock in batches, tests on real MySQL.
 api/                               Laravel 13 (PHP 8.4+)
   app/Auth/                        JwtGuard (the `api` guard), TokenService (issue / rotate / revoke),
                                    ClientInfo, IssuedTokens
-  app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog
+  app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog, Product, Lookup (generics /
+                                   manufacturers / categories), PriceList, CatalogImport, Label, Supplier
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
-  app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog
-  app/Support/                     Activity (audit log), Permissions (catalogue + role defaults)
+  app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
+                                   Product, ProductUnit, ProductBarcode, Generic, Manufacturer, Category,
+                                   Supplier, PriceList, PriceListItem
+  app/Services/                    ProductService (units + barcodes), PricingService (price resolution),
+                                   CatalogImportService (distributor lists)
+  app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
+                                   (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing)
   app/Exceptions/                  BusinessRuleException (→ 422)
   bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
   config/jwt.php                   token lifetimes, cookie flag
@@ -30,7 +36,9 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/services/api.ts              Axios: in-memory access token, refresh on 401 (Web Locks), X-Branch-Id
   src/contexts/AuthContext.tsx     session restore from refresh cookie, user, active branch
   src/lib/navigation.ts            single list of pages → sidebar, phone tab bar, route guards
-  src/pages/                       Home, Staff, Roles, Branches, Settings, Activity, Login, NotFound
+  src/pages/                       Home, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
+                                   Staff, Roles, Branches, Settings, Activity, Login, NotFound
+  src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF)
 ```
 
 ## Commands
@@ -53,6 +61,10 @@ OpenAPI docs: http://localhost:8000/api/docs.
 - **Branches**: every operational row has `branch_id`. Branch-specific routes use the
   `branch` middleware; the client sends `X-Branch-Id`; the middleware checks the user is
   assigned to it (or has `branches:all`) and puts it on `$request->attributes->get('branch')`.
+- **Catalogue** is global; a product has pack units (base unit ×1 = stock unit, strip, box…)
+  and barcodes per unit. Selling prices come from `PricingService` (customer list → branch
+  override list → main list, with prices derived between packs) — never read
+  `price_list_items` directly for a sale.
 - **Stock** (from Phase 2) lives in batches with expiry; every change writes a
   `stock_movements` row; FEFO at the POS; expired stock can't be sold.
 - **History is never deleted**: deactivate (`is_active = false`); history FKs are `RESTRICT`.
@@ -80,6 +92,10 @@ immediately (`User::signOutEverywhere()`). Permissions are never read from the t
   `withUnencryptedCookie()` (API routes don't encrypt cookies).
 - MySQL `json` columns reorder object keys — compare with `assertEquals`, not `assertSame`.
 - MySQL returns `SUM()` as a string — cast before returning JSON.
+- `ConvertEmptyStringsToNull` is on: a cleared text field arrives as `null`.
+- Route defaults (e.g. `lookup` on the generics/manufacturers/categories routes) are
+  passed to controller methods *positionally after* path parameters — read them with
+  `$request->route('lookup')` instead of a method argument.
 - Closures in `DB::transaction(...)` must `use` every outer variable.
 - New models don't know column defaults until refreshed — mirror important defaults in
   `$attributes` (see `Branch`, `User`).

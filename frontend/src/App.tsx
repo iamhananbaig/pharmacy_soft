@@ -16,6 +16,12 @@ const RolesPage = lazy(() => import('@/pages/RolesPage').then((m) => ({ default:
 const BranchesPage = lazy(() => import('@/pages/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const ActivityPage = lazy(() => import('@/pages/ActivityPage').then((m) => ({ default: m.ActivityPage })));
+const ProductsPage = lazy(() => import('@/pages/ProductsPage').then((m) => ({ default: m.ProductsPage })));
+const PriceListsPage = lazy(() => import('@/pages/PriceListsPage').then((m) => ({ default: m.PriceListsPage })));
+const LabelsPage = lazy(() => import('@/pages/LabelsPage').then((m) => ({ default: m.LabelsPage })));
+const ProductImportPage = lazy(() => import('@/pages/ProductImportPage').then((m) => ({ default: m.ProductImportPage })));
+const SuppliersPage = lazy(() => import('@/pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage })));
+const CatalogSetupPage = lazy(() => import('@/pages/CatalogSetupPage').then((m) => ({ default: m.CatalogSetupPage })));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 /** Lazy page behind its permission (from `lib/navigation.ts`). */
@@ -35,6 +41,12 @@ export default function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
                 <Route index element={page('/', <HomePage />)} />
+                <Route path="products" element={page('/products', <ProductsPage />)} />
+                <Route path="price-lists" element={page('/price-lists', <PriceListsPage />)} />
+                <Route path="labels" element={page('/labels', <LabelsPage />)} />
+                <Route path="import" element={page('/import', <ProductImportPage />)} />
+                <Route path="suppliers" element={page('/suppliers', <SuppliersPage />)} />
+                <Route path="catalogue-setup" element={page('/catalogue-setup', <CatalogSetupPage />)} />
                 <Route path="staff" element={page('/staff', <StaffPage />)} />
                 <Route path="roles" element={page('/roles', <RolesPage />)} />
                 <Route path="branches" element={page('/branches', <BranchesPage />)} />
