@@ -1,0 +1,50 @@
+{
+  "folders": [
+    { "name": "api (Laravel)", "path": "api" },
+    { "name": "frontend (React)", "path": "frontend" },
+    { "name": "pharmacy (root, docs)", "path": "." }
+  ],
+  "settings": {
+    // Root folder lists only docs and config; api/ and frontend/ have their own entries.
+    "files.exclude": {
+      "api": true,
+      "frontend": true
+    },
+    "search.exclude": {
+      "**/vendor": true,
+      "**/node_modules": true,
+      "**/dist": true,
+      "**/storage/framework": true,
+      "**/storage/logs": true
+    },
+    "files.watcherExclude": {
+      "**/vendor/**": true,
+      "**/node_modules/**": true,
+      "**/storage/framework/**": true
+    },
+    "files.eol": "\n",
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true,
+    "editor.tabSize": 2,
+
+    "[php]": {
+      "editor.tabSize": 4,
+      "editor.defaultFormatter": "open-southeners.laravel-pint",
+      "editor.formatOnSave": true
+    },
+    "laravel-pint.enable": true,
+    "intelephense.environment.phpVersion": "8.4.0",
+
+    "oxc.enable": true
+  },
+  "extensions": {
+    "recommendations": [
+      "bmewburn.vscode-intelephense-client",
+      "open-southeners.laravel-pint",
+      "laravel.vscode-laravel",
+      "oxc.oxc-vscode",
+      "bradlc.vscode-tailwindcss",
+      "mikestead.dotenv"
+    ]
+  }
+}
