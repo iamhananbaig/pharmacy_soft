@@ -49,36 +49,40 @@ class StockTest extends TestCase
         $res = $this->postJson('/api/v1/stock-imports', ['name' => 'Shelf count', 'rows' => [
             ['row' => 2, 'name' => 'Tab. Panadol', 'strength' => '500 mg', 'batch_no' => 'A1', 'expiry' => $this->expiry(12), 'quantity' => 5, 'unit_cost' => 28000, 'mrp' => 33000, 'rack' => 'R1'],
             ['row' => 3, 'code' => '4006381333931', 'batch_no' => 'A2', 'expiry' => $this->expiry(18), 'quantity' => 2, 'unit_cost' => 28500],
-            ['row' => 4, 'name' => 'Panadol', 'strength' => '500mg', 'unit' => 'strips', 'batch_no' => 'A1', 'expiry' => $this->expiry(12), 'quantity' => 3],
+            ['row' => 4, 'name' => 'Panadol', 'strength' => '500mg', 'unit' => 'strips', 'batch_no' => 'A1', 'expiry' => $this->expiry(12), 'quantity' => 3, 'unit_cost' => 2800],
             ['row' => 5, 'name' => 'Disprin', 'quantity' => 1],
             ['row' => 6, 'code' => 'P00001', 'batch_no' => 'OLD', 'expiry' => '01/2020', 'quantity' => 1],
             ['row' => 7, 'code' => 'P00001', 'unit' => 'carton', 'quantity' => 'two'],
-        ]], $this->br1())->assertCreated()->assertJsonPath('rows', 6)->assertJsonPath('errors', 4);
+        ]], $this->br1())->assertCreated()->assertJsonPath('rows', 6)->assertJsonPath('errors', 3);
         $id = $res->json('id');
 
         $detail = $this->getJson("/api/v1/stock-imports/{$id}", $this->br1())->assertJsonPath('row_count', 6);
         $rows = collect($detail->json('rows.data'))->keyBy('row_no');
         $this->assertSame([], $rows[2]['errors']);
         $this->assertSame(['Box', 100], [$rows[3]['unit']['name'], $rows[3]['unit']['multiplier']]);
-        $this->assertStringContainsString('Same product, batch and expiry as row 2', $rows[4]['errors'][0]);
+        // 3 boxes + 3 loose strips of the same batch: allowed, flagged, added together on post.
+        $this->assertSame([], $rows[4]['errors']);
+        $this->assertSame(['Same batch also on row 2 — both will be added together.'], $rows[4]['warnings']);
         $this->assertSame('Unknown product “Disprin”.', $rows[5]['errors'][0]);
         $this->assertStringContainsString('Already expired', $rows[6]['errors'][0]);
         $this->assertSame('Unit “carton” not found; use Tablet, Strip, Box.', $rows[7]['errors'][0]);
-        $this->assertContains('No cost price — this stock will be valued at Rs 0.', $rows[4]['warnings']);
+        $this->assertContains('No cost price — this stock will be valued at Rs 0.', $rows[5]['warnings']);
 
         $this->postJson("/api/v1/stock-imports/{$id}/post", [], $this->br1())->assertStatus(422)
-            ->assertJsonPath('message', '4 row(s) still have errors. Fix or delete them first.');
+            ->assertJsonPath('message', '3 row(s) still have errors. Fix or delete them first.');
 
-        // Fix row 4 (different batch), drop the rest.
-        $this->putJson("/api/v1/stock-imports/{$id}/rows/{$rows[4]['id']}", ['batch_no' => 'A3'], $this->br1())->assertOk()->assertJsonPath('errors', []);
+        // Editing a row keeps the checks; drop the rows with errors.
+        $this->putJson("/api/v1/stock-imports/{$id}/rows/{$rows[4]['id']}", ['rack' => 'R1'], $this->br1())->assertOk()
+            ->assertJsonPath('errors', [])->assertJsonPath('warnings.0', 'Same batch also on row 2 — both will be added together.');
         foreach ([5, 6, 7] as $n) {
             $this->deleteJson("/api/v1/stock-imports/{$id}/rows/{$rows[$n]['id']}", [], $this->br1())->assertNoContent();
         }
         $this->postJson("/api/v1/stock-imports/{$id}/post", [], $this->br1())->assertOk()
-            ->assertJsonPath('base_qty', 730)->assertJsonPath('value', 5 * 28000 + 2 * 28500);
+            ->assertJsonPath('base_qty', 730)->assertJsonPath('value', 5 * 28000 + 2 * 28500 + 3 * 2800);
 
         $this->assertSame(730, (int) Batch::where('product_id', $this->panadol['id'])->sum('qty_on_hand'));
-        $this->assertSame(280.0, (float) Batch::where('batch_no', 'A1')->value('unit_cost')); // per tablet, paisa
+        $a1 = Batch::where('batch_no', 'A1')->first();
+        $this->assertSame([530, 280.0], [$a1->qty_on_hand, (float) $a1->unit_cost]); // 500 + 30 tablets, cost per tablet in paisa
         $this->getJson("/api/v1/stock/products/{$this->panadol['id']}", $this->br1())
             ->assertJsonPath('sellable', 730)->assertJsonPath('rack', 'R1')->assertJsonPath('batches.0.batch_no', 'A1')
             ->assertJsonPath('other_branches.0.code', 'BR2')->assertJsonPath('other_branches.0.sellable', 0);

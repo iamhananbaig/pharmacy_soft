@@ -217,8 +217,9 @@ code (GS1 fills batch + expiry), else name + strength (name alone if it matches 
 product). Unit: blank = the scanned pack or the purchase pack. Expiry text: `31/12/2027`,
 `12/2027`, `12/27`, `Dec-27`, `2027-12-31`… (day-month order; a month alone = its last
 day). **Errors** (block posting): unknown / ambiguous product or unit, quantity not a whole
-number > 0, unreadable or past expiry, bad amounts, the same product + batch + expiry twice.
-**Warnings**: no expiry, no batch no., no cost, cost above MRP.
+number > 0, unreadable or past expiry, bad amounts. **Warnings**: no expiry, no batch no.,
+no cost, cost above MRP, the same batch on more than one row (normal for "3 boxes + 4 loose
+strips" — posting adds the rows together).
 
 ## Suppliers
 

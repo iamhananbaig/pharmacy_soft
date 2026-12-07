@@ -324,10 +324,12 @@ class StockImportService
                 $warnings[] = 'Cost is higher than MRP.';
             }
 
+            // The same batch on several rows is normal (3 boxes + 4 loose strips): posting adds
+            // them up. Flagged as a warning so a row typed twice by mistake still gets noticed.
             if ($row->product_id) {
                 $key = $row->product_id.'|'.$row->batch_no.'|'.$row->expiry_date?->toDateString();
                 if (isset($seen[$key])) {
-                    $errors[] = "Same product, batch and expiry as row {$seen[$key]} — add the quantities together.";
+                    $warnings[] = "Same batch also on row {$seen[$key]} — both will be added together.";
                 } else {
                     $seen[$key] = $row->row_no;
                 }
