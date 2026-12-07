@@ -184,3 +184,83 @@ Pack hierarchy. Stock (Phase 2) is held in base units (multiplier 1).
 | created_at, updated_at | timestamp | |
 
 Sales (Phase 4) snapshot the price and list used, so editing a price never changes history.
+
+## batches
+Stock of one product in one branch per batch no. + expiry. Change `qty_on_hand` only
+through `StockService` (it writes the movement).
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| branch_id · product_id | → branches / products | RESTRICT |
+| batch_no | varchar(50), default '' | |
+| expiry_date | date, null | null = doesn't expire; expired = before today |
+| mfg_date | date, null | |
+| qty_on_hand | int unsigned | base units; never negative |
+| unit_cost | decimal(14,4) | **paisa per base unit** (fractions kept); weighted average when stock is added |
+| mrp | decimal(14,4), null | paisa per base unit |
+| supplier_id | → suppliers, null | RESTRICT |
+| created_at, updated_at | timestamp | |
+
+Unique `(branch_id, product_id, batch_no, expiry_date)`; index `(branch_id, expiry_date)`.
+
+## stock_movements
+Append-only ledger, one row per batch per change.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| branch_id · batch_id · product_id | → … | RESTRICT |
+| source | enum | opening · grn · sale · sale-return · void · adjustment · expiry · purchase-return · count · transfer-out · transfer-in |
+| qty | int | signed, base units |
+| balance_after | int unsigned | the batch's quantity after this movement |
+| unit_cost | decimal(14,4) | paisa per base unit at the time |
+| reference_type, reference_id | varchar(40) / bigint, null | the document: `StockImport`, `StockAdjustment`, later `Sale`, `Grn`… indexed |
+| note | varchar(255), null | |
+| user_id | → users, null | SET NULL |
+| created_at | timestamp | index `(branch_id, product_id, created_at)` |
+
+## branch_products
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| branch_id · product_id | → … | CASCADE (configuration); unique pair |
+| min_stock | int unsigned, default 0 | base units; low stock when 0 < sellable ≤ min; 0 = no alert |
+| max_stock | int unsigned, null | for reorder suggestions (Phase 3) |
+| rack | varchar(30), null | shelf location |
+| created_at, updated_at | timestamp | |
+
+## stock_adjustments
+The header of a manual change or expiry write-off; its lines are the movements with
+`reference_type = 'StockAdjustment'`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| branch_id | → branches | RESTRICT |
+| reason | enum damaged · lost · found · correction · expired · other | `expired` = write-off |
+| note | varchar(500), null | |
+| value | bigint | signed paisa at cost |
+| user_id | → users, null | SET NULL |
+| created_at, updated_at | timestamp | index `(branch_id, created_at)` |
+
+## stock_imports · stock_import_rows
+Opening stock per branch. `stock_imports`: `id, branch_id (RESTRICT), status (draft ·
+posted · reversed), name, created_by, posted_by, posted_at, reversed_by, reversed_at,
+timestamps`. Drafts may be deleted (their rows cascade); posted imports stay.
+
+| stock_import_rows | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| stock_import_id | → stock_imports | CASCADE |
+| row_no | int unsigned | spreadsheet row (or next number when scanned) |
+| raw | json, null | what the file said + problems found while matching; null once edited by hand |
+| product_id · product_unit_id | → …, null | RESTRICT |
+| batch_no | varchar(50) | |
+| expiry_date | date, null | |
+| quantity | int unsigned | in `product_unit` |
+| unit_cost · mrp | bigint unsigned, null | paisa per `product_unit` |
+| rack | varchar(30), null | copied to `branch_products.rack` on post |
+| errors · warnings | json, null | recomputed after every change |
+| batch_id | → batches, null | set on post |
+| created_at, updated_at | timestamp | |

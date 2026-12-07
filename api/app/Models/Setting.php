@@ -25,6 +25,10 @@ class Setting extends Model
             // Near-expiry warning windows in days (dashboard buckets, reports).
             'near_expiry_days' => [30, 60, 90],
         ],
+        'inventory' => [
+            // Branches where opening-stock import is closed (after go-live), so it can't slip stock in later.
+            'opening_locked_branch_ids' => [],
+        ],
     ];
 
     protected function casts(): array

@@ -32,6 +32,13 @@ final class Permissions
             'prices:edit' => 'Edit price lists',
             'catalog:import' => 'Import distributor product and price lists',
         ],
+        'Stock' => [
+            'stock:view' => 'See stock, batches, expiry and the stock ledger',
+            'stock:view-cost' => 'See cost prices and stock value',
+            'stock:levels' => 'Set minimum / maximum stock levels and rack locations',
+            'stock:adjust' => 'Adjust stock and write off expired stock',
+            'stock:opening-import' => 'Enter opening stock',
+        ],
         'Suppliers' => [
             'suppliers:view' => 'See suppliers',
             'suppliers:manage' => 'Add and edit suppliers',
@@ -49,10 +56,16 @@ final class Permissions
     public const ROLE_DEFAULTS = [
         'super-admin' => [],
         'admin' => '*',
-        'branch-manager' => ['users:view', 'activity:view', 'settings:view', 'products:view', 'suppliers:view'],
-        'pharmacist' => ['products:view', 'products:edit', 'suppliers:view'],
+        'branch-manager' => [
+            'users:view', 'activity:view', 'settings:view', 'products:view', 'suppliers:view',
+            'stock:view', 'stock:view-cost', 'stock:levels', 'stock:adjust', 'stock:opening-import',
+        ],
+        'pharmacist' => ['products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels'],
         'cashier' => ['products:view'],
-        'store-keeper' => ['products:view', 'products:edit', 'suppliers:view'],
+        'store-keeper' => [
+            'products:view', 'products:edit', 'suppliers:view',
+            'stock:view', 'stock:levels', 'stock:adjust', 'stock:opening-import',
+        ],
     ];
 
     /** @return string[] */

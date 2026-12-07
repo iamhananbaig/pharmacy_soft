@@ -95,7 +95,7 @@ belong to a unit, so scanning a box finds the box.
 | PUT | `…/{id}` | `products:edit` | `{ name?, is_active? }` |
 | GET | `/products` | `products:view` | Paginated (25). `?search` (name, generic, exact code or barcode in any GTIN form) `&generic_id&manufacturer_id&category_id&dosage_form&status`. Units carry their **main-list** `price`. |
 | GET | `/products/{id}` | `products:view` | |
-| GET | `/products/lookup` | `products:view` | `?code=` barcode (EAN-13, UPC-A, GTIN-14 all match) or product code → `{ product, product_unit_id }` (unit null for a code match); 404 if unknown. For scanners. |
+| GET | `/products/lookup` | `products:view` | `?code=` barcode (EAN-13, UPC-A, GTIN-14 all match), GS1 DataMatrix string or product code → `{ product, product_unit_id, gs1 }` (unit null for a code match; `gs1` = `{ gtin, batch_no, expiry_date, mfg_date, serial }` or null); 404 if unknown. For scanners. |
 | POST | `/products` | `products:edit` | Below → 201. `code` is generated (`P00001`) if left out. |
 | PUT | `/products/{id}` | `products:edit` | Any field; `units`, if sent, is the full set. |
 | POST | `/barcodes/generate` | `products:edit` | `{ product_unit_ids: [] }` (≤500) — units without a barcode get an in-store EAN-13 (`20…`). → `[{ product_unit_id, barcode }]` |
@@ -157,6 +157,69 @@ they had none) — names and units are never overwritten.
 Pack text → units: `10x10` → Tablet, Strip ×10, Box ×100 · `1x14` → Tablet, Strip ×14 ·
 `20's` / `30` → Tablet, Pack ×N · `120ml` or blank → one unit (Bottle, Tube, Vial… by form).
 
+## Stock 🏬
+
+Everything here is for the branch in `X-Branch-Id`. Quantities are **base units** (tablets).
+**Sellable** = in batches that haven't expired (expiry ≥ today, or no expiry). Costs are
+**paisa per base unit with decimals** (`unit_cost`, `mrp`); `value` = qty × cost rounded to
+paisa. Costs and values are `null` without `stock:view-cost`.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/stock` | `stock:view` | Per product, paginated (50). `?search&category_id&status=all\|in_stock\|low\|out\|expired`. Rows below. `low` = 0 < sellable ≤ min; `out` = sellable 0 for products the branch **carries** (has a min level or has had a batch). |
+| GET | `/stock/products/{id}` | `stock:view` | The row + `product`, `batches` (with stock; `?all=1` for empty ones too), `other_branches: [{ id, code, name, sellable }]` |
+| GET | `/stock/movements` | `stock:view` | The ledger, newest first, paginated. `?product_id&batch_id&source&from&to`. Rows `{ id, created_at, product, batch, source, qty (signed), balance_after, unit_cost, reference_type, reference_id, note, user }` |
+| GET | `/stock/alerts` | `stock:view` | `{ out_of_stock, low_stock, expired: { batches, value }, near_expiry: [{ days, batches, value }] }` — windows from settings `general.near_expiry_days` |
+| GET | `/stock/expiry` | `stock:view` | Batches with stock expiring within `?within=` days (default largest window), expired ones too unless `?expired=0`; soonest first. Batch rows + `product: { id, code, name, units }` |
+| GET | `/stock/check` | `products:view` | Price & stock check: `?code=` (barcode / GS1 / product code) or `?product_id=` → the stock row (no costs) + `product`, `product_unit_id`, `gs1`, `prices: [{ product_unit_id, name, multiplier, price }]` (this branch), `batches`, `other_branches`. 404 unknown code. |
+| PUT | `/stock/levels` | `stock:levels` | `{ items: [{ product_id \| code, min_stock?, max_stock?, rack? }], in_purchase_units? }` (≤2000; `code` = product code or barcode; `in_purchase_units` multiplies by the purchase pack). → `{ changed, not_found: [] }`. 422 if max < min. |
+| GET | `/stock/adjustments` | `stock:view` | Paginated, newest first. `?reason&from&to`. `{ id, reason, note, value, user, created_at, lines: [{ product, batch, qty, value }] }` |
+| POST | `/stock/adjustments` | `stock:adjust` | `{ reason: damaged\|lost\|found\|correction\|other, note?, items: [{ batch_id, qty (signed) } \| { product_id, qty > 0, batch_no?, expiry_date?, unit_cost (paisa per base unit) }] }` → 201. Damaged/lost only remove; nothing is added to an expired batch; stock never goes below 0. |
+| POST | `/stock/write-offs` | `stock:adjust` | `{ batch_ids: [], note? }` → 201. Removes the whole remaining stock of batches that are expired or inside the largest near-expiry window (movement `expiry`, adjustment reason `expired`). |
+
+```jsonc
+// stock row
+{ "product_id": 1, "code": "P00001", "name": "Panadol 500mg", "generic": "Paracetamol", "manufacturer": "GSK",
+  "units": [{ "id": 1, "name": "Tablet", "multiplier": 1, "is_purchase_unit": false }, …],
+  "sellable": 730, "expired_qty": 0, "next_expiry": "2027-12-31", "value": 204400,
+  "min_stock": 200, "max_stock": 600, "rack": "A-3", "status": "ok" }   // ok | low | out | none (not carried)
+// batch
+{ "id": 4, "product_id": 1, "batch_no": "A1", "expiry_date": "2027-12-31", "days_left": 388, "expired": false,
+  "qty_on_hand": 500, "unit_cost": 280.0, "mrp": 330.0, "value": 140000 }
+```
+
+Movement `source`: `opening`, `grn`, `sale`, `sale-return`, `void`, `adjustment`, `expiry`,
+`purchase-return`, `count`, `transfer-out`, `transfer-in` (the last ones arrive with later phases).
+
+### Opening stock 🏬 (`stock:opening-import`)
+
+A draft is checked row by row and fixed in the app; **posting** creates batches +
+`opening` movements in one transaction. A posted import can be **reversed** while nothing
+else has touched its batches. Opening stock can be **locked** per branch after go-live.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/stock-imports` | `{ locked, imports: [summary] }` — summary `{ id, name, status: draft\|posted\|reversed, rows, errors, warnings, base_qty, value, created_by, created_at, posted_at, reversed_at }` |
+| POST | `/stock-imports` | `{ name, rows: [row] }` (rows may be `[]` — then scan) → 201 summary |
+| GET | `/stock-imports/{id}` | Summary + `row_count` + `rows` (paginated 100; `?filter=all\|errors\|warnings`): `{ id, row_no, raw, product, unit, batch_no, expiry_date, quantity, unit_cost, mrp, rack, errors[], warnings[] }` |
+| POST | `/stock-imports/{id}/rows` | One row (scan / type) → 201 `{ id, errors, warnings }` |
+| PUT | `/stock-imports/{id}/rows/{row}` | Fix: `{ product_id?, product_unit_id?, batch_no?, expiry_date? (Y-m-d), quantity?, unit_cost?, mrp?, rack? }` |
+| DELETE | `/stock-imports/{id}/rows/{row}` | 204 |
+| DELETE | `/stock-imports/{id}` | 204; drafts only |
+| POST | `/stock-imports/{id}/post` | 422 if any row has errors or the branch is locked |
+| POST | `/stock-imports/{id}/reverse` | 422 once the stock has been sold, adjusted or added to |
+| PUT | `/stock-imports/lock` | also `settings:edit`: `{ locked: bool }` |
+
+Row input (file, scan or typing): `{ row?, code? (barcode / GS1 / product code), name?,
+strength?, product_id?, unit? (name, e.g. "Box", "strips"), product_unit_id?, batch_no?,
+expiry? (text), quantity, unit_cost? and mrp? (paisa per unit), rack? }`. Product: id, else
+code (GS1 fills batch + expiry), else name + strength (name alone if it matches one
+product). Unit: blank = the scanned pack or the purchase pack. Expiry text: `31/12/2027`,
+`12/2027`, `12/27`, `Dec-27`, `2027-12-31`… (day-month order; a month alone = its last
+day). **Errors** (block posting): unknown / ambiguous product or unit, quantity not a whole
+number > 0, unreadable or past expiry, bad amounts, the same product + batch + expiry twice.
+**Warnings**: no expiry, no batch no., no cost, cost above MRP.
+
 ## Suppliers
 
 | Method | Path | Permission | Notes |
@@ -173,8 +236,9 @@ Pack text → units: `10x10` → Tablet, Strip ×10, Box ×100 · `1x14` → Tab
 | GET | `/settings` | `settings:view \| settings:edit` | Every key merged over its defaults. |
 | PUT | `/settings/{key}` | `settings:edit` | Partial object; unknown fields ignored, wrong types → 422. |
 
-Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[] }`. Text
-fields accept `""` or `null` (stored as `""`).
+Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[] }`;
+`inventory` — `{ opening_locked_branch_ids: number[] }`. Text fields accept `""` or `null`
+(stored as `""`).
 
 ## Activity log
 
@@ -187,7 +251,9 @@ Actions so far: `auth.login`, `auth.failed`, `auth.password-changed`, `auth.refr
 `role.created`, `role.updated`, `role.deleted`, `branch.created`, `branch.updated`,
 `settings.updated`, `product.created`, `product.updated`, `barcode.generated`,
 `generic.*` / `manufacturer.*` / `category.*` / `supplier.*` (`created`, `updated`),
-`price-list.created`, `price-list.updated`, `price-list.prices-changed`, `catalog.imported`.
+`price-list.created`, `price-list.updated`, `price-list.prices-changed`, `catalog.imported`,
+`stock.adjusted`, `stock.written-off`, `stock.levels-changed`, `stock.opening-posted`,
+`stock.opening-reversed`, `stock.opening-locked`, `stock.opening-unlocked`.
 
 ## Health
 

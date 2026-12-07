@@ -8,6 +8,7 @@ use App\Models\PriceList;
 use App\Models\PriceListItem;
 use App\Models\Product;
 use App\Models\ProductBarcode;
+use App\Services\ProductFinder;
 use App\Services\ProductService;
 use App\Support\Barcode;
 use Illuminate\Http\JsonResponse;
@@ -63,25 +64,21 @@ class ProductController extends Controller
     }
 
     /**
-     * Finds a product by barcode (any GTIN form) or product code — scanners and the
-     * "price & stock check" screen. Returns the product and the scanned unit.
+     * Finds a product by barcode (any GTIN form), GS1 DataMatrix string or product code —
+     * scanners. → `{ product, product_unit_id, gs1: { gtin, batch_no, expiry_date, mfg_date, serial } | null }`
      */
-    public function lookup(Request $request): JsonResponse
+    public function lookup(Request $request, ProductFinder $finder): JsonResponse
     {
-        $code = Barcode::clean((string) $request->validate(['code' => ['required', 'string', 'max:64']])['code']);
-
-        $barcode = ProductBarcode::whereIn('barcode', Barcode::candidates($code))
-            ->whereHas('unit', fn ($u) => $u->where('is_active', true))
-            ->whereHas('product', fn ($p) => $p->where('is_active', true))
-            ->first();
-        $product = $barcode?->product ?? Product::where('code', $code)->where('is_active', true)->first();
-        if (! $product) {
+        $code = (string) $request->validate(['code' => ['required', 'string', 'max:120']])['code'];
+        $found = $finder->find($code);
+        if (! $found) {
             return response()->json(['message' => 'No product with this barcode or code.'], 404);
         }
 
         return response()->json([
-            'product' => (new ProductResource($this->loadFull($product)))->resolve(),
-            'product_unit_id' => $barcode?->product_unit_id,
+            'product' => (new ProductResource($this->loadFull($found['product'])))->resolve(),
+            'product_unit_id' => $found['unit']?->id,
+            'gs1' => $found['gs1'],
         ]);
     }
 

@@ -10,6 +10,9 @@ use App\Http\Controllers\Api\PriceListController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\Api\StockAdjustmentController;
+use App\Http\Controllers\Api\StockController;
+use App\Http\Controllers\Api\StockImportController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\DB;
@@ -89,6 +92,34 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/price-lists/{priceList}/items', [PriceListController::class, 'items'])->middleware('permission:products:view');
     Route::put('/price-lists/{priceList}/items', [PriceListController::class, 'updateItems'])->middleware('permission:prices:edit');
     Route::get('/prices/resolve', [PriceListController::class, 'resolve'])->middleware(['permission:products:view', 'branch']);
+
+    // Stock — everything here works in the branch sent in X-Branch-Id
+    Route::middleware('branch')->group(function () {
+        Route::get('/stock', [StockController::class, 'index'])->middleware('permission:stock:view');
+        Route::get('/stock/alerts', [StockController::class, 'alerts'])->middleware('permission:stock:view');
+        Route::get('/stock/expiry', [StockController::class, 'expiry'])->middleware('permission:stock:view');
+        Route::get('/stock/movements', [StockController::class, 'movements'])->middleware('permission:stock:view');
+        Route::get('/stock/check', [StockController::class, 'check'])->middleware('permission:products:view');
+        Route::put('/stock/levels', [StockController::class, 'updateLevels'])->middleware('permission:stock:levels');
+        Route::get('/stock/products/{product}', [StockController::class, 'show'])->middleware('permission:stock:view');
+
+        Route::get('/stock/adjustments', [StockAdjustmentController::class, 'index'])->middleware('permission:stock:view');
+        Route::post('/stock/adjustments', [StockAdjustmentController::class, 'store'])->middleware('permission:stock:adjust');
+        Route::post('/stock/write-offs', [StockAdjustmentController::class, 'writeOff'])->middleware('permission:stock:adjust');
+
+        Route::middleware('permission:stock:opening-import')->group(function () {
+            Route::get('/stock-imports', [StockImportController::class, 'index']);
+            Route::post('/stock-imports', [StockImportController::class, 'store']);
+            Route::put('/stock-imports/lock', [StockImportController::class, 'lock'])->middleware('permission:settings:edit');
+            Route::get('/stock-imports/{stockImport}', [StockImportController::class, 'show']);
+            Route::delete('/stock-imports/{stockImport}', [StockImportController::class, 'destroy']);
+            Route::post('/stock-imports/{stockImport}/rows', [StockImportController::class, 'addRow']);
+            Route::put('/stock-imports/{stockImport}/rows/{row}', [StockImportController::class, 'updateRow']);
+            Route::delete('/stock-imports/{stockImport}/rows/{row}', [StockImportController::class, 'deleteRow']);
+            Route::post('/stock-imports/{stockImport}/post', [StockImportController::class, 'post']);
+            Route::post('/stock-imports/{stockImport}/reverse', [StockImportController::class, 'reverse']);
+        });
+    });
 
     // Suppliers
     Route::get('/suppliers', [SupplierController::class, 'index'])->middleware('permission:suppliers:view|suppliers:manage');

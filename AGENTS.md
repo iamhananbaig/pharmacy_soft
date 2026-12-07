@@ -15,16 +15,20 @@ api/                               Laravel 13 (PHP 8.4+)
   app/Auth/                        JwtGuard (the `api` guard), TokenService (issue / rotate / revoke),
                                    ClientInfo, IssuedTokens
   app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog, Product, Lookup (generics /
-                                   manufacturers / categories), PriceList, CatalogImport, Label, Supplier
+                                   manufacturers / categories), PriceList, CatalogImport, Label, Supplier, Stock,
+                                   StockAdjustment, StockImport (opening stock)
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
                                    Product, ProductUnit, ProductBarcode, Generic, Manufacturer, Category,
-                                   Supplier, PriceList, PriceListItem
+                                   Supplier, PriceList, PriceListItem, Batch, StockMovement, BranchProduct,
+                                   StockAdjustment, StockImport, StockImportRow
   app/Services/                    ProductService (units + barcodes), PricingService (price resolution),
-                                   CatalogImportService (distributor lists)
+                                   CatalogImportService (distributor lists), StockService (every stock change),
+                                   StockImportService (opening stock), ProductFinder (barcode / GS1 / code)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
-                                   (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing)
+                                   (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
+                                   Gs1 (DataMatrix parsing), ExpiryDate (spreadsheet dates)
   app/Exceptions/                  BusinessRuleException (→ 422)
   bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
   config/jwt.php                   token lifetimes, cookie flag
@@ -36,9 +40,11 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/services/api.ts              Axios: in-memory access token, refresh on 401 (Web Locks), X-Branch-Id
   src/contexts/AuthContext.tsx     session restore from refresh cookie, user, active branch
   src/lib/navigation.ts            single list of pages → sidebar, phone tab bar, route guards
-  src/pages/                       Home, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
+  src/pages/                       Home (stock alerts), StockCheck, Stock, Expiry, StockLevels, Adjustments,
+                                   OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Staff, Roles, Branches, Settings, Activity, Login, NotFound
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF)
+  src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
 ```
 
 ## Commands
@@ -65,8 +71,13 @@ OpenAPI docs: http://localhost:8000/api/docs.
   and barcodes per unit. Selling prices come from `PricingService` (customer list → branch
   override list → main list, with prices derived between packs) — never read
   `price_list_items` directly for a sale.
-- **Stock** (from Phase 2) lives in batches with expiry; every change writes a
-  `stock_movements` row; FEFO at the POS; expired stock can't be sold.
+- **Stock** lives in `batches` (per branch, batch no. + expiry), in base units. Change it
+  **only through `StockService`** (`receive` / `add` / `remove`, inside `DB::transaction`,
+  batches locked via `lockBatches` in id order): it writes the `stock_movements` row and
+  refuses to go negative. Sellable = not expired (expiry ≥ today). FEFO at the POS (Phase 4).
+- **Costs per base unit are `decimal(14,4)` paisa** (`batches.unit_cost`, `mrp`,
+  `stock_movements.unit_cost`) because a box price ÷ tablets is rarely whole; every total /
+  value is rounded to integer paisa.
 - **History is never deleted**: deactivate (`is_active = false`); history FKs are `RESTRICT`.
 - **Roles** (Spatie, guard `api`): super-admin (passes every check via `Gate::before`,
   can't be edited), admin, branch-manager, pharmacist, cashier, store-keeper. Users can hold

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '@/services/api';
 import { showToast, showErrorToast } from '@/lib/toast';
-import { formatPKR, toPaisa } from '@/lib/format';
+import { formatPKR } from '@/lib/format';
+import { cellText as text, findHeader, guessColumns, moneyCell as priceCell, readSheets, type Cell } from '@/lib/sheet';
 import type { PriceList } from '@/types/catalog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,7 +14,6 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, FileArrowUp, MagnifyingGlass, UploadSimple } from '@phosphor-icons/react';
 
-type Cell = string | number | boolean | Date | null;
 const FIELDS = [
   { key: 'name', label: 'Product name', required: true, guess: /^(product|item|name|description|brand)/i },
   { key: 'strength', label: 'Strength', guess: /strength|potency/i },
@@ -42,45 +42,6 @@ interface Summary { total: number; new: number; update: number; unchanged: numbe
 const STATUS_LABEL: Record<PreviewRow['status'], string> = { new: 'New product', update: 'Price update', unchanged: 'No change', duplicate: 'Duplicate', error: 'Error' };
 const STATUS_VARIANT: Record<PreviewRow['status'], 'default' | 'secondary' | 'outline' | 'destructive'> = { new: 'default', update: 'outline', unchanged: 'secondary', duplicate: 'secondary', error: 'destructive' };
 
-/** Minimal CSV reader (quoted fields, commas or semicolons). */
-function parseCsv(text: string): Cell[][] {
-  const sep = (text.split('\n')[0].match(/;/g)?.length ?? 0) > (text.split('\n')[0].match(/,/g)?.length ?? 0) ? ';' : ',';
-  const rows: Cell[][] = [];
-  let row: Cell[] = [], field = '', quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; } else if (c === '"') quoted = false; else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === sep) { row.push(field); field = ''; }
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(field); rows.push(row); row = []; field = '';
-    } else field += c;
-  }
-  if (field || row.length) { row.push(field); rows.push(row); }
-  return rows;
-}
-
-const text = (c: Cell | undefined) => (c === null || c === undefined ? '' : c instanceof Date ? c.toISOString().slice(0, 10) : String(c).trim());
-
-/** The header is the first of the top rows with the most text cells. */
-function findHeader(data: Cell[][]): number {
-  let best = 0, bestCount = -1;
-  data.slice(0, 15).forEach((r, i) => {
-    const count = r.filter((c) => typeof c === 'string' && c.trim() && Number.isNaN(Number(c))).length;
-    if (count > bestCount) { best = i; bestCount = count; }
-  });
-  return best;
-}
-
-/** "1,250.50" / 1250.5 → paisa; anything else is sent as-is so the server reports it. */
-function priceCell(c: Cell): number | string | null {
-  const t = text(c).replace(/,/g, '').replace(/^rs\.?\s*/i, '');
-  if (t === '') return null;
-  return Number.isFinite(Number(t)) ? toPaisa(t) : t;
-}
-
 export function ProductImportPage() {
   const [fileName, setFileName] = useState('');
   const [sheets, setSheets] = useState<{ sheet: string; data: Cell[][] }[]>([]);
@@ -106,29 +67,16 @@ export function ProductImportPage() {
   const chooseSheet = (index: number, all = sheets) => {
     const d = all[index]?.data ?? [];
     const h = findHeader(d);
-    const titles = (d[h] ?? []).map(text);
-    const guessed: Partial<Record<FieldKey, number>> = {};
-    const used = new Set<number>();
-    for (const field of FIELDS) {
-      const i = titles.findIndex((t, idx) => !used.has(idx) && t && field.guess.test(t));
-      if (i >= 0) { guessed[field.key] = i; used.add(i); }
-    }
     setSheetIndex(index);
     setHeaderRow(h);
-    setMapping(guessed);
+    setMapping(guessColumns((d[h] ?? []).map(text), FIELDS));
     setPreview(null);
   };
 
   const readFile = async (file: File) => {
     setBusy(true);
     try {
-      let all: { sheet: string; data: Cell[][] }[];
-      if (/\.csv$/i.test(file.name)) {
-        all = [{ sheet: 'CSV', data: parseCsv(await file.text()) }];
-      } else {
-        const { default: readXlsxFile } = await import('read-excel-file/browser');
-        all = (await readXlsxFile(file)) as { sheet: string; data: Cell[][] }[];
-      }
+      const all = await readSheets(file);
       setFileName(file.name);
       setSheets(all);
       chooseSheet(0, all);

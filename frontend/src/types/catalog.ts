@@ -76,3 +76,44 @@ export const DOSAGE_FORMS = [
 ] as const;
 
 export const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export interface StockRow {
+  product_id: number;
+  code: string;
+  name: string;
+  generic: string | null;
+  manufacturer: string | null;
+  units: { id: number; name: string; multiplier: number; is_purchase_unit: boolean }[];
+  /** Base units in batches that haven't expired. */
+  sellable: number;
+  expired_qty: number;
+  next_expiry: string | null;
+  /** Paisa at cost; null without stock:view-cost. */
+  value: number | null;
+  min_stock: number;
+  max_stock: number | null;
+  rack: string | null;
+  /** none = not carried here */
+  status: 'ok' | 'low' | 'out' | 'none';
+}
+
+export interface BatchRow {
+  id: number;
+  product_id: number;
+  batch_no: string;
+  expiry_date: string | null;
+  days_left: number | null;
+  expired: boolean;
+  qty_on_hand: number;
+  /** Paisa per base unit (may have decimals); null without stock:view-cost. */
+  unit_cost: number | null;
+  mrp: number | null;
+  value: number | null;
+}
+
+export const STOCK_STATUS: Record<StockRow['status'], { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' }> = {
+  ok: { label: 'In stock', variant: 'secondary' },
+  low: { label: 'Low', variant: 'outline' },
+  out: { label: 'Out of stock', variant: 'destructive' },
+  none: { label: 'Not stocked', variant: 'secondary' },
+};

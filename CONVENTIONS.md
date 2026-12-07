@@ -22,8 +22,8 @@ permission or branch, 404 `Not found.`, 422 validation or rule, 429 rate limit.
 
 ```php
 return DB::transaction(function () use ($validated, $branch) {
-    $batch = Batch::where('branch_id', $branch->id)->lockForUpdate()->findOrFail($validated['batch_id']);
-    // check, change, then write a StockMovement for every stock change
+    $batches = $stock->lockBatches($branch, $batchIds);   // StockService, locks in id order
+    $stock->remove($batches[$id], $qty, 'sale', $sale);    // writes the StockMovement, never below 0
 });
 ```
 
@@ -32,6 +32,8 @@ Closures need every outer variable in `use (...)`. Lock several rows in a consis
 
 **Money** is integer paisa in `bigint` columns; quantities in base units; never floats for
 money. Cast with `(int)` before arithmetic or JSON — MySQL returns `SUM()` as a string.
+The one exception is **cost per base unit** (`decimal(14,4)` paisa on batches and
+movements): round to integer paisa whenever it becomes an amount (`qty × cost`).
 
 **Audit**: sensitive changes call `Activity::log($action, $description, $subject, $changes)`
 (`App\Support\Activity`). For updates, record only what changed:

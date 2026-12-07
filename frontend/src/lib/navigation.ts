@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { Barcode, Buildings, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -20,12 +20,19 @@ export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'In
 /** Single source of truth for pages: drives the sidebar, the phone tab bar and route guards. */
 export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Home', permission: [], icon: House, mobileTab: true, group: 'Home' },
+  { path: '/stock-check', label: 'Price & stock check', permission: ['products:view'], icon: Scan, mobileTab: true, group: 'Sell' },
   { path: '/products', label: 'Products', permission: ['products:view'], icon: Pill, mobileTab: true, group: 'Catalogue' },
   { path: '/price-lists', label: 'Price lists', permission: ['products:view'], icon: Tag, group: 'Catalogue' },
   { path: '/labels', label: 'Labels', permission: ['products:view'], icon: Barcode, group: 'Catalogue' },
   { path: '/import', label: 'Import product list', permission: ['catalog:import'], icon: FileArrowUp, group: 'Catalogue' },
   { path: '/suppliers', label: 'Suppliers', permission: ['suppliers:view', 'suppliers:manage'], icon: Truck, group: 'Catalogue' },
   { path: '/catalogue-setup', label: 'Generics & makers', permission: ['products:view'], icon: ListBullets, group: 'Catalogue' },
+  { path: '/stock', label: 'Stock', permission: ['stock:view'], icon: Package, mobileTab: true, group: 'Stock' },
+  { path: '/expiry', label: 'Expiry', permission: ['stock:view'], icon: CalendarX, group: 'Stock' },
+  { path: '/stock-levels', label: 'Stock levels', permission: ['stock:levels'], icon: ChartBar, group: 'Stock' },
+  { path: '/adjustments', label: 'Adjustments', permission: ['stock:view'], icon: SlidersHorizontal, group: 'Stock' },
+  { path: '/opening-stock', label: 'Opening stock', permission: ['stock:opening-import'], icon: Stack, group: 'Stock' },
+  { path: '/stock-ledger', label: 'Stock ledger', permission: ['stock:view'], icon: Notebook, group: 'Stock' },
   { path: '/staff', label: 'Staff', permission: ['users:view'], icon: Users, group: 'Admin' },
   { path: '/roles', label: 'Roles & Permissions', permission: ['roles:manage'], icon: Shield, group: 'Admin' },
   { path: '/branches', label: 'Branches', permission: ['branches:manage'], icon: Buildings, group: 'Admin' },
