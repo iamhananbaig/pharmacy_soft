@@ -48,6 +48,10 @@ class BranchTest extends TestCase
         $this->getJson('/api/v1/settings', $this->admin())->assertJsonPath('general.near_expiry_days', [30, 60, 90]);
         $this->putJson('/api/v1/settings/general', ['pharmacy_name' => 'Shifa Pharmacy'], $this->admin())
             ->assertOk()->assertJsonPath('pharmacy_name', 'Shifa Pharmacy');
+        // Clearing a text field (arrives as null after ConvertEmptyStringsToNull) stores ''.
+        $this->putJson('/api/v1/settings/general', ['address' => '12 Mall Road', 'phone' => '042-111'], $this->admin())->assertOk();
+        $this->putJson('/api/v1/settings/general', ['address' => '', 'phone' => null], $this->admin())
+            ->assertOk()->assertJsonPath('address', '')->assertJsonPath('phone', '');
         $this->putJson('/api/v1/settings/general', ['near_expiry_days' => 'soon'], $this->admin())
             ->assertStatus(422)->assertJsonValidationErrors('near_expiry_days');
     }

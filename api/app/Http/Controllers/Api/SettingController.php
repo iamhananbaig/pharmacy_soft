@@ -30,6 +30,10 @@ class SettingController extends Controller
                 continue;
             }
             $expected = get_debug_type($defaults[$field]);
+            // ConvertEmptyStringsToNull turns a cleared text field into null: store it as ''.
+            if ($expected === 'string' && ($value === null || is_string($value))) {
+                $value = trim((string) $value);
+            }
             if (get_debug_type($value) !== $expected) {
                 $errors[$field] = ["{$field} must be ".($expected === 'array' ? 'a list' : "a {$expected}").'.'];
             } else {
