@@ -1,0 +1,20 @@
+# Dependencies & builds
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+
+# Secrets — real credentials live only in these files, never commit them
+.env
+.env.*
+!.env.example
+
+# Logs & OS / editor noise
+*.log
+npm-debug.log*
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp

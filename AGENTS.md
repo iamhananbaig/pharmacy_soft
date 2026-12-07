@@ -1,0 +1,91 @@
+# Pharmacy — multi-branch POS & inventory
+
+Context for AI coding assistants. Read [CONVENTIONS.md](CONVENTIONS.md) before changing
+code; [API.md](API.md) and [SCHEMA.md](SCHEMA.md) are the references; [PLAN.md](PLAN.md)
+is the design and roadmap (what each phase adds).
+
+Same stack and rules as the team's `mess_soft` project (Laravel + React). Differences:
+JWT + rotating refresh tokens instead of Sanctum, branches (`X-Branch-Id`), money in
+paisa, stock in batches, tests on real MySQL.
+
+## Layout
+
+```
+api/                               Laravel 13 (PHP 8.4+)
+  app/Auth/                        JwtGuard (the `api` guard), TokenService (issue / rotate / revoke),
+                                   ClientInfo, IssuedTokens
+  app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog
+  app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
+  app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
+  app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog
+  app/Support/                     Activity (audit log), Permissions (catalogue + role defaults)
+  app/Exceptions/                  BusinessRuleException (→ 422)
+  bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
+  config/jwt.php                   token lifetimes, cookie flag
+  database/migrations/  seeders/   RolesAndPermissionSeeder (idempotent), AdminSeeder, DemoDataSeeder (non-prod)
+  routes/api.php                   all routes; `permission:` and `branch` middleware per route
+  routes/console.php               scheduled tasks (auth:prune-tokens)
+  tests/Feature/                   PHPUnit on MySQL (pharmacy_test)
+frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/ui (base-mira, Phosphor icons)
+  src/services/api.ts              Axios: in-memory access token, refresh on 401 (Web Locks), X-Branch-Id
+  src/contexts/AuthContext.tsx     session restore from refresh cookie, user, active branch
+  src/lib/navigation.ts            single list of pages → sidebar, phone tab bar, route guards
+  src/pages/                       Home, Staff, Roles, Branches, Settings, Activity, Login, NotFound
+```
+
+## Commands
+
+```bash
+cd api && composer test                 # migrations up/down/up on pharmacy_test, then PHPUnit
+cd api && php artisan test --filter=X   # quick single test
+cd api && vendor/bin/pint <files>       # format PHP (only files you changed)
+cd api && php artisan migrate:fresh --seed   # reset the dev DB (demo admin: admin@pharmacy.local / password)
+cd frontend && npm run lint && npm run build
+```
+
+Local dev: `php artisan serve` (:8000) and `npm run dev` (:5173, proxies `/api`).
+OpenAPI docs: http://localhost:8000/api/docs.
+
+## Domain rules
+
+- **Money** is integer **paisa** (`bigint`); UI shows `Rs.1,250` / `Rs.12.50` via `formatPKR()`.
+- **Timezone** `Asia/Karachi`, stored as local time (app timezone + MySQL session `+05:00`).
+- **Branches**: every operational row has `branch_id`. Branch-specific routes use the
+  `branch` middleware; the client sends `X-Branch-Id`; the middleware checks the user is
+  assigned to it (or has `branches:all`) and puts it on `$request->attributes->get('branch')`.
+- **Stock** (from Phase 2) lives in batches with expiry; every change writes a
+  `stock_movements` row; FEFO at the POS; expired stock can't be sold.
+- **History is never deleted**: deactivate (`is_active = false`); history FKs are `RESTRICT`.
+- **Roles** (Spatie, guard `api`): super-admin (passes every check via `Gate::before`,
+  can't be edited), admin, branch-manager, pharmacist, cashier, store-keeper. Users can hold
+  several roles. Only a super-admin can grant super-admin or edit one.
+- **Audit**: sensitive changes go through `Activity::log()` with before → after.
+
+## Auth in one paragraph
+
+Login returns a 15-minute JWT access token (claims `sub`, `tv` = user's `token_version`,
+`sid` = session id). The refresh token is random, stored as a SHA-256 hash in
+`refresh_tokens`, sent as an HttpOnly cookie (web) or in the body (`X-Client: android`).
+Each refresh rotates it; replaying a rotated token revokes the whole session (family).
+`JwtGuard` reloads the user on every request and rejects the token if the user is inactive
+or `token_version` changed — so deactivation and password changes sign people out
+immediately (`User::signOutEverywhere()`). Permissions are never read from the token.
+
+## Gotchas
+
+- There is no Sanctum and no session auth: the default guard is `api` (driver `jwt`).
+  Spatie roles/permissions use guard_name `api`.
+- Tests: `TestCase::call()` forgets auth guards before every request (they cache the
+  user). JSON test requests only send cookies after `->withCredentials()`; use
+  `withUnencryptedCookie()` (API routes don't encrypt cookies).
+- MySQL `json` columns reorder object keys — compare with `assertEquals`, not `assertSame`.
+- MySQL returns `SUM()` as a string — cast before returning JSON.
+- Closures in `DB::transaction(...)` must `use` every outer variable.
+- New models don't know column defaults until refreshed — mirror important defaults in
+  `$attributes` (see `Branch`, `User`).
+- Under Octane (production) never keep per-request state in singletons or static props;
+  put it on `$request->attributes`.
+- The web app keeps the access token in memory only; a page reload restores the session
+  via `POST /auth/refresh` with the cookie. Two tabs refreshing at once would trigger reuse
+  detection — `refreshAccessToken()` serialises refreshes with `navigator.locks`.
+- `.env` files hold real secrets and are gitignored — never commit them.
