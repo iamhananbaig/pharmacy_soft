@@ -123,8 +123,7 @@ class GrnService
                 $gs1 = Gs1::parse($code);
                 throw new HttpResponseException(response()->json([
                     'message' => "No product with barcode or code “{$code}”.",
-                    // GTIN-14 with a leading 0 is the EAN-13 printed on the pack: offer that one.
-                    'barcode' => preg_replace('/^0(\d{13})$/', '$1', $gs1['gtin'] ?? Barcode::clean($code)),
+                    'barcode' => Barcode::fromScan($code),
                     'gs1' => $gs1,
                 ], 404));
             }

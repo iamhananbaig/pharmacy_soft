@@ -14,6 +14,7 @@ use App\Models\StockMovement;
 use App\Services\PricingService;
 use App\Services\ProductFinder;
 use App\Support\Activity;
+use App\Support\Barcode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Request;
@@ -253,7 +254,7 @@ class StockController extends Controller
         if (! empty($data['product_id'])) {
             $found = ['product' => Product::findOrFail($data['product_id']), 'unit' => null, 'gs1' => null];
         } else {
-            $found = $finder->find($data['code']) ?? abort(response()->json(['message' => 'No product with this barcode or code.'], 404));
+            $found = $finder->find($data['code']) ?? abort(response()->json(['message' => 'No product with this barcode or code.', 'barcode' => Barcode::fromScan($data['code'])], 404));
         }
         $product = $found['product'];
         $row = $this->stockQuery($branch)->where('products.id', $product->id)->with(['units' => fn ($q) => $q->where('is_active', true), 'generic', 'manufacturer', 'category'])->firstOrFail();

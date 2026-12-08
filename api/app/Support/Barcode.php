@@ -36,6 +36,17 @@ final class Barcode
     }
 
     /**
+     * The barcode printed on the pack for a scan nobody knows yet, to save on a new product:
+     * a GS1 2D code gives its GTIN, and a GTIN-14 with a leading 0 is the pack's EAN-13.
+     */
+    public static function fromScan(string $code): string
+    {
+        $gtin = Gs1::parse($code)['gtin'] ?? self::clean($code);
+
+        return preg_replace('/^0(\d{13})$/', '$1', $gtin);
+    }
+
+    /**
      * Forms the same GTIN may arrive in: a GS1 DataMatrix gives GTIN-14 (`0` + EAN-13),
      * a UPC-A scanner gives 12 digits for what is stored as EAN-13 with a leading `0`.
      *

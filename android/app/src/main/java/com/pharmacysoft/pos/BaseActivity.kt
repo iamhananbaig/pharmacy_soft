@@ -188,7 +188,9 @@ abstract class BaseActivity : ScreenActivity() {
 
     /** Call once in onCreate. Only this screen's own camera scans arrive. */
     protected fun onCameraScan(handle: (String) -> Unit) {
-        lifecycleScope.launch { ScanBus.codes.collect { if (ScanBus.target == javaClass.name) handle(it) } }
+        // Read the name here: inside launch {} `javaClass` would be the coroutine's class.
+        val screen = javaClass.name
+        lifecycleScope.launch { ScanBus.codes.collect { if (ScanBus.target == screen) handle(it) } }
     }
 
     // ── When the server says no ──

@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
  * Expiry as typed in spreadsheets → Y-m-d. Day-month order (Pakistan). A month alone
  * means the last day of that month, as printed on packs.
  *   2027-12-31 · 31/12/2027 · 31-12-27 · 12/2027 · 12/27 · Dec-27 · Dec 2027 · 2027-12
+ *   and bare digits from a phone keypad: 1227 · 122027 · 311227 · 31122027
  */
 final class ExpiryDate
 {
@@ -16,6 +17,15 @@ final class ExpiryDate
         $v = trim((string) $value);
         if ($v === '') {
             return null;
+        }
+        if (ctype_digit($v)) {
+            // Typed on a phone keypad without separators: 1227, 122027, 311227, 31122027.
+            $v = match (strlen($v)) {
+                4 => substr($v, 0, 2).'/'.substr($v, 2),
+                6 => str_starts_with(substr($v, 2), '20') ? substr($v, 0, 2).'/'.substr($v, 2) : substr($v, 0, 2).'/'.substr($v, 2, 2).'/'.substr($v, 4),
+                8 => substr($v, 0, 2).'/'.substr($v, 2, 2).'/'.substr($v, 4),
+                default => $v,
+            };
         }
         try {
             if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})/', $v, $m)) {

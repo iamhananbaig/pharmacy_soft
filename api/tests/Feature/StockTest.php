@@ -201,6 +201,9 @@ class StockTest extends TestCase
             ->assertJsonPath('batches.0.unit_cost', null)
             ->assertJsonPath('value', null);
         $this->getJson('/api/v1/stock/check?code=999', $headers)->assertNotFound();
+        // An unknown GS1 2D code: the pack's EAN-13, ready for the new-product form.
+        $this->getJson('/api/v1/stock/check?code='.urlencode('0106253341410722'."10AB\x1D17271231"), $headers)
+            ->assertNotFound()->assertJsonPath('barcode', '6253341410722');
         $this->getJson('/api/v1/stock', $headers)->assertForbidden();
         $this->postJson('/api/v1/stock-imports', ['name' => 'x', 'rows' => []], $headers)->assertForbidden();
         $this->getJson('/api/v1/products/lookup?code='.urlencode('(01)04006381333931(10)Q1'), $this->admin())

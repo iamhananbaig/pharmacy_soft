@@ -44,6 +44,7 @@ class StockActivity : InventoryActivity() {
         setContentView(R.layout.activity_stock)
         topBar("Price & stock", back = !isTaskRoot)
         topSummary(session.branch?.name)
+        if (canAddProduct) addTopAction(R.drawable.ic_add, "Add product") { newProduct(null) { check(productId = it.getInt("id")) } }
         addTopAction(R.drawable.ic_menu, "More") { showMenu() }
         search = findViewById(R.id.search)
         content = findViewById(R.id.content)
@@ -137,7 +138,12 @@ class StockActivity : InventoryActivity() {
                 renderCheck(r)
             } catch (e: Exception) {
                 if (handleAuth(e)) return@launch
-                if (e is ApiException && e.status == 404) state.empty(R.drawable.ic_barcode, "Not found", e.message)
+                if (e is ApiException && e.status == 404) {
+                    val barcode = e.body?.optStringOrNull("barcode")
+                    if (canAddProduct && code != null) state.empty(R.drawable.ic_barcode, "Not found", "No product has this barcode yet.", "Add product") {
+                        newProduct(barcode ?: code) { check(productId = it.getInt("id")) }
+                    } else state.empty(R.drawable.ic_barcode, "Not found", e.message)
+                }
                 else state.error(e) { check(code, productId) }
             }
         }
@@ -151,6 +157,11 @@ class StockActivity : InventoryActivity() {
         content.addView(text(r.optString("name") + if (product.optBoolean("is_prescription")) "  Rx" else "", 22f, bold = true))
         content.addView(text(listOfNotNull(r.optString("code"), r.optStringOrNull("generic"), r.optStringOrNull("manufacturer"), r.optStringOrNull("rack")?.let { "Rack $it" }).joinToString(" · "), 14f, R.color.muted)
             .apply { setPadding(0, dp(2), 0, dp(12)) })
+        val productId = product.optIntOrNull("id")
+        if (canAddProduct && productId != null) content.addView(text("Edit product — name, packs, barcodes, prices", 14f, R.color.primary, bold = true).apply {
+            setPadding(0, 0, 0, dp(12))
+            setOnClickListener { editProduct(productId) { check(productId = productId) } }
+        })
 
         // Prices per pack (this branch)
         val prices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

@@ -47,6 +47,9 @@ function CameraScanDialog({ onScan, continuous, onClose }: { onScan: (code: stri
     let lastCode = '';
     let lastAt = 0;
     let count = 0;
+    // A code is only taken when two frames in a row agree: a single frame can misread part
+    // of a barcode as another valid code (a UPC or EAN-8 inside an EAN-13).
+    let candidate = '';
 
     (async () => {
       try {
@@ -77,7 +80,11 @@ function CameraScanDialog({ onScan, continuous, onClose }: { onScan: (code: stri
             ctx.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, w, h);
             const found = (await read(ctx.getImageData(0, 0, w, h)).catch(() => []))[0];
             const now = performance.now();
-            if (found?.text && !stopped && (found.text !== lastCode || now - lastAt > 2000)) {
+            const confirmed = !!found?.text && found.text === candidate;
+            candidate = found?.text ?? '';
+            if (found?.text === lastCode && now - lastAt <= 2000) {
+              lastAt = now; // still pointed at the same pack: keep ignoring it
+            } else if (confirmed && found?.text && !stopped) {
               lastCode = found.text;
               lastAt = now;
               count += 1;
@@ -85,8 +92,6 @@ function CameraScanDialog({ onScan, continuous, onClose }: { onScan: (code: stri
               setLast({ code: found.text, count });
               await handler.current(found.text);
               if (!continuous) { close.current(); return; }
-            } else if (found?.text === lastCode) {
-              lastAt = now; // still pointed at the same pack: keep ignoring it
             }
           }
           timer = window.setTimeout(tick, 100);

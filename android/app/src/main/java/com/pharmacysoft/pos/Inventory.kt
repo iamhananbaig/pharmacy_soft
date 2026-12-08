@@ -15,12 +15,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 
 // Purchasing and stock screens (Receive goods, Purchase orders, Opening stock, stock
 // adjustments). Stock is counted in base units on the server; people see packs.
+
+/** Same list as the server's Product::DOSAGE_FORMS. */
+val DOSAGE_FORMS = listOf(
+    "tablet", "capsule", "syrup", "suspension", "drops", "injection", "infusion", "cream",
+    "ointment", "gel", "lotion", "inhaler", "spray", "sachet", "powder", "suppository",
+    "solution", "device", "other",
+)
 
 data class Pack(val id: Int, val name: String, val multiplier: Int, val isPurchase: Boolean)
 
@@ -278,7 +286,41 @@ abstract class InventoryActivity : BaseActivity() {
 
     protected fun moneyField(paisa: Long?) = field("Rs.", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, 12).apply { setText(rupeesField(paisa)) }
 
-    protected fun expiryField(ymd: String?) = field("MM/YYYY", InputType.TYPE_CLASS_DATETIME, 10).apply { setText(Dates.expiryField(ymd)) }
+    /**
+     * Phone keypads have no "/", so this takes digits and puts the slashes in as you type:
+     * 1227 → 12/27, 122027 → 12/2027, 31122027 → 31/12/2027 (the server reads all of them).
+     */
+    protected fun expiryField(ymd: String?) = field("MM/YY", InputType.TYPE_CLASS_NUMBER, 10).apply {
+        // Accept "/" (we insert it) but still show the number keypad.
+        keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789/")
+        setRawInputType(InputType.TYPE_CLASS_NUMBER)
+        setText(Dates.expiryField(ymd))
+        addTextChangedListener(object : TextWatcher {
+            private var busy = false
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (busy || s == null) return
+                val shaped = expirySlashes(s.toString())
+                if (shaped == s.toString()) return
+                busy = true
+                s.replace(0, s.length, shaped)
+                busy = false
+            }
+        })
+    }
+
+    /** Digits → MM/YY, MM/YYYY or DD/MM/YY(YY); never a trailing "/", so backspace works. */
+    private fun expirySlashes(text: String): String {
+        val d = text.filter(Char::isDigit).take(8)
+        return when {
+            d.length <= 2 -> d
+            d.length <= 5 -> "${d.take(2)}/${d.drop(2)}"
+            // 6 digits: 12/2027 when the last four look like a year, else 31/12/27
+            d.length == 6 && d.drop(2).startsWith("20") -> "${d.take(2)}/${d.drop(2)}"
+            else -> "${d.take(2)}/${d.substring(2, 4)}/${d.drop(4)}"
+        }
+    }
 
     /** − [ n ] + with a typed value; [read] gives the current number. */
     protected inner class Stepper(initial: Int, private val min: Int = 0) {
@@ -317,6 +359,252 @@ abstract class InventoryActivity : BaseActivity() {
         render()
         body.addView(android.widget.HorizontalScrollView(this@InventoryActivity).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         return { chosen }
+    }
+
+    // ── New product (an unknown barcode while receiving or counting) ──
+
+    protected val canAddProduct get() = session.can("products:edit")
+
+    /** An unknown barcode read by the camera: the form opens once the camera is closed. */
+    private var pendingNew: Pair<String, () -> Unit>? = null
+
+    /**
+     * A scan matched no product. With products:edit the new-product form opens (after the
+     * camera closes, for camera scans); [retry] then adds the saved product. Returns the
+     * message to show.
+     */
+    protected fun unknownBarcode(barcode: String, fromCamera: Boolean, retry: () -> Unit): String {
+        if (!canAddProduct) return "No product has barcode “$barcode”. Ask someone who can add products, or search by name."
+        if (fromCamera) {
+            pendingNew = barcode to retry
+            return "“$barcode” is new — tap Done to add the product."
+        }
+        newProduct(barcode) { retry() }
+        return "“$barcode” is new — add the product."
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pendingNew?.let { (barcode, retry) -> pendingNew = null; newProduct(barcode) { retry() } }
+    }
+
+    /** Opens the add form ([barcode] = the unknown scan, if any). */
+    protected fun newProduct(barcode: String?, onSaved: (JSONObject) -> Unit) = productForm(null, barcode, onSaved)
+
+    /** Loads the product (with packs, barcodes and main prices) and opens it for editing. */
+    protected fun editProduct(productId: Int, onSaved: (JSONObject) -> Unit) = working("Loading…", "Can't open the product") {
+        productForm(api.get("/products/$productId") as JSONObject, null, onSaved)
+    }
+
+    /** One pack row in the product form. */
+    private inner class PackRow(val id: Int?, name: String, multiplier: Int?, barcodes: String, price: Long?, val isBase: Boolean) {
+        val name: EditText = field(if (isBase) "Tablet" else "e.g. Box", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 30).apply { setText(name) }
+        val qty: EditText = field(if (isBase) "1" else "e.g. 30", InputType.TYPE_CLASS_NUMBER, 6).apply {
+            setText(multiplier?.toString().orEmpty())
+            if (isBase) { setText("1"); isEnabled = false }
+        }
+        val price: EditText = moneyField(price)
+        val barcodes: EditText = field("Barcodes", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 300).apply { setText(barcodes) }
+        lateinit var view: LinearLayout
+
+        fun codes() = barcodes.text.toString().split(' ', ',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * Adds ([existing] null) or edits a product on the phone: name, strength, form, maker,
+     * and its packs — each with its size in single units, barcodes and main-list price. On
+     * a new product from an unknown scan, [barcode] goes on the biggest pack (chips move it).
+     * Packs left out of an edit are retired by the server (history keeps them).
+     */
+    private fun productForm(existing: JSONObject?, barcode: String?, onSaved: (JSONObject) -> Unit) {
+        val canPrice = session.can("prices:edit")
+        val sheet = Sheet(this).title(if (existing == null) "New product" else "Edit product",
+            existing?.optStringOrNull("code") ?: barcode?.let { "Barcode $it" })
+        val name = sheet.textInput("Name", existing?.optString("name"), "e.g. Nexum", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 150)
+        val strength = sheet.textInput("Strength", existing?.optStringOrNull("strength"), "e.g. 40mg")
+
+        val units = existing?.optJSONArray("units").objects().filter { it.optBoolean("is_active", true) }.sortedBy { it.optInt("multiplier") }
+        val rows = mutableListOf<PackRow>()
+        if (units.isEmpty()) {
+            rows += PackRow(null, "Tablet", 1, "", null, isBase = true)
+            rows += PackRow(null, "Strip", null, "", null, isBase = false)
+            rows += PackRow(null, "Box", null, barcode.orEmpty(), null, isBase = false)
+        } else units.forEachIndexed { i, u ->
+            rows += PackRow(u.optInt("id"), u.optString("name"), u.optInt("multiplier"),
+                u.optJSONArray("barcodes").objects().joinToString(" ") { it.optString("barcode") }, u.optLongOrNull("price"), isBase = i == 0)
+        }
+
+        // Form chips; on a new product the base unit's name follows the form until typed over.
+        var form = existing?.optStringOrNull("dosage_form") ?: "tablet"
+        var baseTouched = existing != null
+        sheet.section("Form")
+        val forms = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun renderForms() {
+            forms.removeAllViews()
+            DOSAGE_FORMS.forEach { f ->
+                forms.addView(chip(f.replaceFirstChar { it.uppercase() }, f == form) {
+                    form = f
+                    renderForms()
+                    if (!baseTouched) rows[0].name.setText(baseUnitFor(f))
+                })
+            }
+        }
+        renderForms()
+        sheet.body.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(forms)
+            post { forms.getChildAt(DOSAGE_FORMS.indexOf(form).coerceAtLeast(0))?.let { scrollTo(it.left - dp(16), 0) } }
+        })
+        rows[0].name.setOnFocusChangeListener { _, has -> if (has) baseTouched = true }
+
+        // Maker: picked from the list, or a new one typed there (created on save).
+        var maker: JSONObject? = existing?.optJSONObject("manufacturer")
+        sheet.section("Maker")
+        val makerBox = text(maker?.optString("name") ?: "Tap to choose (optional)", 17f, if (maker == null) R.color.muted else R.color.text).apply {
+            setBackgroundResource(R.drawable.field)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            minHeight = dp(52)
+            setOnClickListener {
+                hideKeyboard()
+                searchSheet(
+                    "Maker", "Search or type a new maker",
+                    { q ->
+                        val found = (api.get("/manufacturers", mapOf("search" to q, "per_page" to 30)) as JSONObject).optJSONArray("data").objects()
+                        if (q.length >= 2 && found.none { it.optString("name").equals(q, ignoreCase = true) }) listOf(JSONObject().put("id", 0).put("name", q)) + found else found
+                    },
+                    { if (it.optInt("id") == 0) "Add “${it.optString("name")}”" to "New maker" else it.optString("name") to null },
+                    "No maker matches",
+                ) { picked -> maker = picked; text = picked.optString("name"); setTextColor(getColor(R.color.text)) }
+            }
+        }
+        sheet.body.addView(makerBox)
+
+        // Packs
+        sheet.section("Packs")
+        sheet.body.addView(text("Stock is counted in the first (single) unit. Each pack says how many single units it holds." +
+            (if (canPrice) " Prices are on the main list; fill one and the others are worked out." else ""), 13f, R.color.muted).apply { setPadding(0, 0, 0, dp(4)) })
+        val packList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sheet.body.addView(packList)
+        lateinit var renderPacks: () -> Unit
+        fun card(row: PackRow): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.card)
+            setPadding(dp(12), dp(4), dp(12), dp(12))
+            fun pairRow(a: Pair<String, View>, b: Pair<String, View>) = addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                listOf(a, b).forEachIndexed { i, (title, v) ->
+                    (v.parent as? android.view.ViewGroup)?.removeView(v)
+                    addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(label(title)); addView(v) },
+                        lp(0, weight = 1f).apply { if (i == 0) marginEnd = dp(6) else marginStart = dp(6) })
+                }
+            })
+            pairRow((if (row.isBase) "Single unit" else "Pack name") to row.name, (if (row.isBase) "Units" else "Single units in it") to row.qty)
+            if (canPrice) pairRow("Price (Rs.)" to row.price, "Barcodes" to row.barcodes)
+            else { (row.barcodes.parent as? android.view.ViewGroup)?.removeView(row.barcodes); addView(label("Barcodes")); addView(row.barcodes) }
+            if (!row.isBase) addView(text("Remove this pack", 14f, R.color.danger, bold = true).apply {
+                setPadding(0, dp(10), 0, 0)
+                setOnClickListener { rows.remove(row); renderPacks() }
+            })
+        }
+        renderPacks = {
+            packList.removeAllViews()
+            rows.forEach { r -> r.view = card(r); packList.addView(r.view, lp().apply { bottomMargin = dp(8) }) }
+        }
+        renderPacks()
+        sheet.body.addView(text("+ Add a pack", 15f, R.color.primary, bold = true).apply {
+            setPadding(0, dp(4), 0, dp(4))
+            setOnClickListener {
+                if (rows.size >= 5) return@setOnClickListener toast("At most 5 packs.")
+                rows += PackRow(null, "", null, "", null, isBase = false); renderPacks()
+            }
+        })
+
+        // A new product from a scan: which pack the code is printed on (moves it between rows).
+        if (barcode != null && existing == null) {
+            sheet.section("Scanned barcode is on the")
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun renderOn() {
+                row.removeAllViews()
+                rows.forEach { r ->
+                    val label = r.name.text.toString().ifBlank { "Pack" }
+                    row.addView(chip(label, barcode in r.codes()) {
+                        rows.forEach { o -> o.barcodes.setText(o.codes().filter { it != barcode }.joinToString(" ")) }
+                        r.barcodes.setText((r.codes() + barcode).joinToString(" "))
+                        renderOn()
+                    })
+                }
+            }
+            renderOn()
+            sheet.body.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+        val error = sheet.errorLine()
+
+        sheet.button(if (existing == null) "Save product" else "Save changes", keepOpen = true) {
+            val n = name.text.toString().trim()
+            // Rows with no size are skipped on a new product (e.g. no strip), refused on an edit.
+            val filled = rows.filter { it.isBase || it.qty.text.isNotBlank() || it.id != null }
+            val sizes = filled.map { it.qty.text.toString().trim().toIntOrNull() }
+            val priceResults = filled.map { it.price.paisa() }
+            when {
+                n.length < 2 -> return@button error.showError("Enter the product's name.")
+                filled.any { it.name.text.isBlank() } -> return@button error.showError("Every pack needs a name, e.g. Tablet, Strip, Box.")
+                sizes.drop(1).any { it == null || it < 2 } -> return@button error.showError("Each pack must hold 2 or more single units.")
+                sizes.toSet().size != sizes.size -> return@button error.showError("Two packs have the same size.")
+                filled.map { it.name.text.toString().trim().lowercase() }.toSet().size != filled.size -> return@button error.showError("Two packs have the same name.")
+                canPrice && priceResults.any { it.isFailure } -> return@button error.showError("Prices must be amounts, e.g. 120 or 85.50.")
+                filled.flatMap { it.codes() }.let { it.toSet().size != it.size } -> return@button error.showError("The same barcode is on two packs.")
+                barcode != null && existing == null && filled.none { barcode in it.codes() } -> return@button error.showError("The scanned barcode isn't on any pack — pick the pack it's printed on.")
+            }
+            hideKeyboard()
+            val biggest = filled.maxBy { it.qty.text.toString().toIntOrNull() ?: 1 }
+            val purchaseId = units.firstOrNull { it.optBoolean("is_purchase_unit") }?.optInt("id")
+            val unitsBody = JSONArray()
+            filled.forEach { r ->
+                unitsBody.put(JSONObject().apply {
+                    r.id?.let { put("id", it) }
+                    put("name", r.name.text.toString().trim())
+                    put("multiplier", r.qty.text.toString().trim().toIntOrNull() ?: 1)
+                    // Keep the existing purchase pack; a new product buys in its biggest pack.
+                    put("is_purchase_unit", if (purchaseId != null && filled.any { it.id == purchaseId }) r.id == purchaseId else r === biggest)
+                    put("barcodes", JSONArray(r.codes()))
+                })
+            }
+            sheet.dismiss()
+            working(if (existing == null) "Saving product…" else "Saving changes…") {
+                var makerId: Any = JSONObject.NULL
+                maker?.let { m ->
+                    makerId = if (m.optInt("id") > 0) m.optInt("id")
+                    else (api.post("/manufacturers", JSONObject().put("name", m.optString("name"))) as JSONObject).getInt("id")
+                }
+                val body = JSONObject().put("name", n).put("strength", strength.text.toString().trim().ifEmpty { JSONObject.NULL })
+                    .put("dosage_form", form).put("manufacturer_id", makerId).put("units", unitsBody)
+                val product = (if (existing == null) api.post("/products", body) else api.put("/products/${existing.getInt("id")}", body)) as JSONObject
+                // Main-list prices that changed, matched to the saved packs by size.
+                if (canPrice) {
+                    val saved = product.optJSONArray("units").objects().filter { it.optBoolean("is_active", true) }
+                    val items = JSONArray()
+                    filled.forEachIndexed { i, r ->
+                        val price = priceResults[i].getOrNull()
+                        val unit = saved.firstOrNull { it.optInt("multiplier") == (sizes[i] ?: 1) } ?: return@forEachIndexed
+                        if (price != unit.optLongOrNull("price")) items.put(JSONObject().put("product_unit_id", unit.getInt("id")).put("price", price ?: JSONObject.NULL))
+                    }
+                    if (items.length() > 0) {
+                        val lists = api.get("/price-lists") as JSONArray
+                        val main = (0 until lists.length()).map { lists.getJSONObject(it) }.firstOrNull { it.optBoolean("is_main") }
+                        if (main != null) api.put("/price-lists/${main.getInt("id")}/items", JSONObject().put("items", items))
+                    }
+                }
+                toast(if (existing == null) "Added ${product.optString("name")}" else "Saved ${product.optString("name")}")
+                onSaved(product)
+            }
+        }
+        sheet.button("Cancel", ButtonKind.SECONDARY)
+        sheet.show()
+    }
+
+    private fun baseUnitFor(form: String) = when (form) {
+        "tablet" -> "Tablet"; "capsule" -> "Capsule"; "sachet" -> "Sachet"; "suppository" -> "Suppository"; "inhaler" -> "Inhaler"
+        "injection" -> "Vial"; "cream", "ointment", "gel" -> "Tube"; "powder" -> "Pack"; "device", "other" -> "Piece"
+        else -> "Bottle"
     }
 
     /** A red line in a sheet that shows a validation message. */

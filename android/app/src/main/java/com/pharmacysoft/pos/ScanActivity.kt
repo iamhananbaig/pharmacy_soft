@@ -71,8 +71,13 @@ class ScanActivity : ComponentActivity() {
     private var camera: androidx.camera.core.Camera? = null
     private var torchOn = false
     private var continuous = true
-    private var lastCode = ""
-    private var lastAt = 0L
+    /** Codes read since the first one of this pack, with how often (see [found]). */
+    private class Seen(val format: Int, var count: Int = 0)
+    private val votes = LinkedHashMap<String, Seen>()
+    private val giveUp = Runnable { decide(timedOut = true) }
+    /** Reads before this time belong to the pack just taken; each read pushes it on. */
+    private var quietUntil = 0L
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val analyzer = Executors.newSingleThreadExecutor()
     private val tone by lazy { runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80) }.getOrNull() }
 
@@ -157,7 +162,10 @@ class ScanActivity : ComponentActivity() {
                 val media = proxy.image
                 if (media == null) { proxy.close(); return@setAnalyzer }
                 scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
-                    .addOnSuccessListener { codes -> codes.firstOrNull { !it.rawValue.isNullOrEmpty() }?.rawValue?.let { runOnUiThread { found(it) } } }
+                    .addOnSuccessListener { codes ->
+                        val reads = codes.mapNotNull { c -> c.rawValue?.takeIf { it.isNotEmpty() }?.let { it to c.format } }
+                        if (reads.isNotEmpty()) runOnUiThread { reads.forEach { (raw, format) -> found(raw, format) } }
+                    }
                     .addOnCompleteListener { proxy.close() }
             }
             try {
@@ -170,12 +178,50 @@ class ScanActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun found(raw: String) {
+    /**
+     * The camera sometimes misreads part of a barcode as another valid code (e.g. a UPC or
+     * EAN-8 inside an EAN-13) and can flip between the two. So a code is only taken once it
+     * has been read [CONFIRM] times and at least twice as often as anything else. If nothing
+     * wins within [MAX_WAIT_MS], the stronger kind of barcode wins (2D, then EAN-13, then the
+     * short ones), and a code read only once is dropped. After a code is taken, every read
+     * is ignored until nothing has been seen for [QUIET_MS], i.e. the pack has left the frame.
+     */
+    private fun found(raw: String, format: Int) {
         val now = System.currentTimeMillis()
-        // Still pointed at the same pack: ignore it until it has been out of view for 2 s.
-        if (raw == lastCode && now - lastAt < 2000) { lastAt = now; return }
-        lastCode = raw
-        lastAt = now
+        if (now < quietUntil) { quietUntil = now + QUIET_MS; return }
+        if (votes.isEmpty()) handler.postDelayed(giveUp, MAX_WAIT_MS)
+        votes.getOrPut(raw) { Seen(format) }.count++
+        val ranked = ranked()
+        val top = ranked.first().value.count
+        val next = ranked.getOrNull(1)?.value?.count ?: 0
+        if (top >= CONFIRM && top >= 2 * next) decide(timedOut = false)
+    }
+
+    private fun ranked() = votes.entries.sortedWith(
+        compareByDescending<Map.Entry<String, Seen>> { it.value.count }
+            .thenByDescending { strength(it.value.format) }
+            .thenByDescending { it.key.length },
+    )
+
+    private fun strength(format: Int) = when (format) {
+        Barcode.FORMAT_DATA_MATRIX, Barcode.FORMAT_QR_CODE, Barcode.FORMAT_CODE_128 -> 3
+        Barcode.FORMAT_EAN_13 -> 2
+        Barcode.FORMAT_UPC_A -> 1
+        else -> 0 // EAN-8, UPC-E: short, the usual misreads
+    }
+
+    private fun decide(timedOut: Boolean) {
+        handler.removeCallbacks(giveUp)
+        val ranked = ranked()
+        votes.clear()
+        // Timed out: the strongest kind of code read more than once (a lone read is too unsure).
+        val pick = if (!timedOut) ranked.firstOrNull() else ranked.filter { it.value.count >= 2 }
+            .sortedWith(compareByDescending<Map.Entry<String, Seen>> { strength(it.value.format) }.thenByDescending { it.value.count })
+            .firstOrNull()
+        val raw = pick?.key ?: return
+        android.util.Log.d("ScanActivity", "took $raw (${pick.value.count} reads) from ${ranked.joinToString { "${it.key}×${it.value.count}" }}")
+        quietUntil = System.currentTimeMillis() + QUIET_MS
+        if (isFinishing) return
         beep()
         if (continuous) {
             status.text = "Looking up…"
@@ -194,6 +240,7 @@ class ScanActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
         analyzer.shutdown()
         tone?.release()
     }
@@ -202,6 +249,9 @@ class ScanActivity : ComponentActivity() {
         const val EXTRA_CONTINUOUS = "continuous"
         const val EXTRA_PROMPT = "prompt"
         const val EXTRA_CODE = "code"
+        private const val CONFIRM = 3
+        private const val MAX_WAIT_MS = 1200L
+        private const val QUIET_MS = 1500L
     }
 }
 

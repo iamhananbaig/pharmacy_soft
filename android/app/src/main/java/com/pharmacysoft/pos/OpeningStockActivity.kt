@@ -195,7 +195,7 @@ class OpeningDraftActivity : ScanDocActivity() {
                 newRow(product, found.optIntOrNull("product_unit_id"), batch, gs1?.optStringOrNull("expiry_date"))
             } catch (e: Exception) {
                 if (handleAuth(e)) return@launch
-                showMessage(if (e is ApiException && e.status == 404) "No product has barcode “$code”. Add it on the web (Products), or search by name." else e.message)
+                showMessage(if (e is ApiException && e.status == 404) unknownBarcode(e.body?.optStringOrNull("barcode") ?: code, fromCamera) { onCode(code, fromCamera = false) } else e.message)
             }
         }
     }

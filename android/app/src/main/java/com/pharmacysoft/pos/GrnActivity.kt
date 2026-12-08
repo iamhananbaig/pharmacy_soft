@@ -165,7 +165,7 @@ class GrnActivity : ScanDocActivity() {
                     if (!fromCamera && !res.optBoolean("merged") && line != null) editLine(line)
                 } catch (e: Exception) {
                     if (handleAuth(e)) return@withLock
-                    val msg = if (e is ApiException && e.status == 404) "No product has barcode “${e.body?.optStringOrNull("barcode") ?: code}”. Add it on the web (Products), then scan again." else e.message ?: "Not added"
+                    val msg = if (e is ApiException && e.status == 404) unknownBarcode(e.body?.optStringOrNull("barcode") ?: code, fromCamera) { onCode(code, fromCamera = false) } else e.message ?: "Not added"
                     showMessage(msg)
                     if (fromCamera) ScanBus.reply(false, msg)
                 }
@@ -193,6 +193,12 @@ class GrnActivity : ScanDocActivity() {
         var mrpLabel: android.widget.TextView? = null
         val pack = sheet.packChips("Pack", packs, packs.byId(line.optJSONObject("unit")?.optInt("id") ?: 0)) { p ->
             rateLabel?.text = "Rate per ${p.name} (Rs.)"; mrpLabel?.text = "MRP per ${p.name} (Rs.)"
+        }
+        if (canAddProduct) product?.optIntOrNull("id")?.let { pid ->
+            sheet.body.addView(text("Edit product (packs, barcodes, prices)", 14f, R.color.primary, bold = true).apply {
+                setPadding(0, 0, 0, dp(4))
+                setOnClickListener { sheet.dismiss(); editProduct(pid) { load() } }
+            })
         }
         val qty = Stepper(line.optInt("quantity"))
         val bonus = Stepper(line.optInt("bonus_qty"))
