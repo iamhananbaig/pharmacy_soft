@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\BusinessRuleException;
 use App\Models\Branch;
+use App\Models\CashClosing;
 use App\Models\Sale;
 use App\Models\SaleItemBatch;
 use App\Models\User;
@@ -14,8 +15,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Cancelling a whole sale: someone asks, a manager approves — then every batch gets back
- * exactly what the sale took and any amount put on account is taken off. A sale with
- * returns can't be voided (return the rest instead).
+ * exactly what the sale took and any amount put on account is taken off. Only on the day
+ * of the sale and before the cashier's drawer is closed, so closed days never change; a
+ * sale with returns can't be voided either. Otherwise: a return.
  */
 class VoidService
 {
@@ -89,6 +91,14 @@ class VoidService
     {
         if ($sale->voided_at) {
             throw new BusinessRuleException("{$sale->number} is already voided.");
+        }
+        // Past days' figures are final: a void would rewrite them. Afterwards it's a return,
+        // which counts on the day it is entered.
+        if (! $sale->created_at->isToday()) {
+            throw new BusinessRuleException("{$sale->number} is from ".$sale->created_at->format('d-M-Y').' — past days are closed. Take the items back as a return instead.');
+        }
+        if (CashClosing::where('branch_id', $sale->branch_id)->where('user_id', $sale->user_id)->whereDate('date', $sale->created_at->toDateString())->exists()) {
+            throw new BusinessRuleException('This cashier’s drawer is already closed for today. Take the items back as a return instead.');
         }
         if ($sale->returns()->exists()) {
             throw new BusinessRuleException("Items from {$sale->number} were returned — return the rest instead of voiding.");

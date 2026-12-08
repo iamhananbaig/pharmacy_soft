@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { format, subDays } from 'date-fns';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
-import { formatPKR } from '@/lib/format';
+import { formatPKR, parseLocal } from '@/lib/format';
+import type { Dashboard, SalesSummary } from '@/types/reports';
 import { PageHeader } from '@/components/PageHeader';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { CalendarX, Package, Storefront, Warning } from '@phosphor-icons/react';
 
@@ -15,20 +18,46 @@ interface Alerts {
   near_expiry: { days: number; batches: number; value?: number }[];
 }
 
-/** Landing page: branch and stock alerts. Sales figures join in with the POS (Phase 4). */
+const compact = (paisa: number) => {
+  const r = paisa / 100;
+  return r >= 1_000_000 ? `${(r / 1_000_000).toFixed(1)}M` : r >= 1000 ? `${Math.round(r / 1000)}k` : String(Math.round(r));
+};
+/** "+12%" against a comparison figure, or nothing when there's nothing to compare. */
+function change(now: number, before: number) {
+  if (!before) return null;
+  const pct = Math.round(((now - before) / before) * 100);
+  return <span className={cn(pct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')}>{pct >= 0 ? '▲' : '▼'} {Math.abs(pct)}%</span>;
+}
+
+/** Landing page: the branch's day and month at a glance (reports:view), plus stock alerts. */
 export function HomePage() {
   const { user, branch, hasPermission } = useAuth();
   const canStock = hasPermission('stock:view');
+  const canReports = hasPermission('reports:view');
+  const canAll = hasPermission('reports:all-branches');
+  const [scope, setScope] = useState<'branch' | 'all'>('branch');
   const [alerts, setAlerts] = useState<Alerts | null>(null);
+  const [dash, setDash] = useState<Dashboard | null>(null);
 
   useEffect(() => {
     if (!canStock || !branch) { setAlerts(null); return; }
     api.get<Alerts>('/stock/alerts').then((r) => setAlerts(r.data)).catch(() => setAlerts(null));
   }, [canStock, branch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!canReports || !branch) { setDash(null); return; }
+    api.get<Dashboard>('/dashboard', { params: { scope } }).then((r) => setDash(r.data)).catch(() => setDash(null));
+  }, [canReports, branch?.id, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
-      <PageHeader title={`Welcome, ${user?.name.split(' ')[0] ?? ''}`} description={branch ? `${branch.name} (${branch.code})` : 'Pharmacy management'} />
+      <PageHeader title={`Welcome, ${user?.name.split(' ')[0] ?? ''}`} description={branch ? `${branch.name} (${branch.code}) · ${format(new Date(), 'EEEE d MMMM')}` : 'Pharmacy management'}
+        action={canAll && (
+          <div className="flex rounded-lg border p-0.5 text-sm">
+            {(['branch', 'all'] as const).map((s) => (
+              <button key={s} type="button" onClick={() => setScope(s)} className={cn('rounded-md px-3 py-1', scope === s && 'bg-foreground text-background')}>{s === 'branch' ? branch?.code ?? 'Branch' : 'All branches'}</button>
+            ))}
+          </div>
+        )} />
 
       {!branch && (
         <Card className="max-w-md">
@@ -39,24 +68,111 @@ export function HomePage() {
         </Card>
       )}
 
-      {alerts && (
+      {dash && <DashboardView d={dash} />}
+
+      {alerts && scope === 'branch' && (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
           <AlertCard to="/stock?status=out" icon={Package} title="Out of stock" value={alerts.out_of_stock} tone={alerts.out_of_stock ? 'bad' : 'ok'} hint="products this branch carries" />
-          <AlertCard to="/stock?status=low" icon={Warning} title="Low stock" value={alerts.low_stock} tone={alerts.low_stock ? 'warn' : 'ok'} hint="at or below minimum" />
+          <AlertCard to="/reorder" icon={Warning} title="Low stock" value={alerts.low_stock} tone={alerts.low_stock ? 'warn' : 'ok'} hint="at or below minimum — see the short list" />
           <AlertCard to="/expiry" icon={CalendarX} title="Expired" value={alerts.expired.batches} tone={alerts.expired.batches ? 'bad' : 'ok'}
             hint={`batches${alerts.expired.value ? ` · ${formatPKR(alerts.expired.value)}` : ''} — write off or return`} />
           <AlertCard to="/expiry" icon={CalendarX} title="Expiring soon" value={alerts.near_expiry[0]?.batches ?? 0} tone={alerts.near_expiry[0]?.batches ? 'warn' : 'ok'}
             hint={alerts.near_expiry.map((n) => `${n.batches} in ${n.days}d`).join(' · ')} />
         </div>
       )}
+    </div>
+  );
+}
 
-      {branch && !canStock && (
-        <Card className="max-w-md">
-          <CardContent className="pt-6 text-sm text-muted-foreground">Working in {branch.code}. Roles: {user?.roles.join(', ') || 'none'}</CardContent>
-        </Card>
+function DashboardView({ d }: { d: Dashboard }) {
+  // Every one of the 30 days, so quiet days show as gaps rather than disappearing.
+  const byDay = new Map(d.daily.map((r) => [String(r.key), r]));
+  const daily = Array.from({ length: 30 }, (_, i) => {
+    const date = format(subDays(new Date(), 29 - i), 'yyyy-MM-dd');
+    const r = byDay.get(date);
+    return { date, sales: r ? r.net / 100 : 0, profit: r && r.profit !== null ? r.profit / 100 : d.month.profit !== null ? 0 : undefined };
+  });
+  const avg = (s: SalesSummary) => (s.bills ? Math.round(s.net / s.bills) : 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        <Kpi title="Sales today" value={formatPKR(d.today.net)} sub={<>{d.today.bills} bills · yesterday {formatPKR(d.yesterday.net)} {change(d.today.net, d.yesterday.net)}</>} />
+        <Kpi title="This month" value={formatPKR(d.month.net)} sub={<>same days last month {formatPKR(d.last_month_to_date.net)} {change(d.month.net, d.last_month_to_date.net)}</>} />
+        {d.month.profit !== null
+          ? <Kpi title="Profit this month" value={formatPKR(d.month.profit)} sub={`${d.month.margin ?? 0}% margin · today ${formatPKR(d.today.profit ?? 0)}`} />
+          : <Kpi title="Average bill" value={formatPKR(avg(d.month))} sub="this month" />}
+        <Kpi title="Returns this month" value={formatPKR(d.month.returns)} sub={`${d.month.voided_bills} bills voided (${formatPKR(d.month.voided_amount)})${d.pending_voids ? ` · ${d.pending_voids} void request(s) waiting` : ''}`}
+          to={d.pending_voids ? '/voids' : undefined} />
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-3">
+        <div className="viz-root rounded-xl border bg-card p-4 lg:col-span-2">
+          <div className="mb-2 text-sm font-medium">Last 30 days</div>
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={daily} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={3}>
+                <CartesianGrid vertical={false} stroke="var(--viz-grid)" />
+                <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} tickFormatter={(v: string) => format(parseLocal(v), 'd MMM')} />
+                <YAxis width={40} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: 'var(--viz-axis)' }} tickFormatter={(v: number) => compact(v * 100)} />
+                <Tooltip cursor={{ fill: 'var(--viz-grid)' }} content={({ active, payload, label }) => active && payload?.length ? (
+                  <div className="rounded-md border bg-popover px-2.5 py-1.5 text-xs shadow-md">
+                    <div className="mb-1 font-medium">{format(parseLocal(String(label)), 'EEE d MMM')}</div>
+                    {payload.map((p) => <div key={String(p.dataKey)} className="flex gap-3"><span className="text-muted-foreground">{p.name}</span><span className="ml-auto tabular-nums">{formatPKR(Math.round(Number(p.value) * 100))}</span></div>)}
+                  </div>
+                ) : null} />
+                <Bar dataKey="sales" name="Sales" fill="var(--series-revenue)" radius={[3, 3, 0, 0]} maxBarSize={22} />
+                {d.month.profit !== null && <Bar dataKey="profit" name="Profit" fill="var(--series-profit)" radius={[3, 3, 0, 0]} maxBarSize={22} />}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+        <div className="space-y-2 rounded-xl border bg-card p-4 text-sm">
+          <div className="font-medium">Top sellers this month</div>
+          {d.top_products.length === 0 ? <p className="text-muted-foreground">No sales yet.</p> : d.top_products.map((p, i) => (
+            <div key={String(p.key)} className="flex justify-between gap-2"><span className="truncate"><span className="text-muted-foreground">{i + 1}.</span> {p.label}</span><span className="shrink-0 tabular-nums">{formatPKR(p.net)}</span></div>
+          ))}
+          <Link to="/reports" className="block pt-1 text-xs underline">All reports</Link>
+        </div>
+      </div>
+
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border bg-card p-4 text-sm">
+          <div className="text-muted-foreground">Taken today</div>
+          {d.payments_today.length === 0 ? <div className="mt-1">—</div> : d.payments_today.map((p) => (
+            <div key={p.method} className="flex justify-between"><span>{p.label}</span><span className="tabular-nums">{formatPKR(p.net)}</span></div>
+          ))}
+        </div>
+        {d.receivables && <Kpi title="Customers owe" value={formatPKR(d.receivables.balance)} sub={<>{d.receivables.customers} accounts{d.receivables.overdue > 0 && <span className="text-destructive"> · {formatPKR(d.receivables.overdue)} overdue</span>}</>} to="/receivables" />}
+        {d.payables !== null && <Kpi title="We owe suppliers" value={formatPKR(d.payables)} sub={d.scope === 'all' ? 'all branches' : 'this branch'} to="/supplier-balances" />}
+        {d.stock && <Kpi title="Stock at cost" value={formatPKR(d.stock.value)} sub={<>{d.stock.expired > 0 && <span className="text-destructive">{formatPKR(d.stock.expired)} expired · </span>}written off this month {formatPKR(d.stock.written_off_month)}</>} to="/reports?tab=stock" />}
+      </div>
+
+      {d.branches.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border bg-card">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted-foreground"><tr><th className="p-3 text-left">Branch</th><th className="p-3 text-right">Today</th><th className="p-3 text-right">This month</th><th className="p-3 text-right">Bills</th><th className="p-3 text-right">Profit</th></tr></thead>
+            <tbody>
+              {d.branches.map((b) => (
+                <tr key={b.id} className="border-t"><td className="p-3">{b.code} · {b.name}</td><td className="p-3 text-right tabular-nums">{formatPKR(b.today)}</td><td className="p-3 text-right tabular-nums">{formatPKR(b.month.net)}</td><td className="p-3 text-right tabular-nums">{b.month.bills}</td><td className="p-3 text-right tabular-nums">{b.month.profit !== null ? formatPKR(b.month.profit) : '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
+}
+
+function Kpi({ title, value, sub, to }: { title: string; value: string; sub?: React.ReactNode; to?: string }) {
+  const body = (
+    <>
+      <div className="text-sm text-muted-foreground">{title}</div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
+      {sub && <div className="mt-1 text-xs text-muted-foreground">{sub}</div>}
+    </>
+  );
+  return to ? <Link to={to} className="rounded-xl border bg-card p-4 hover:bg-muted/40">{body}</Link> : <div className="rounded-xl border bg-card p-4">{body}</div>;
 }
 
 function AlertCard({ to, icon: Icon, title, value, hint, tone }: {

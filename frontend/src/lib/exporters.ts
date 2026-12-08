@@ -5,7 +5,7 @@ export interface ExportColumn<T> {
   header: string;
   /** Value for the cell. Numbers stay numbers in Excel (sortable, summable). */
   value: (row: T) => string | number | null | undefined;
-  /** 'money' formats as PKR in PDF and as a number with separators in Excel. */
+  /** 'money' (value in RUPEES — divide paisa by 100) formats as PKR in PDF and with separators in Excel. */
   type?: 'text' | 'number' | 'money';
   /** PDF column width hint. */
   width?: number;
@@ -31,7 +31,7 @@ export interface ExportDocument {
   tables: ExportTable<any>[];
 }
 
-const money = (n: number) => `Rs.${Math.round(n).toLocaleString('en-PK')}`;
+const money = (n: number) => `Rs.${n.toLocaleString('en-PK', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 const safeName = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'report';
 const sheetName = (s: string) => s.replace(/[[\]*?/\\:]/g, ' ').slice(0, 31) || 'Sheet';
 
@@ -46,13 +46,13 @@ export async function exportExcel(doc: ExportDocument): Promise<void> {
         if (v === null || v === undefined || v === '') return null;
         if (c.type === 'number' || c.type === 'money') {
           const n = typeof v === 'number' ? v : Number(v);
-          return Number.isFinite(n) ? { type: Number, value: n, format: c.type === 'money' ? '#,##0' : '#,##0.##' } : { type: String, value: String(v) };
+          return Number.isFinite(n) ? { type: Number, value: n, format: c.type === 'money' ? '#,##0.00' : '#,##0.##' } : { type: String, value: String(v) };
         }
         return { type: String, value: String(v) };
       }),
     );
     const totals = t.totals
-      ? [t.totals.map((v) => (v === '' ? null : typeof v === 'number' ? { type: Number, value: v, format: '#,##0', fontWeight: 'bold' as const } : { type: String, value: v, fontWeight: 'bold' as const }))]
+      ? [t.totals.map((v) => (v === '' ? null : typeof v === 'number' ? { type: Number, value: v, format: '#,##0.##', fontWeight: 'bold' as const } : { type: String, value: v, fontWeight: 'bold' as const }))]
       : [];
     return {
       data: [header, ...body, ...totals],

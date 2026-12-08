@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
 import { formatDateTime, formatPKR } from '@/lib/format';
 import { packBreakdown } from '@/lib/qty';
+import { CameraScanButton } from '@/components/CameraScanButton';
 import { useScanListener } from '@/hooks/useScanListener';
 import type { Paginated } from '@/types/auth';
 import { METHOD_LABELS, type Sale, type SaleSummary } from '@/types/sales';
@@ -49,15 +50,17 @@ export function SalesPage() {
   useEffect(() => { setPage(1); }, [date, search, status]);
 
   // Scanning a receipt opens its bill (for returns).
-  useScanListener(async (code) => {
+  const openReceipt = async (code: string) => {
     try { setOpenId((await api.get<Sale>('/sales/find', { params: { number: code } })).data.id); } catch (err) { showErrorToast(err, `No bill ${code}`); }
-  }, searchRef);
+  };
+  useScanListener(openReceipt, searchRef);
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Sales" description="Bills of this branch. Scan the barcode on a receipt to open it for a return." />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="Invoice no. or patient (any date)…" /></div>
+        <CameraScanButton onScan={openReceipt} title="Scan a receipt with the camera" />
         <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" disabled={!!search} />
         <FilterSelect label="Bills" value={status} onChange={setStatus} options={[{ value: 'credit', label: 'On account' }, { value: 'returned', label: 'With returns' }, { value: 'voided', label: 'Voided' }]} />
       </div>
@@ -132,7 +135,7 @@ function SaleSheet({ id, onClose, onChanged }: { id: number | null; onClose: () 
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => setPrinting(sale.id)}><Printer className="size-4 mr-1" />Receipt</Button>
               {canReturn && <Button size="sm" variant="outline" onClick={() => setReturning(true)}><ArrowUUpLeft className="size-4 mr-1" />Return items</Button>}
-              {!sale.voided_at && !sale.void_request && !sale.has_returns && <Button size="sm" variant="outline" onClick={requestVoid}><Prohibit className="size-4 mr-1" />{hasPermission('sales:void-approve') ? 'Void' : 'Request void'}</Button>}
+              {!sale.voided_at && !sale.void_request && !sale.has_returns && new Date(sale.created_at).toDateString() === new Date().toDateString() && <Button size="sm" variant="outline" onClick={requestVoid}><Prohibit className="size-4 mr-1" />{hasPermission('sales:void-approve') ? 'Void' : 'Request void'}</Button>}
             </div>
             <ul className="divide-y rounded-lg border">
               {sale.lines.map((l) => (

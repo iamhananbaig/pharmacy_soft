@@ -22,7 +22,7 @@ final class Gs1
     /** @return array{gtin: ?string, batch_no: ?string, expiry_date: ?string, mfg_date: ?string, serial: ?string}|null null if it isn't GS1 */
     public static function parse(string $code): ?array
     {
-        $code = trim($code);
+        $code = trim($code, " \t\n\r\0\x0B\x1D"); // some scanners send FNC1 as a leading GS
         if (str_starts_with($code, '(')) {
             preg_match_all('/\((\d{2,4})\)([^(]*)/', $code, $m, PREG_SET_ORDER);
             $fields = [];

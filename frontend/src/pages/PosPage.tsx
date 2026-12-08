@@ -5,6 +5,7 @@ import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
 import { formatPKR, toPaisa } from '@/lib/format';
 import { packBreakdown } from '@/lib/qty';
 import { fetchReceipt, printReceipt } from '@/lib/receiptPrint';
+import { CameraScanButton } from '@/components/CameraScanButton';
 import { useScanListener } from '@/hooks/useScanListener';
 import { METHOD_LABELS, type Customer, type CustomerDetail, type PosLookup, type PosProduct, type PosUnit, type Quote } from '@/types/sales';
 import { Button } from '@/components/ui/button';
@@ -289,7 +290,10 @@ export function PosPage() {
               }
               if (e.key === 'Escape') { setQ(''); setResults([]); }
             }} />
-          <button type="button" onClick={() => setHelp(true)} className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 text-xs text-muted-foreground"><Keyboard className="size-4" /><Kbd>?</Kbd></button>
+          <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+            <CameraScanButton continuous onScan={scan} />
+            <button type="button" onClick={() => setHelp(true)} className="hidden items-center gap-1 text-xs text-muted-foreground sm:flex"><Keyboard className="size-4" /><Kbd>?</Kbd></button>
+          </div>
           {results.length > 0 && (
             <ul className="absolute z-30 mt-1 max-h-[60vh] w-full overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
               {results.map((r, i) => {

@@ -1,0 +1,306 @@
+package com.pharmacysoft.pos
+
+import android.app.DatePickerDialog
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Date
+import java.util.UUID
+
+/**
+ * Bills of a day (own ones, or all with `sales:view`): reprint, take items back (return),
+ * ask for a void. Scan a receipt's barcode to open its bill.
+ */
+class SalesActivity : BaseActivity() {
+    private val adapter = SalesAdapter()
+    private lateinit var state: StateView
+    private lateinit var dateButton: TextView
+    private var date = Date()
+    private val scanner = HardwareScanReceiver { openByNumber(it) }
+
+    private val scanReceipt = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringExtra(ScanActivity.EXTRA_CODE)?.let { openByNumber(it) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!requireSession()) return
+        setContentView(R.layout.activity_list)
+        topBar(if (session.can("sales:view")) "Sales" else "My sales")
+        addTopAction(R.drawable.ic_camera, "Scan a receipt") {
+            scanReceipt.launch(Intent(this, ScanActivity::class.java).putExtra(ScanActivity.EXTRA_CONTINUOUS, false).putExtra(ScanActivity.EXTRA_PROMPT, "Scan the barcode on the receipt"))
+        }
+        addTopAction(R.drawable.ic_menu, "More") { showMenu() }
+        state = StateView(window.decorView)
+        dateButton = findViewById(R.id.date)
+        findViewById<View>(R.id.dateBar).visibility = View.VISIBLE
+        findViewById<View>(R.id.prevDay).setOnClickListener { shiftDay(-1) }
+        findViewById<View>(R.id.nextDay).setOnClickListener { shiftDay(1) }
+        dateButton.setOnClickListener { pickDate() }
+        findViewById<RecyclerView>(R.id.list).apply {
+            layoutManager = LinearLayoutManager(this@SalesActivity)
+            adapter = this@SalesActivity.adapter
+            itemAnimator = null
+        }
+        load()
+    }
+
+    override fun onResume() { super.onResume(); if (::state.isInitialized) scanner.register(this) }
+    override fun onPause() { super.onPause(); scanner.unregister(this) }
+
+    private val isToday get() = Time.ymd(date) == Time.ymd(Date())
+
+    private fun shiftDay(days: Int) {
+        val c = Calendar.getInstance(Time.KARACHI).apply { time = date; add(Calendar.DAY_OF_MONTH, days) }
+        if (c.time.after(Date()) && Time.ymd(c.time) != Time.ymd(Date())) return
+        date = c.time
+        load()
+    }
+
+    private fun pickDate() {
+        val c = Calendar.getInstance(Time.KARACHI).apply { time = date }
+        DatePickerDialog(this, { _, y, m, d ->
+            date = Calendar.getInstance(Time.KARACHI).apply { set(y, m, d, 12, 0) }.time
+            load()
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+    }
+
+    private fun load() {
+        dateButton.text = if (isToday) "Today · ${Time.dayLong(date)}" else Time.dayLong(date)
+        findViewById<View>(R.id.nextDay).alpha = if (isToday) 0.3f else 1f
+        if (adapter.itemCount == 0) state.loading("Loading sales…") else busy(true)
+        lifecycleScope.launch {
+            try {
+                val res = api.get("/sales", mapOf("date" to Time.ymd(date), "per_page" to 200)) as JSONObject
+                val sales = res.optJSONArray("data").objects()
+                adapter.submit(sales)
+                busy(false)
+                val live = sales.filter { it.isNull("voided_at") }
+                topSummary(if (sales.isEmpty()) null else "${live.size} bill${if (live.size == 1) "" else "s"} · ${rs(live.sumOf { it.optLong("total") })}")
+                if (sales.isEmpty()) state.empty(R.drawable.ic_receipt_long, "No sales", if (isToday) "Bills made today show up here." else "No bills on this day.")
+                else state.hide()
+            } catch (e: Exception) {
+                busy(false)
+                if (handleAuth(e)) return@launch
+                adapter.submit(emptyList())
+                state.error(e) { load() }
+            }
+        }
+    }
+
+    private fun openByNumber(number: String) {
+        lifecycleScope.launch {
+            try {
+                showSale((api.get("/sales/find", mapOf("number" to number.trim())) as JSONObject))
+            } catch (e: Exception) {
+                fail("Bill not found", e)
+            }
+        }
+    }
+
+    private fun open(id: Int) {
+        lifecycleScope.launch {
+            busy(true)
+            try {
+                showSale(api.get("/sales/$id") as JSONObject)
+            } catch (e: Exception) {
+                fail("Couldn't open the bill", e)
+            } finally {
+                busy(false)
+            }
+        }
+    }
+
+    // ── One bill ──
+
+    private fun showSale(s: JSONObject) {
+        val id = s.getInt("id")
+        val number = s.optString("number")
+        val voided = !s.isNull("voided_at")
+        val pendingVoid = s.optJSONObject("void_request")
+        val returns = s.optJSONArray("returns").objects()
+        val sameDay = Time.ymd(Time.parse(s.optString("created_at")) ?: Date()) == Time.ymd(Date())
+        val sheet = Sheet(this).title("$number · ${rs(s.optLong("total"))}",
+            listOfNotNull(Time.shortDayClock(s.optString("created_at")), s.optStringOrNull("cashier"), s.optJSONObject("customer")?.optString("name"), s.optStringOrNull("patient_name")?.let { "Patient $it" }).joinToString(" · "))
+
+        if (voided) sheet.body.addView(pill("VOIDED", R.color.danger, R.color.danger_soft))
+        else if (pendingVoid != null) sheet.body.addView(pill("Void requested: ${pendingVoid.optString("reason")}", R.color.warning, R.color.warning_soft))
+
+        s.optJSONArray("lines").objects().forEach { l ->
+            val unit = l.optJSONObject("unit")
+            val returned = l.optLong("returned_qty")
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(8)) }
+            val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(text(l.optJSONObject("product")?.optString("name") ?: "", 15f, bold = true))
+            left.addView(text("${trimQty(l.optDouble("quantity"))} ${unit?.optString("name")} × ${rs(l.optLong("unit_price"))}" +
+                (l.optDouble("discount_percent").takeIf { it > 0 }?.let { " -${trimQty(it)}%" } ?: "") +
+                (if (returned > 0) " · ${returned} of ${l.optLong("base_qty")} returned" else ""), 13f, R.color.muted))
+            row.addView(left, lp(0, weight = 1f))
+            row.addView(text(rs(l.optLong("total")), 15f, bold = true, money = true))
+            sheet.body.addView(row)
+        }
+        s.optJSONArray("payments").objects().forEach { p ->
+            sheet.body.addView(text("${p.optString("label")}: ${rs(p.optLong("amount"))}" + (p.optStringOrNull("reference")?.let { " ($it)" } ?: ""), 14f, R.color.muted))
+        }
+        returns.forEach { r -> sheet.body.addView(text("Return ${r.optString("number")}: ${rs(r.optLong("total"))} · ${r.optString("user")}", 14f, R.color.warning)) }
+
+        sheet.button("Reprint receipt", ButtonKind.SECONDARY) { printReceipt(id, reprint = true) }
+        if (!voided && session.can("sales:return")) sheet.button("Take items back (return)", ButtonKind.SECONDARY) { startReturn(s) }
+        if (!voided && pendingVoid == null && returns.isEmpty() && sameDay && (session.can("sales:create") || session.can("sales:void-approve"))) {
+            sheet.button(if (session.can("sales:void-approve")) "Void this bill" else "Ask to void this bill", ButtonKind.DANGER_QUIET) { askVoid(id, number) }
+        }
+        sheet.show()
+    }
+
+    private fun pill(label: String, color: Int, soft: Int) = statusPill(label, color, soft).apply {
+        layoutParams = lp(ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+    }
+
+    private fun trimQty(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
+
+    private fun askVoid(id: Int, number: String) {
+        val approver = session.can("sales:void-approve")
+        val sheet = Sheet(this, centered = true).title(if (approver) "Void $number?" else "Ask to void $number",
+            if (approver) "The stock goes back and the bill leaves today's takings." else "A manager approves it. Only today's bills, before the drawer is closed.")
+        val reason = field("Reason", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 255)
+        sheet.body.addView(reason)
+        sheet.buttonPair("Back", if (approver) "Void" else "Send", ButtonKind.DANGER) {
+            val text = reason.text.toString().trim()
+            if (text.isEmpty()) { toast("Give a reason"); return@buttonPair }
+            lifecycleScope.launch {
+                try {
+                    val res = api.post("/sales/$id/void-requests", JSONObject().put("reason", text)) as JSONObject
+                    toast(if (res.optString("status") == "approved") "$number voided" else "Void request sent")
+                    load()
+                } catch (e: Exception) {
+                    fail("Not voided", e)
+                }
+            }
+        }
+        sheet.show()
+        reason.requestFocus()
+    }
+
+    /** Choose what comes back; stock returns to the batches it was sold from. */
+    private fun startReturn(s: JSONObject) {
+        val id = s.getInt("id")
+        val sheet = Sheet(this).title("Return from ${s.optString("number")}", "Choose what the customer brings back. The refund is worked out by the server.")
+        val picks = mutableListOf<Triple<Int, Long, () -> Long>>() // sale_item_id, max base qty, chosen base qty
+        s.optJSONArray("lines").objects().forEach { l ->
+            val remaining = l.optLong("base_qty") - l.optLong("returned_qty")
+            if (remaining <= 0) return@forEach
+            val unit = l.optJSONObject("unit")
+            val mult = unit?.optLong("multiplier")?.coerceAtLeast(1) ?: 1L
+            // Whole packs unless part of a pack is left (e.g. loose tablets already returned).
+            val step = if (remaining % mult == 0L) mult else 1L
+            val stepName = if (step == mult) unit?.optString("name") ?: "" else "loose"
+            var chosen = 0L
+            val qty = text("0", 18f, bold = true, money = true).apply { gravity = Gravity.CENTER; minWidth = dp(40) }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+            val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(text(l.optJSONObject("product")?.optString("name") ?: "", 15f, bold = true))
+            left.addView(text("Up to ${remaining / step} $stepName", 13f, R.color.muted))
+            row.addView(left, lp(0, weight = 1f))
+            fun step(delta: Long) { chosen = (chosen + delta * step).coerceIn(0, remaining - remaining % step); qty.text = (chosen / step).toString() }
+            row.addView(stepIcon(R.drawable.ic_remove) { step(-1) })
+            row.addView(qty)
+            row.addView(stepIcon(R.drawable.ic_add) { step(1) })
+            sheet.body.addView(row)
+            picks += Triple(l.getInt("id"), remaining) { chosen }
+        }
+        if (picks.isEmpty()) { showError("Nothing to return", "Everything on this bill has been returned already."); return }
+        sheet.body.addView(label("Reason (optional)"))
+        val reason = field("e.g. Wrong medicine", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 255)
+        sheet.body.addView(reason)
+        val ref = UUID.randomUUID().toString()
+        sheet.button("Take back and refund", keepOpen = true) {
+            val items = JSONArray()
+            picks.forEach { (lineId, _, chosen) -> chosen().takeIf { it > 0 }?.let { items.put(JSONObject().put("sale_item_id", lineId).put("base_qty", it)) } }
+            if (items.length() == 0) { toast("Choose what comes back"); return@button }
+            lifecycleScope.launch {
+                try {
+                    val body = JSONObject().put("client_ref", ref).put("items", items)
+                    reason.text.toString().trim().takeIf { it.isNotEmpty() }?.let { body.put("reason", it) }
+                    val res = api.post("/sales/$id/returns", body) as JSONObject
+                    sheet.dismiss()
+                    Sheet(this@SalesActivity, centered = true).title("Return ${res.optString("number")}")
+                        .message("Refund ${rs(res.optLong("total"))} · ${methodLabel(res.optString("refund_method"))}").apply { button("OK") }.show()
+                    load()
+                } catch (e: Exception) {
+                    fail("Return not saved", e)
+                }
+            }
+        }
+        sheet.button("Cancel", ButtonKind.SECONDARY)
+        sheet.show()
+    }
+
+    private fun stepIcon(icon: Int, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(icon)
+        scaleType = ImageView.ScaleType.CENTER
+        imageTintList = ColorStateList.valueOf(getColor(R.color.text))
+        setBackgroundResource(R.drawable.btn_secondary)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(40))
+    }
+
+    private inner class SalesAdapter : RecyclerView.Adapter<SalesAdapter.Holder>() {
+        private var sales = listOf<JSONObject>()
+
+        fun submit(list: List<JSONObject>) { sales = list; notifyDataSetChanged() }
+
+        inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
+            val title: TextView = v.findViewById(R.id.title)
+            val items: TextView = v.findViewById(R.id.items)
+            val amount: TextView = v.findViewById(R.id.amount)
+            val status: TextView = v.findViewById(R.id.status)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_sale, parent, false).also { Fonts.apply(it) })
+
+        override fun getItemCount() = sales.size
+
+        override fun onBindViewHolder(h: Holder, position: Int) {
+            val s = sales[position]
+            val voided = !s.isNull("voided_at")
+            h.title.text = "${s.optString("number")}  ·  ${Time.clock(s.optString("created_at"))}"
+            h.items.text = listOfNotNull(
+                "${s.optInt("items")} item${if (s.optInt("items") == 1) "" else "s"}", s.optString("payment"),
+                s.optJSONObject("customer")?.optString("name") ?: s.optStringOrNull("patient_name"),
+                if (session.can("sales:view")) s.optStringOrNull("cashier") else null,
+            ).joinToString(" · ")
+            h.amount.text = rs(s.optLong("total"))
+            h.amount.alpha = if (voided) 0.5f else 1f
+            val (label, color, soft) = when {
+                voided -> Triple("Voided", R.color.danger, R.color.danger_soft)
+                s.optBoolean("has_returns") -> Triple("Returns", R.color.warning, R.color.warning_soft)
+                s.optLong("credit_amount") > 0 -> Triple("On account", R.color.primary, R.color.primary_soft)
+                else -> Triple(null, 0, 0)
+            }
+            h.status.visibility = if (label == null) View.GONE else View.VISIBLE
+            if (label != null) {
+                h.status.text = label
+                h.status.setTextColor(getColor(color))
+                h.status.backgroundTintList = ColorStateList.valueOf(getColor(soft))
+            }
+            h.itemView.setOnClickListener { open(s.getInt("id")) }
+        }
+    }
+}

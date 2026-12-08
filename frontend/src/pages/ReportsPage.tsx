@@ -1,0 +1,335 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { format, startOfMonth } from 'date-fns';
+import api from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { showErrorToast } from '@/lib/toast';
+import { formatDate, formatPKR } from '@/lib/format';
+import { packBreakdown } from '@/lib/qty';
+import type { ExportColumn, ExportDocument } from '@/lib/exporters';
+import type { Paginated } from '@/types/auth';
+import type { PaymentRow, PriceCompareRow, PurchaseRow, SalesRow, SalesSummary, SlowRow, ValuationRow } from '@/types/reports';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PageHeader } from '@/components/PageHeader';
+import { DateRangeFilter, FilterSelect, type DateRange } from '@/components/ReportFilters';
+import { ExportMenu } from '@/components/ExportMenu';
+import { SearchInput } from '@/components/SearchInput';
+import { EmptyState } from '@/components/EmptyState';
+import { StatusBadge } from '@/components/StatusBadge';
+import { TableSkeleton } from '@/components/TableSkeleton';
+import { Pager } from '@/components/Pager';
+import { cn } from '@/lib/utils';
+
+type Tab = 'sales' | 'stock' | 'slow' | 'purchases' | 'prices';
+const TABS: { key: Tab; label: string; need?: string }[] = [
+  { key: 'sales', label: 'Sales & profit' },
+  { key: 'stock', label: 'Stock value', need: 'stock:view-cost' },
+  { key: 'slow', label: 'Dead & slow stock' },
+  { key: 'purchases', label: 'Purchases', need: 'purchases:view' },
+  { key: 'prices', label: 'Price lists' },
+];
+const ymd = (d: Date) => format(d, 'yyyy-MM-dd');
+const rupees = (paisa: number | null | undefined) => (paisa === null || paisa === undefined ? null : paisa / 100);
+
+/** Reports for this branch, or all branches (reports:all-branches). Every table exports to Excel / PDF. */
+export function ReportsPage() {
+  const { hasPermission, branch } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const tabs = TABS.filter((t) => !t.need || hasPermission(t.need));
+  const tab = (tabs.find((t) => t.key === params.get('tab'))?.key ?? 'sales') as Tab;
+  const [scope, setScope] = useState('');
+  const scopeParam = scope === 'all' ? 'all' : undefined;
+  const scopeLabel = scope === 'all' ? 'All branches' : branch ? `${branch.name} (${branch.code})` : '';
+
+  return (
+    <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
+      <PageHeader title="Reports" description={scopeLabel}
+        action={hasPermission('reports:all-branches') && (
+          <div className="flex rounded-lg border p-0.5 text-sm">
+            {(['', 'all'] as const).map((v) => (
+              <button key={v} type="button" onClick={() => setScope(v)} className={cn('rounded-md px-3 py-1', scope === v && 'bg-foreground text-background')}>{v === 'all' ? 'All branches' : branch?.code ?? 'This branch'}</button>
+            ))}
+          </div>
+        )} />
+      <Tabs value={tab} onValueChange={(v) => setParams({ tab: String(v) }, { replace: true })}>
+        <TabsList className="flex-wrap">{tabs.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label}</TabsTrigger>)}</TabsList>
+      </Tabs>
+      {tab === 'sales' && <SalesReport scope={scopeParam} scopeLabel={scopeLabel} />}
+      {tab === 'stock' && <StockReport scope={scopeParam} scopeLabel={scopeLabel} />}
+      {tab === 'slow' && <SlowReport scope={scopeParam} scopeLabel={scopeLabel} />}
+      {tab === 'purchases' && <PurchaseReport scope={scopeParam} scopeLabel={scopeLabel} />}
+      {tab === 'prices' && <PriceReport />}
+    </div>
+  );
+}
+
+interface Props { scope?: string; scopeLabel: string }
+
+function useLoad<T>(url: string, params: Record<string, unknown>, deps: unknown[]) {
+  const { branch } = useAuth();
+  const [data, setData] = useState<T | null>(null);
+  useEffect(() => {
+    setData(null);
+    api.get<T>(url, { params }).then((r) => setData(r.data)).catch((err) => showErrorToast(err, 'Failed to load the report'));
+  }, [branch?.id, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  return data;
+}
+
+const SALES_GROUPS = [
+  { value: 'day', label: 'By day' }, { value: 'product', label: 'By product' }, { value: 'category', label: 'By category' },
+  { value: 'manufacturer', label: 'By manufacturer' }, { value: 'cashier', label: 'By cashier' }, { value: 'customer', label: 'By customer' },
+  { value: 'payment', label: 'By payment method' }, { value: 'branch', label: 'By branch' },
+];
+
+function SalesReport({ scope, scopeLabel }: Props) {
+  const { hasPermission } = useAuth();
+  const canCost = hasPermission('stock:view-cost');
+  const [range, setRange] = useState<DateRange>({ from: startOfMonth(new Date()), to: new Date() });
+  const [group, setGroup] = useState('day');
+  const from = ymd(range.from), to = ymd(range.to);
+  const data = useLoad<{ summary: SalesSummary; rows: (SalesRow | PaymentRow)[] }>('/reports/sales', { from, to, group, scope }, [from, to, group, scope]);
+  const isPayment = group === 'payment';
+  const s = data?.summary;
+  const groupLabel = SALES_GROUPS.find((g) => g.value === group)!.label;
+
+  const columns: ExportColumn<SalesRow>[] = [
+    { header: group === 'day' ? 'Date' : groupLabel.replace('By ', '').replace(/^\w/, (c) => c.toUpperCase()), value: (r) => (group === 'day' ? formatDate(String(r.key)) : r.label), width: 32 },
+    ...(group === 'product' ? [{ header: 'Code', value: (r: SalesRow) => r.code }] : []),
+    { header: 'Bills', value: (r) => r.bills, type: 'number' },
+    { header: 'Gross', value: (r) => rupees(r.gross), type: 'money' },
+    { header: 'Discount', value: (r) => rupees(r.discount), type: 'money' },
+    { header: 'Returns', value: (r) => rupees(r.returns), type: 'money' },
+    { header: 'Net sales', value: (r) => rupees(r.net), type: 'money' },
+    ...(canCost ? [
+      { header: 'Cost', value: (r: SalesRow) => rupees(r.cost), type: 'money' as const },
+      { header: 'Profit', value: (r: SalesRow) => rupees(r.profit), type: 'money' as const },
+      { header: 'Margin %', value: (r: SalesRow) => r.margin, type: 'number' as const },
+    ] : []),
+  ];
+  const payColumns: ExportColumn<PaymentRow>[] = [
+    { header: 'Method', value: (r) => r.label }, { header: 'Bills', value: (r) => r.bills, type: 'number' },
+    { header: 'Taken', value: (r) => rupees(r.amount), type: 'money' }, { header: 'Refunded', value: (r) => rupees(r.refunds), type: 'money' }, { header: 'Net', value: (r) => rupees(r.net), type: 'money' },
+  ];
+
+  const doc = (): ExportDocument | null => data && ({
+    filename: `sales_${group}_${from}_${to}`,
+    heading: `Sales ${groupLabel.toLowerCase()} — ${format(range.from, 'dd MMM yyyy')} to ${format(range.to, 'dd MMM yyyy')}`,
+    subheading: scopeLabel,
+    tables: [isPayment
+      ? { title: 'Sales by payment', columns: payColumns, rows: data.rows as PaymentRow[] }
+      : { title: 'Sales', columns, rows: data.rows as SalesRow[], totals: s ? ['Total', ...(group === 'product' ? [''] : []), s.bills, rupees(s.gross)!, rupees(s.discount)!, rupees(s.returns)!, rupees(s.net)!, ...(canCost ? [rupees(s.cost)!, rupees(s.profit)!, s.margin ?? ''] : [])] : undefined }],
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border bg-card p-3">
+        <DateRangeFilter value={range} onChange={setRange} />
+        <div className="flex gap-2"><FilterSelect label="Group" value={group} onChange={(v) => setGroup(v || 'day')} options={SALES_GROUPS} className="w-48" /><ExportMenu build={doc} disabled={!data?.rows.length} /></div>
+      </div>
+      {s && (
+        <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
+          <Stat label="Net sales" value={formatPKR(s.net)} sub={`${s.bills} bills · avg ${formatPKR(s.bills ? Math.round(s.net / s.bills) : 0)}`} />
+          <Stat label="Discounts" value={formatPKR(s.discount)} sub={`gross ${formatPKR(s.gross)}`} />
+          <Stat label="Returns" value={formatPKR(s.returns)} sub={`${s.voided_bills} voided (${formatPKR(s.voided_amount)})`} />
+          {s.profit !== null && <Stat label="Profit" value={formatPKR(s.profit)} sub={`${s.margin ?? 0}% · cost ${formatPKR(s.cost ?? 0)}`} />}
+          <Stat label="Rounding" value={formatPKR(s.rounding)} sub="to whole rupees, on top of net" />
+        </div>
+      )}
+      {!data ? <TableSkeleton columns={6} /> : data.rows.length === 0 ? <EmptyState title="No sales in this period" /> : isPayment ? (
+        <DataTable columns={payColumns} rows={data.rows as PaymentRow[]} />
+      ) : (
+        <DataTable columns={columns} rows={data.rows as SalesRow[]} totals={s ? ['Total', ...(group === 'product' ? [''] : []), s.bills, formatPKR(s.gross), formatPKR(s.discount), formatPKR(s.returns), formatPKR(s.net), ...(canCost ? [formatPKR(s.cost ?? 0), formatPKR(s.profit ?? 0), s.margin !== null ? `${s.margin}` : ''] : [])] : undefined} />
+      )}
+      <p className="text-xs text-muted-foreground">Net sales = after discounts and returns. Each figure stays on the day it was entered: a return lowers the day it was taken back, never the day of the sale, so past days don’t change. Profit uses the cost of the batches actually sold.</p>
+    </div>
+  );
+}
+
+function StockReport({ scope, scopeLabel }: Props) {
+  const [group, setGroup] = useState('product');
+  const data = useLoad<{ rows: ValuationRow[]; totals: Record<string, number> }>('/reports/stock-valuation', { group, scope }, [group, scope]);
+  const columns: ExportColumn<ValuationRow>[] = [
+    { header: group === 'product' ? 'Product' : group === 'category' ? 'Category' : 'Manufacturer', value: (r) => r.label, width: 32 },
+    ...(group === 'product' ? [{ header: 'Code', value: (r: ValuationRow) => r.code }, { header: 'Sellable qty', value: (r: ValuationRow) => r.sellable, type: 'number' as const }, { header: 'Expired qty', value: (r: ValuationRow) => r.expired, type: 'number' as const }]
+      : [{ header: 'Products', value: (r: ValuationRow) => r.products, type: 'number' as const }]),
+    { header: 'Value at cost', value: (r) => rupees(r.cost_value), type: 'money' },
+    { header: 'of which expired', value: (r) => rupees(r.expired_value), type: 'money' },
+    { header: 'Value at MRP', value: (r) => rupees(r.mrp_value), type: 'money' },
+    { header: 'Value at selling price', value: (r) => rupees(r.retail_value), type: 'money' },
+  ];
+  const t = data?.totals;
+  const totals = t ? ['Total', ...(group === 'product' ? ['', '', ''] : ['']), t.cost_value / 100, t.expired_value / 100, t.mrp_value / 100, t.retail_value / 100] : undefined;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <FilterSelect label="Group" value={group} onChange={(v) => setGroup(v || 'product')} options={[{ value: 'product', label: 'By product' }, { value: 'category', label: 'By category' }, { value: 'manufacturer', label: 'By manufacturer' }]} className="w-48" />
+        <ExportMenu build={() => data && { filename: `stock_value_${group}_${ymd(new Date())}`, heading: `Stock value — ${format(new Date(), 'dd MMM yyyy')}`, subheading: scopeLabel, tables: [{ title: 'Stock value', columns, rows: data.rows, totals }] }} disabled={!data?.rows.length} />
+      </div>
+      {t && (
+        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+          <Stat label="At cost" value={formatPKR(t.cost_value)} /><Stat label="Expired (at cost)" value={formatPKR(t.expired_value)} />
+          <Stat label="At MRP" value={formatPKR(t.mrp_value)} /><Stat label="At selling price" value={formatPKR(t.retail_value)} sub={t.cost_value ? `${Math.round(((t.retail_value - t.cost_value) / Math.max(1, t.retail_value)) * 100)}% potential margin` : undefined} />
+        </div>
+      )}
+      {!data ? <TableSkeleton columns={6} /> : data.rows.length === 0 ? <EmptyState title="No stock" /> : (
+        <DataTable columns={columns} rows={data.rows} totals={totals?.map((v) => (typeof v === 'number' ? formatPKR(Math.round(v * 100)) : v))} />
+      )}
+    </div>
+  );
+}
+
+function SlowReport({ scope, scopeLabel }: Props) {
+  const [days, setDays] = useState('90');
+  const [only, setOnly] = useState('');
+  const data = useLoad<{ days: number; rows: SlowRow[]; dead_value: number | null }>('/reports/slow-moving', { days, scope }, [days, scope]);
+  const rows = (data?.rows ?? []).filter((r) => !only || r.status === only);
+  const columns: ExportColumn<SlowRow>[] = [
+    { header: 'Product', value: (r) => r.name, width: 32 }, { header: 'Code', value: (r) => r.code },
+    { header: 'On hand', value: (r) => packBreakdown(r.on_hand, r.units) }, { header: 'Value at cost', value: (r) => rupees(r.value), type: 'money' },
+    { header: `Sold in ${days} days`, value: (r) => packBreakdown(r.sold, r.units) }, { header: 'Last sold', value: (r) => (r.last_sold ? formatDate(r.last_sold) : 'Never') },
+    { header: 'Days of stock', value: (r) => r.cover_days ?? '∞' }, { header: 'Next expiry', value: (r) => (r.next_expiry ? formatDate(r.next_expiry) : '') },
+    { header: 'Days in stock', value: (r) => r.days_in_stock, type: 'number' }, { header: 'Status', value: (r) => r.status },
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterSelect label="Period" value={days} onChange={(v) => setDays(v || '90')} options={[{ value: '30', label: 'Last 30 days' }, { value: '60', label: 'Last 60 days' }, { value: '90', label: 'Last 90 days' }, { value: '180', label: 'Last 180 days' }]} className="w-44" />
+        <FilterSelect label="Products" value={only} onChange={setOnly} options={[{ value: 'dead', label: 'Dead (no sales)' }, { value: 'slow', label: 'Slow (over twice the period in stock)' }, { value: 'moving', label: 'Moving' }, { value: 'new', label: 'New (too recent to judge)' }]} className="w-64" />
+        <div className="flex-1" />
+        <ExportMenu build={() => data && { filename: `slow_stock_${days}d_${ymd(new Date())}`, heading: `Dead & slow stock — sales in the last ${days} days`, subheading: scopeLabel, tables: [{ title: 'Dead & slow', columns, rows }] }} disabled={!rows.length} />
+      </div>
+      {data?.dead_value != null && <p className="text-sm">Money tied up in stock that hasn’t sold for {days} days: <b>{formatPKR(data.dead_value)}</b>. Return it to the supplier, move it to a branch that sells it, or stop reordering.</p>}
+      {!data ? <TableSkeleton columns={7} /> : rows.length === 0 ? <EmptyState title="Nothing here" /> : (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>On hand</TableHead><TableHead className="text-right">Value</TableHead><TableHead>Sold</TableHead><TableHead>Last sold</TableHead><TableHead className="text-right">Days of stock</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.product_id}>
+                  <TableCell><div className="font-medium">{r.name}</div><div className="text-xs text-muted-foreground">{r.code}{r.next_expiry && ` · next expiry ${formatDate(r.next_expiry)}`}</div></TableCell>
+                  <TableCell className="text-sm">{packBreakdown(r.on_hand, r.units)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.value !== null ? formatPKR(r.value) : '—'}</TableCell>
+                  <TableCell className="text-sm">{r.sold ? packBreakdown(r.sold, r.units) : '—'}</TableCell>
+                  <TableCell className="text-sm">{r.last_sold ? formatDate(r.last_sold) : 'Never'}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.cover_days ?? '∞'}</TableCell>
+                  <TableCell><StatusBadge status={r.status} variant={r.status === 'dead' ? 'destructive' : r.status === 'slow' ? 'outline' : 'secondary'} />{r.days_in_stock < Number(days) && <div className="text-xs text-muted-foreground">{r.days_in_stock} days in stock</div>}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PurchaseReport({ scope, scopeLabel }: Props) {
+  const [range, setRange] = useState<DateRange>({ from: startOfMonth(new Date()), to: new Date() });
+  const [group, setGroup] = useState('supplier');
+  const from = ymd(range.from), to = ymd(range.to);
+  const data = useLoad<{ rows: PurchaseRow[]; totals: { amount: number; bonus_value: number; lines: number } }>('/reports/purchases', { from, to, group, scope }, [from, to, group, scope]);
+  const columns: ExportColumn<PurchaseRow>[] = [
+    { header: group === 'supplier' ? 'Supplier' : 'Product', value: (r) => r.label, width: 32 },
+    ...(group === 'product' ? [{ header: 'Code', value: (r: PurchaseRow) => r.code }] : []),
+    { header: 'GRNs', value: (r) => r.grns, type: 'number' }, { header: 'Lines', value: (r) => r.lines, type: 'number' },
+    { header: 'Units received', value: (r) => r.qty, type: 'number' }, { header: 'of which free', value: (r) => r.bonus_qty, type: 'number' },
+    { header: 'Amount', value: (r) => rupees(r.amount), type: 'money' }, { header: 'Value of free goods', value: (r) => rupees(r.bonus_value), type: 'money' },
+  ];
+  const t = data?.totals;
+  const totals = t ? ['Total', ...(group === 'product' ? [''] : []), '', t.lines, '', '', formatPKR(t.amount), formatPKR(t.bonus_value)] : undefined;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border bg-card p-3">
+        <DateRangeFilter value={range} onChange={setRange} />
+        <div className="flex gap-2">
+          <FilterSelect label="Group" value={group} onChange={(v) => setGroup(v || 'supplier')} options={[{ value: 'supplier', label: 'By supplier' }, { value: 'product', label: 'By product' }]} className="w-44" />
+          <ExportMenu build={() => data && { filename: `purchases_${group}_${from}_${to}`, heading: `Purchases by ${group} — ${format(range.from, 'dd MMM yyyy')} to ${format(range.to, 'dd MMM yyyy')}`, subheading: scopeLabel,
+            tables: [{ title: 'Purchases', columns, rows: data.rows, totals: t ? ['Total', ...(group === 'product' ? [''] : []), '', t.lines, '', '', t.amount / 100, t.bonus_value / 100] : undefined }] }} disabled={!data?.rows.length} />
+        </div>
+      </div>
+      {!data ? <TableSkeleton columns={6} /> : data.rows.length === 0 ? <EmptyState title="Nothing received in this period" /> : <DataTable columns={columns} rows={data.rows} totals={totals} />}
+      <p className="text-xs text-muted-foreground">Goods received by invoice date; a GRN reversed later shows as a minus on the day it was reversed. Units are base units (tablets, bottles…). Free goods are valued at the invoice rate.</p>
+    </div>
+  );
+}
+
+function PriceReport() {
+  const { hasPermission } = useAuth();
+  const [search, setSearch] = useState('');
+  const [onlyOverridden, setOnlyOverridden] = useState(false);
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<{ lists: { id: number; name: string; is_main: boolean; discount_percent: number | null }[]; rows: Paginated<PriceCompareRow> } | null>(null);
+  useEffect(() => { setPage(1); }, [search, onlyOverridden]);
+  useEffect(() => {
+    const t = setTimeout(() => api.get('/reports/price-lists', { params: { search: search.trim() || undefined, only_overridden: onlyOverridden ? 1 : undefined, page } })
+      .then((r) => setData(r.data)).catch((err) => showErrorToast(err, 'Failed to load')), 200);
+    return () => clearTimeout(t);
+  }, [search, onlyOverridden, page]);
+  const canCost = hasPermission('stock:view-cost');
+  const main = data?.lists.find((l) => l.is_main);
+  const columns: ExportColumn<PriceCompareRow>[] = data ? [
+    { header: 'Product', value: (r) => r.name, width: 30 }, { header: 'Code', value: (r) => r.code }, { header: 'Pack', value: (r) => `${r.unit} x${r.multiplier}` },
+    ...data.lists.map((l) => ({ header: l.name, value: (r: PriceCompareRow) => rupees(r.prices[l.id]), type: 'money' as const })),
+    ...(canCost ? [{ header: 'Latest cost', value: (r: PriceCompareRow) => rupees(r.cost), type: 'money' as const }, { header: 'Margin %', value: (r: PriceCompareRow) => r.margin, type: 'number' as const }] : []),
+  ] : [];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-48 flex-1"><SearchInput value={search} onChange={setSearch} placeholder="Product…" /></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={onlyOverridden} onChange={(e) => setOnlyOverridden(e.target.checked)} />Only packs with an override price</label>
+        <ExportMenu build={() => data && { filename: `price_lists_${ymd(new Date())}`, heading: 'Price list comparison', subheading: data.rows.last_page > 1 ? `Page ${data.rows.current_page} of ${data.rows.last_page}` : undefined, tables: [{ title: 'Prices', columns, rows: data.rows.data }] }} disabled={!data?.rows.data.length} />
+      </div>
+      {!data ? <TableSkeleton columns={5} /> : data.rows.data.length === 0 ? <EmptyState title="No products" /> : (
+        <>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Pack</TableHead>{data.lists.map((l) => <TableHead key={l.id} className="text-right">{l.name}{l.discount_percent ? ` (−${l.discount_percent}%)` : ''}</TableHead>)}{canCost && <><TableHead className="text-right">Latest cost</TableHead><TableHead className="text-right">Margin</TableHead></>}</TableRow></TableHeader>
+              <TableBody>
+                {data.rows.data.map((r) => (
+                  <TableRow key={r.product_unit_id}>
+                    <TableCell><div className="font-medium">{r.name}</div><div className="text-xs text-muted-foreground">{r.code}</div></TableCell>
+                    <TableCell className="text-sm">{r.unit} ×{r.multiplier}</TableCell>
+                    {data.lists.map((l) => {
+                      const p = r.prices[l.id];
+                      const m = main ? r.prices[main.id] : null;
+                      return <TableCell key={l.id} className={cn('text-right tabular-nums', !l.is_main && p !== null && m !== null && p !== m && (p < m ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'))}>{p !== null ? formatPKR(p) : <span className="text-muted-foreground">{l.is_main ? '—' : 'main'}</span>}</TableCell>;
+                    })}
+                    {canCost && <><TableCell className="text-right tabular-nums">{r.cost !== null ? formatPKR(r.cost) : '—'}</TableCell><TableCell className={cn('text-right tabular-nums', r.margin !== null && r.margin < 10 && 'text-destructive')}>{r.margin !== null ? `${r.margin}%` : '—'}</TableCell></>}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <Pager page={data.rows.current_page} lastPage={data.rows.last_page} total={data.rows.total} onChange={setPage} />
+        </>
+      )}
+      <p className="text-xs text-muted-foreground">Override lists show only their own prices (“main” = falls back to the main list, before any list discount). Packs without a price of their own are priced from another pack at the till. Margins under 10% are red.</p>
+    </div>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">{label}</div><div className="text-xl font-semibold tabular-nums">{value}</div>{sub && <div className="text-xs text-muted-foreground">{sub}</div>}</div>;
+}
+
+/** A plain table driven by the same column list the export uses, so screen and file always match. */
+function DataTable<T>({ columns, rows, totals }: { columns: ExportColumn<T>[]; rows: T[]; totals?: (string | number)[] }) {
+  const right = (c: ExportColumn<T>) => c.type === 'money' || c.type === 'number';
+  const show = (c: ExportColumn<T>, r: T) => {
+    const v = c.value(r);
+    if (v === null || v === undefined || v === '') return '—';
+    return c.type === 'money' ? formatPKR(Math.round(Number(v) * 100)) : typeof v === 'number' ? v.toLocaleString('en-PK') : v;
+  };
+  return (
+    <div className="overflow-x-auto">
+      <Table>
+        <TableHeader><TableRow>{columns.map((c) => <TableHead key={c.header} className={cn(right(c) && 'text-right')}>{c.header}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>
+          {rows.map((r, i) => <TableRow key={i}>{columns.map((c, j) => <TableCell key={c.header} className={cn('text-sm', right(c) && 'text-right tabular-nums', j === 0 && 'font-medium')}>{show(c, r)}</TableCell>)}</TableRow>)}
+          {totals && <TableRow className="font-semibold">{totals.map((v, i) => <TableCell key={i} className={cn('text-sm', i > 0 && 'text-right tabular-nums')}>{typeof v === 'number' ? v.toLocaleString('en-PK') : v}</TableCell>)}</TableRow>}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}

@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ExpiryText } from '@/components/ExpiryText';
 import { PageSpinner } from '@/components/PageSpinner';
+import { CameraScanButton } from '@/components/CameraScanButton';
 import { ProductDialog } from '@/components/ProductDialog';
 import { EditCell } from '@/components/purchasing/EditCell';
 import { expiryInput, rupeeText } from '@/lib/purchasing';
@@ -91,9 +92,9 @@ export function GrnPage() {
     setLastLine(r.data.item_id);
   };
 
-  const submitScan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = scan.trim();
+  const submitScan = (e: React.FormEvent) => { e.preventDefault(); void addScan(scan.trim()); };
+
+  const addScan = async (q: string) => {
     if (!q) return;
     setScanError(null);
     try {
@@ -167,8 +168,9 @@ export function GrnPage() {
         <form onSubmit={submitScan} className="space-y-2 rounded-xl border bg-card p-3">
           <div className="relative">
             <Barcode className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
-            <Input ref={scanInput} value={scan} onChange={(e) => setScan(e.target.value)} autoFocus autoComplete="off" className="h-11 pl-10 text-base md:text-base"
+            <Input ref={scanInput} value={scan} onChange={(e) => setScan(e.target.value)} autoFocus autoComplete="off" className="h-11 pl-10 pr-12 text-base md:text-base"
               placeholder="Scan each pack (2D codes fill batch & expiry), or type a name / code and press Enter" />
+            <CameraScanButton continuous onScan={addScan} className="absolute right-1 top-1/2 -translate-y-1/2" />
           </div>
           {scanError && (
             <div className="flex flex-wrap items-center gap-2 text-sm text-destructive">

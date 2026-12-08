@@ -54,13 +54,14 @@ class TokenService
                 return 'invalid';
             }
             $user = $current->user;
-            if ($current->expires_at->isPast() || $current->family_expires_at->isPast() || ! $user->is_active) {
+            if ($current->expires_at->isPast() || $current->family_expires_at->isPast() || ! $user->is_active
+                || ($current->device_id && ! $current->device?->is_active)) {
                 return 'invalid';
             }
 
             [$tokens, $next] = $this->issue(
                 $user,
-                $client->withDevice($current->client, $current->device_name),
+                $client->withDevice($current->client, $current->device_name, $current->device_id),
                 $current->family_id,
                 $current->session_started_at,
                 $current->family_expires_at,
@@ -97,6 +98,7 @@ class TokenService
             'family_id' => $familyId,
             'token_hash' => hash('sha256', $refreshToken),
             'client' => $client->client,
+            'device_id' => $client->deviceId,
             'device_name' => $client->deviceName ? mb_substr($client->deviceName, 0, 100) : null,
             'user_agent' => $client->userAgent ? mb_substr($client->userAgent, 0, 255) : null,
             'ip' => $client->ip,

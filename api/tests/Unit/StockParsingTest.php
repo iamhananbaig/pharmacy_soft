@@ -13,6 +13,8 @@ class StockParsingTest extends TestCase
         $expected = ['gtin' => '04006381333931', 'batch_no' => 'AB12', 'expiry_date' => '2027-12-31', 'mfg_date' => null, 'serial' => 'X9'];
         $this->assertSame($expected, Gs1::parse(']d2010400638133393117271231'."10AB12\x1D21X9"));
         $this->assertSame($expected, Gs1::parse('(01)04006381333931(17)271231(10)AB12(21)X9'));
+        // FNC1 sent as a leading GS (some scanners, camera readers)
+        $this->assertSame($expected, Gs1::parse("\x1D010400638133393117271231"."10AB12\x1D21X9"));
     }
 
     public function test_gs1_without_separator_and_day_00(): void

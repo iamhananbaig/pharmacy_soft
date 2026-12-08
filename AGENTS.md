@@ -18,7 +18,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    manufacturers / categories), PriceList, CatalogImport, Label, Supplier, Stock,
                                    StockAdjustment, StockImport (opening stock), PurchaseOrder (+ short list), Grn,
                                    PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
-                                   Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer
+                                   Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports)
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
@@ -32,7 +32,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    CatalogImportService (distributor lists), StockService (every stock change),
                                    StockImportService (opening stock), ProductFinder (barcode / GS1 / code),
                                    PurchaseOrderService (POs + reorder suggestions), GrnService (receiving),
-                                   PurchaseReturnService, SaleService (quote + sell), SaleReturnService, VoidService,
+                                   PurchaseReturnService, ReportService (report queries), SaleService (quote + sell), SaleReturnService, VoidService,
                                    Fiscal/ (FiscalProvider, NoopFiscalProvider — bound in AppServiceProvider)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
@@ -53,7 +53,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
-                                   Customers + CustomerAccount, Receivables, TillSettings,
+                                   Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard),
                                    Staff, Roles, Branches, Settings, Activity, Login, NotFound
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF)
   src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
@@ -63,6 +63,11 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/lib/escpos.ts  receiptPrint.ts ESC/POS receipt encoder; print via paired printer or the browser
   src/services/printer.ts          Web Bluetooth / Web Serial printers (from mess_soft) + PrinterConnectPanel, SlipPreview
   src/hooks/useScanListener.ts     barcode scans caught wherever the focus is
+  src/components/CameraScanButton.tsx  camera scanning (phones / webcams) next to scan boxes; lib/cameraScan.ts loads
+                                   zxing-wasm lazily (self-hosted .wasm) — needs https:// or localhost
+android/                           Kotlin app (plain Views, no Compose) — see android/README.md: POS, sales,
+                                   price & stock (+ batch corrections), receive goods, purchase orders + reorder,
+                                   opening stock counts. Quantities shown in packs (Inventory.kt `Packs`)
 ```
 
 ## Commands

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Batch;
 use App\Models\PriceList;
+use App\Models\Sale;
 use App\Models\StockMovement;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -208,6 +209,20 @@ class SalesTest extends TestCase
         $other = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json('id');
         $this->getJson("/api/v1/sales/{$other}", $asCashier)->assertForbidden();
         $this->assertCount(1, $this->getJson('/api/v1/sales', $asCashier)->json('data'));
+    }
+
+    public function test_voids_only_on_the_day_of_the_sale_and_before_the_drawer_closes(): void
+    {
+        $old = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json('id');
+        Sale::whereKey($old)->update(['created_at' => now()->subDay()]);
+        $this->assertStringContainsString('past days are closed', $this->postJson("/api/v1/sales/{$old}/void-requests", ['reason' => 'Late'], $this->br1())->assertStatus(422)->json('message'));
+        // A return is fine.
+        $line = $this->getJson("/api/v1/sales/{$old}", $this->br1())->json('lines.0.id');
+        $this->postJson("/api/v1/sales/{$old}/returns", ['items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $this->br1())->assertCreated();
+
+        $today = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json('id');
+        $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $this->admin->id, 'counted_cash' => 0], $this->br1())->assertOk();
+        $this->assertStringContainsString('drawer is already closed', $this->postJson("/api/v1/sales/{$today}/void-requests", ['reason' => 'After closing'], $this->br1())->assertStatus(422)->json('message'));
     }
 
     public function test_cash_closing_counts_cash_sales_refunds_and_receipts(): void

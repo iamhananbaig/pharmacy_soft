@@ -252,6 +252,10 @@ All history FKs `RESTRICT`; configuration FKs may `CASCADE`.
 - **Items without a barcode**: generate internal EAN-13 codes (in-store `2…` range) and
   print **shelf/item labels** (name, price, barcode) as PDF for a label printer or A4 sheets.
 - **Receipts** print a barcode/QR of the invoice number, so a return starts with one scan.
+- **Web camera**: a camera button beside the scan boxes (POS, receiving, stock check, opening
+  stock, sales/receipts) reads EAN/UPC, Code 128, QR and GS1 DataMatrix with zxing-wasm and
+  feeds the same lookup as a scanner. Needs https:// (or localhost). For stock work and
+  quiet counters — a 2D scanner stays the tool for busy tills.
 - **Android**: camera scanning (ML Kit) on phones; built-in scanner on handhelds
   (keyboard or broadcast-intent mode).
 
@@ -429,7 +433,7 @@ Each phase ends with tests green, lint/build clean, and docs (API.md, SCHEMA.md)
 | 2 | **Inventory core** ✅ | Batches, stock movements, **opening stock import per branch** (validate → preview → post, lockable), scan-to-enter with GS1 parsing, price & stock check screen, branch min/max levels (bulk grid + import), adjustments, expiry write-off, stock ledger; alerts: low stock, near-expiry, expired, out of stock |
 | 3 | **Purchasing** ✅ | `supplier_products` (supplier SKU, last cost, preferred supplier), reorder suggestions (short list) → POs, GRN with batch/expiry/bonus (scan to receive), partial receipts, **quick-add product during GRN**, purchase returns, supplier ledger + payments + party balances, item history (purchases) |
 | 4 | **POS & sales** ✅ | **Scanner-first POS** (scan anywhere, GS1 batch pick), search, unit selection, price resolution, FEFO, discounts, tax lines, payment methods, ESC/POS receipts (reuse mess_soft encoder), **idempotent sale submit**, returns, voids, cash closing; **keyboard shortcuts**, item history, customer & patient on invoice, **credit & corporate customers** (limits, terms, authorised persons, corporate prices, payments, statements, ageing), scan receipt to start a return; `fiscal/` module with Noop provider |
-| 5 | **Dashboard & reports** | Per-branch and all-branch: sales, profit, stock valuation, low stock, near-expiry, dead/slow-moving, reorder, batch ledger, purchases by supplier, price-list comparison; Excel/PDF export |
+| 5 | **Dashboard & reports** ✅ | Per-branch and all-branch: sales, profit, stock valuation, low stock, near-expiry, dead/slow-moving, reorder, batch ledger, purchases by supplier, price-list comparison; Excel/PDF export |
 | 6 | **Android POS** | Kotlin app on the same `/api/v1` (§7): sign-in, branch pick, POS, receipts on the built-in/BT printer, returns, void requests, today's sales, low-stock & expiry lookups; GitHub-release updates like mess_soft |
 | 7 | **Later** | Stock counts; central warehouse + transfers; FBR provider; SMS/WhatsApp alerts; more screens in the Android app |
 

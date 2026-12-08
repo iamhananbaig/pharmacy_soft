@@ -18,6 +18,7 @@ final class Permissions
             'users:create' => 'Add staff',
             'users:edit' => 'Edit staff, reset passwords, deactivate',
             'sessions:manage' => "See and sign out other people's devices",
+            'devices:manage' => 'See the phones / handhelds that use the Android app; rename, lock to a branch, block',
         ],
         'Access' => [
             'roles:manage' => 'Edit roles and their permissions',
@@ -66,6 +67,10 @@ final class Permissions
             'suppliers:ledger' => 'See what is owed to suppliers (balances and ledgers)',
             'suppliers:payments' => 'Record supplier payments, opening balances and adjustments',
         ],
+        'Reports' => [
+            'reports:view' => 'See the dashboard and reports of your branch (costs and profit also need “See cost prices”)',
+            'reports:all-branches' => 'See reports for all branches together',
+        ],
         'Settings' => [
             'settings:view' => 'See settings',
             'settings:edit' => 'Change settings',
@@ -86,6 +91,7 @@ final class Permissions
             'suppliers:ledger', 'suppliers:payments',
             'sales:create', 'sales:view', 'sales:discount', 'sales:discount-override', 'sales:return', 'sales:void-approve', 'cash:close',
             'customers:view', 'customers:manage', 'customers:payments', 'customers:credit-override',
+            'reports:view',
         ],
         'pharmacist' => [
             'products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels', 'purchases:view', 'purchases:receive',

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\CheckAppClient;
 use App\Http\Middleware\EnsureBranchAccess;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -19,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Behind nginx (and Nginx Proxy Manager) in production.
         $middleware->trustProxies(at: '*');
+        // Android: minimum app version, blocked devices, last seen.
+        $middleware->api(append: [CheckAppClient::class]);
         $middleware->alias([
             'permission' => PermissionMiddleware::class,
             'branch' => EnsureBranchAccess::class,

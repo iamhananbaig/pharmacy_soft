@@ -28,6 +28,11 @@ class RefreshToken extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function device(): BelongsTo
+    {
+        return $this->belongsTo(Device::class);
+    }
+
     public function scopeActive($query)
     {
         return $query->whereNull('revoked_at')

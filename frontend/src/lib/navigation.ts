@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -44,9 +44,11 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/purchase-orders', label: 'Purchase orders', permission: ['purchases:view'], icon: ClipboardText, group: 'Purchasing' },
   { path: '/purchase-returns', label: 'Purchase returns', permission: ['purchases:view'], icon: ArrowUUpLeft, group: 'Purchasing' },
   { path: '/supplier-balances', label: 'Supplier balances', permission: ['suppliers:ledger'], icon: Wallet, group: 'Purchasing' },
+  { path: '/reports', label: 'Reports', permission: ['reports:view'], icon: ChartLine, group: 'Insights' },
   { path: '/staff', label: 'Staff', permission: ['users:view'], icon: Users, group: 'Admin' },
   { path: '/roles', label: 'Roles & Permissions', permission: ['roles:manage'], icon: Shield, group: 'Admin' },
   { path: '/branches', label: 'Branches', permission: ['branches:manage'], icon: Buildings, group: 'Admin' },
+  { path: '/devices', label: 'Devices', permission: ['devices:manage'], icon: DeviceMobile, group: 'Admin' },
   { path: '/till-settings', label: 'Till & receipt', permission: ['settings:view', 'settings:edit'], icon: Receipt, group: 'Admin' },
   { path: '/settings', label: 'Settings', permission: ['settings:view', 'settings:edit'], icon: GearSix, group: 'Admin' },
   { path: '/activity', label: 'Activity Log', permission: ['activity:view'], icon: ClockCounterClockwise, group: 'Admin' },

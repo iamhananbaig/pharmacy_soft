@@ -246,7 +246,7 @@ Prices include tax. Bills round to the whole rupee (setting).
 | GET | `/sales/{id}` · `/sales/find?number=` | same | Detail: totals, `payments`, `lines` (with `batches`, `returned_qty`, `cost` with stock:view-cost, `above_mrp`), `returns`, `void_request`, `voided_by`. `find` = scanned receipt barcode. |
 | GET | `/sales/{id}/receipt` | same | Everything the receipt prints, plus `settings` (the `receipt` setting). |
 | POST | `/sales/{id}/returns` | `sales:return` | `{ client_ref?, reason?, refund_method? (default: account if sold on account, else cash), items: [{ sale_item_id, base_qty }] }` → 201 `{ id, number, total, refund_method, sale }`. |
-| POST | `/sales/{id}/void-requests` | `sales:create \| sales:void-approve` | `{ reason }` → 201 `{ id, status, sale }` — approved at once if the asker may approve. |
+| POST | `/sales/{id}/void-requests` | `sales:create \| sales:void-approve` | `{ reason }` → 201 `{ id, status, sale }` — approved at once if the asker may approve. Only for today's sales, before that cashier's drawer is closed (also checked on approval); otherwise 422 — use a return. |
 | GET | `/void-requests` | `sales:create \| sales:void-approve` | Paginated; `?status`. Approvers see all, others their own. |
 | POST | `/void-requests/{id}/approve` · `/reject` | `sales:void-approve` | `{ note? }` |
 | GET | `/cash-closing` | `cash:close` | `?date` → `{ date, cashiers: [{ user_id, name, sales_count, gross_amount, voided_count, voided_amount, cash_sales, refunds, receipts, credit_amount, non_cash_amount, non_cash[], expected_cash, pending_voids, closing, changed_since_close }], totals }` |
@@ -282,6 +282,25 @@ credits against the oldest bills first.
 | POST | `/customer-payments` 🏬 | `customers:payments` | `{ customer_id, amount, method (cash\|cheque\|bank_transfer\|card\|jazzcash\|easypaisa), payment_date?, reference?, notes? }` → 201 (`RCP-BR1-00001`, `balance`). Cash counts in the receiver's drawer. |
 | POST | `/customer-payments/{id}/void` 🏬 | `customers:payments` | `{ reason }` |
 | POST | `/customer-ledger` 🏬 | `customers:payments` | `{ customer_id, type: opening\|adjustment, amount (signed), entry_date?, description }`; one opening balance per customer. |
+
+## Dashboard & reports 🏬
+
+`reports:view`, for the branch in `X-Branch-Id`; `?scope=all` = every active branch
+(`reports:all-branches`). Money in paisa, quantities in base units, dates inclusive.
+`cost`, `profit`, `margin` and values at cost are null / refused without `stock:view-cost`.
+Figures never change after the day: a sale counts on its day, a return on the day it is
+entered (negative sales and cost), a GRN reversal on the day it is reversed. Voids are only
+allowed on the sale's day, before the cashier's drawer is closed. Profit = net sales − the
+cost of the batches actually sold.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/dashboard` | `{ scope, today, yesterday, month, last_month_to_date` (sales summaries: `bills, qty, gross, discount, returns, net, cost, profit, margin, rounding, voided_bills, voided_amount`)`, daily` (last 30 days, days with sales), `top_products` (8, this month), `payments_today, branches` (scope all), `receivables` (customers:view), `payables` (suppliers:ledger), `stock: { value, expired, written_off_month }, pending_voids }` |
+| GET | `/reports/sales` | `?from&to&group=day\|product\|category\|manufacturer\|cashier\|customer\|branch\|payment` → `{ summary, rows }`; payment rows `{ method, label, bills, amount, refunds, net }` |
+| GET | `/reports/stock-valuation` | `?group=product\|category\|manufacturer` (stock:view-cost) → rows `{ label, code, products, sellable, expired, cost_value, expired_value, mrp_value, retail_value }` + totals. Selling price = the branch's price of one base unit (main list for all branches). |
+| GET | `/reports/slow-moving` | `?days=90` → products with sellable stock: `on_hand, value, sold` (in the period), `last_sold, next_expiry, days_in_stock, cover_days, status` (`dead` no sales · `slow` stock lasts over twice the period · `moving` · `new` in stock less than a third of the period). Rates use the days the product has actually been held. |
+| GET | `/reports/purchases` | `?from&to&group=supplier\|product` (purchases:view) → posted GRNs by invoice date: `grns, lines, qty, bonus_qty, amount, bonus_value` |
+| GET | `/reports/price-lists` | `?search&only_overridden` → `{ lists, rows` (paginated 50: `{ code, name, unit, multiplier, prices: { list_id: price\|null }, cost, margin }`) `}` — cost = newest batch here × pack |
 
 ## Purchasing 🏬
 

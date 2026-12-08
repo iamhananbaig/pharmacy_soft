@@ -29,6 +29,11 @@ class EnsureBranchAccess
             return response()->json(['message' => 'You do not have access to this branch.'], 403);
         }
 
+        $device = $request->attributes->get('device');
+        if ($device?->branch_id && $device->branch_id !== $branch->id) {
+            return response()->json(['message' => 'This device is kept for another branch.'], 403);
+        }
+
         $request->attributes->set('branch', $branch);
 
         return $next($request);

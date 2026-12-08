@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CameraScanButton } from '@/components/CameraScanButton';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast, showErrorToast } from '@/lib/toast';
@@ -330,7 +331,7 @@ function ImportDetailView({ id, onBack, locked }: { id: number; onBack: () => vo
 
       {draft && (
         <form onSubmit={addScanned} className="flex flex-wrap items-end gap-2 rounded-xl border bg-card p-3">
-          <div className="flex-1 min-w-56"><FormField label="Scan or type barcode / code"><Input ref={scanInput} value={scan.code} onChange={(e) => setScan({ ...scan, code: e.target.value })} autoFocus autoComplete="off" /></FormField></div>
+          <div className="flex-1 min-w-56"><FormField label="Scan or type barcode / code"><div className="flex gap-1"><Input ref={scanInput} value={scan.code} onChange={(e) => setScan({ ...scan, code: e.target.value })} autoFocus autoComplete="off" /><CameraScanButton onScan={(c) => setScan((s) => ({ ...s, code: c }))} /></div></FormField></div>
           <FormField label="Qty"><Input type="number" min={1} value={scan.quantity} onChange={(e) => setScan({ ...scan, quantity: e.target.value })} className="w-20" /></FormField>
           {canCost && <FormField label="Cost Rs"><Input type="number" min={0} step="0.01" value={scan.unit_cost} onChange={(e) => setScan({ ...scan, unit_cost: e.target.value })} className="w-28" /></FormField>}
           <Button type="submit"><Plus className="size-4 mr-1" />Add</Button>

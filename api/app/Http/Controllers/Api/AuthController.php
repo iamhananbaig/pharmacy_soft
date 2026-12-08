@@ -8,6 +8,7 @@ use App\Auth\TokenService;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\MeResource;
 use App\Http\Resources\SessionResource;
+use App\Models\Device;
 use App\Models\User;
 use App\Support\Activity;
 use Illuminate\Auth\AuthenticationException;
@@ -50,11 +51,57 @@ class AuthController extends Controller
         }
 
         $client = ClientInfo::fromRequest($request, $data['device_name'] ?? null);
+        $device = null;
+        if ($client->isAndroid()) {
+            $device = $this->registerDevice($request, $user, $data['device_name'] ?? null);
+            if ($device instanceof JsonResponse) {
+                return $device;
+            }
+            $client = $client->withDevice('android', $device->name, $device->id);
+        }
         $user->forceFill(['last_login_at' => now()])->save();
         $tokens = $this->tokens->startSession($user, $client);
         Activity::log('auth.login', $user->name.' signed in'.($client->deviceName ? " on {$client->deviceName}" : ''), userId: $user->id);
 
-        return $this->tokenResponse($client, $tokens, ['user' => new MeResource($user)]);
+        return $this->tokenResponse($client, $tokens, [
+            'user' => new MeResource($user),
+            ...($device ? ['device' => ['id' => $device->id, 'name' => $device->name, 'branch_id' => $device->branch_id]] : []),
+        ]);
+    }
+
+    /**
+     * The Android app's device (`X-Device-Id`, made up by the app once), created on its first
+     * sign-in. Blocked → 403; locked to a branch the user can't use → 403.
+     */
+    private function registerDevice(Request $request, User $user, ?string $deviceName): Device|JsonResponse
+    {
+        $uuid = trim((string) $request->header('X-Device-Id'));
+        if ($uuid === '' || strlen($uuid) > 64) {
+            throw ValidationException::withMessages(['device' => 'The app did not send a device id. Update the app.']);
+        }
+        $model = mb_substr(trim((string) $request->header('X-Device-Model')), 0, 100) ?: null;
+        $device = Device::firstOrNew(['uuid' => $uuid]);
+        if ($device->exists && ! $device->is_active) {
+            return response()->json(['message' => 'This device has been blocked. Ask an admin.', 'code' => 'device_blocked'], 403);
+        }
+        if ($device->branch_id && ! $user->canUseBranch($device->branch)) {
+            return response()->json(['message' => "This device is kept for {$device->branch->name}, and you aren't assigned to it."], 403);
+        }
+        $isNew = ! $device->exists;
+        $device->fill([
+            'name' => $device->name ?: mb_substr($deviceName ?: ($model ?: 'Android device'), 0, 100),
+            'model' => $model ?? $device->model,
+            'os_version' => mb_substr(trim((string) $request->header('X-Os-Version')), 0, 50) ?: $device->os_version,
+            'app_version' => mb_substr(trim((string) $request->header('X-App-Version')), 0, 20) ?: $device->app_version,
+            'last_user_id' => $user->id,
+            'last_seen_at' => now(),
+            'last_ip' => $request->ip(),
+        ])->save();
+        if ($isNew) {
+            Activity::log('device.registered', "New device “{$device->name}” registered by {$user->name}", $device, userId: $user->id);
+        }
+
+        return $device;
     }
 
     /**

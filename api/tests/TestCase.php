@@ -47,8 +47,14 @@ abstract class TestCase extends BaseTestCase
 
     protected function login(string $email, string $password = 'password', bool $android = false): TestResponse
     {
-        return $this->postJson('/api/v1/auth/login', compact('email', 'password'), $android ? ['X-Client' => 'android'] : [])
+        return $this->postJson('/api/v1/auth/login', compact('email', 'password'), $android ? $this->androidHeaders() : [])
             ->assertOk();
+    }
+
+    /** What the Android app sends with every request. */
+    protected function androidHeaders(string $deviceId = 'test-device-1', string $version = '1.0'): array
+    {
+        return ['X-Client' => 'android', 'X-Device-Id' => $deviceId, 'X-App-Version' => $version, 'X-Device-Model' => 'Sunmi V2'];
     }
 
     protected function bearer(string $token, ?Branch $branch = null): array

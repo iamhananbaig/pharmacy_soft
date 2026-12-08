@@ -45,6 +45,14 @@ class Setting extends Model
             'show_batch' => true,
             'auto_print' => true,
         ],
+        'android' => [
+            // The Android app: what it offers as an update, and the oldest version still let in.
+            'latest_version' => '',   // e.g. "1.2"
+            'download_url' => '',     // https link to the APK
+            'sha256' => '',           // of that APK; the app checks it before installing
+            'notes' => '',            // what's new
+            'min_version' => '',      // older apps get 426 and must update ("" = no minimum)
+        ],
         'inventory' => [
             // Branches where opening-stock import is closed (after go-live), so it can't slip stock in later.
             'opening_locked_branch_ids' => [],

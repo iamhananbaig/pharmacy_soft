@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CameraScanButton } from '@/components/CameraScanButton';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage } from '@/lib/toast';
@@ -85,7 +86,8 @@ export function StockCheckPage() {
       <PageHeader title="Price & stock check" description="Scan a pack or type a name" />
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="relative">
         <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 size-5 text-muted-foreground" />
-        <Input ref={input} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan barcode, or type a product name or code…" className="h-11 pl-10 text-base md:text-base" autoComplete="off" />
+        <Input ref={input} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan barcode, or type a product name or code…" className="h-11 pl-10 pr-12 text-base md:text-base" autoComplete="off" />
+        <CameraScanButton onScan={(c) => check({ code: c })} className="absolute right-1 top-1/2 -translate-y-1/2" />
         {matches.length > 0 && (
           <ul className="absolute z-20 mt-1 w-full rounded-md border bg-popover p-1 shadow-md">
             {matches.map((p) => (

@@ -1,0 +1,201 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\PriceList;
+use App\Models\PriceListItem;
+use App\Models\ProductUnit;
+use App\Models\VoidRequest;
+use App\Services\ReportService;
+use App\Support\CustomerLedger;
+use App\Support\PaymentMethods;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+/**
+ * Dashboard and reports (`reports:view`) for the active branch 🏬, or every branch with
+ * `?scope=all` (`reports:all-branches`). Costs and profit only with `stock:view-cost`.
+ * Money in paisa, quantities in base units. Dates are inclusive (Y-m-d).
+ */
+class ReportController extends Controller
+{
+    public function __construct(private readonly ReportService $reports) {}
+
+    /** Today, this month, the last 30 days, top products, payments, what is owed both ways, stock value. */
+    public function dashboard(Request $request): array
+    {
+        [$ids, $branches] = $this->scope($request);
+        $user = $request->user();
+        $cost = $user->can('stock:view-cost');
+        $today = today();
+        $t = $today->toDateString();
+        $monthStart = $today->copy()->startOfMonth()->toDateString();
+        $lastMonthStart = $today->copy()->subMonthNoOverflow()->startOfMonth();
+        $lastMonthSameDay = $lastMonthStart->copy()->addDays(min($today->day, $lastMonthStart->daysInMonth) - 1)->toDateString();
+
+        $stock = DB::table('batches')->whereIn('branch_id', $ids)->where('qty_on_hand', '>', 0)
+            ->selectRaw('COALESCE(SUM(qty_on_hand * unit_cost), 0) as value')
+            ->selectRaw('COALESCE(SUM(CASE WHEN expiry_date < ? THEN qty_on_hand * unit_cost ELSE 0 END), 0) as expired', [$t])->first();
+        $writtenOff = (int) -DB::table('stock_adjustments')->whereIn('branch_id', $ids)->where('reason', 'expired')->where('created_at', '>=', $monthStart)->sum('value');
+
+        $receivables = null;
+        if ($user->can('customers:view')) {
+            $owing = DB::table('customer_ledger_entries')->groupBy('customer_id')->havingRaw('SUM(amount) != 0')->pluck('customer_id')->all();
+            $ageing = collect(CustomerLedger::ageing($owing));
+            $receivables = ['customers' => count($owing), 'balance' => $ageing->sum('balance'), 'overdue' => $ageing->sum('overdue')];
+        }
+
+        return [
+            'scope' => $branches->count() > 1 ? 'all' : 'branch',
+            'today' => $this->reports->salesSummary($ids, $t, $t, $cost),
+            'yesterday' => $this->reports->salesSummary($ids, $today->copy()->subDay()->toDateString(), $today->copy()->subDay()->toDateString(), $cost),
+            'month' => $this->reports->salesSummary($ids, $monthStart, $t, $cost),
+            'last_month_to_date' => $this->reports->salesSummary($ids, $lastMonthStart->toDateString(), $lastMonthSameDay, $cost),
+            'daily' => $this->reports->salesBy('day', $ids, $today->copy()->subDays(29)->toDateString(), $t, $cost),
+            'top_products' => $this->reports->salesBy('product', $ids, $monthStart, $t, $cost)->take(8)->values(),
+            'payments_today' => $this->reports->payments($ids, $t, $t)->map(fn ($p) => [...$p, 'label' => PaymentMethods::label($p['method'])]),
+            'branches' => $branches->count() > 1 ? $branches->map(fn (Branch $b) => [
+                'id' => $b->id, 'code' => $b->code, 'name' => $b->name,
+                'today' => $this->reports->salesSummary([$b->id], $t, $t, $cost)['net'],
+                'month' => $this->reports->salesSummary([$b->id], $monthStart, $t, $cost),
+            ])->values() : [],
+            'receivables' => $receivables,
+            'payables' => $user->can('suppliers:ledger') ? (int) DB::table('supplier_ledger_entries')->whereIn('branch_id', $ids)->sum('amount') : null,
+            'stock' => $cost ? ['value' => (int) round((float) $stock->value), 'expired' => (int) round((float) $stock->expired), 'written_off_month' => $writtenOff] : null,
+            'pending_voids' => VoidRequest::where('status', VoidRequest::PENDING)->whereHas('sale', fn ($q) => $q->whereIn('branch_id', $ids))->count(),
+        ];
+    }
+
+    /** `?from&to&group=day|product|category|manufacturer|cashier|customer|branch|payment` → `{ summary, rows }` */
+    public function sales(Request $request): array
+    {
+        $data = $request->validate([
+            ...$this->periodRules(),
+            'group' => ['required', Rule::in(['day', 'product', 'category', 'manufacturer', 'cashier', 'customer', 'branch', 'payment'])],
+        ]);
+        [$ids] = $this->scope($request);
+        $cost = $request->user()->can('stock:view-cost');
+
+        return [
+            'summary' => $this->reports->salesSummary($ids, $data['from'], $data['to'], $cost),
+            'rows' => $data['group'] === 'payment'
+                ? $this->reports->payments($ids, $data['from'], $data['to'])->map(fn ($p) => [...$p, 'label' => PaymentMethods::label($p['method'])])
+                : $this->reports->salesBy($data['group'], $ids, $data['from'], $data['to'], $cost),
+        ];
+    }
+
+    /** `?group=product|category|manufacturer` → rows with sellable / expired qty and value at cost, MRP and selling price. Needs `stock:view-cost`. */
+    public function stockValuation(Request $request): array
+    {
+        $group = $request->validate(['group' => ['nullable', Rule::in(['product', 'category', 'manufacturer'])]])['group'] ?? 'product';
+        abort_unless($request->user()->can('stock:view-cost'), 403, 'Stock value needs the “See cost prices” permission.');
+        [$ids, $branches] = $this->scope($request);
+        $rows = $this->reports->stockValuation($group, $ids, $branches->count() === 1 ? $branches->first() : null);
+
+        return [
+            'rows' => $rows,
+            'totals' => collect(['cost_value', 'expired_value', 'mrp_value', 'retail_value'])->mapWithKeys(fn ($k) => [$k => $rows->sum($k)]),
+        ];
+    }
+
+    /** `?days=90` (30–365) → products with stock, what sold in that time, days of cover, dead / slow. */
+    public function slowMoving(Request $request): array
+    {
+        $days = $request->validate(['days' => ['nullable', 'integer', 'min:7', 'max:365']])['days'] ?? 90;
+        [$ids] = $this->scope($request);
+        $rows = $this->reports->slowMoving($ids, $days);
+        $cost = $request->user()->can('stock:view-cost');
+
+        return [
+            'days' => $days,
+            'rows' => $cost ? $rows : $rows->map(fn ($r) => [...$r, 'value' => null]),
+            'dead_value' => $cost ? $rows->where('status', 'dead')->sum('value') : null,
+        ];
+    }
+
+    /** `?from&to&group=supplier|product` → posted GRNs by invoice date. Needs `purchases:view`. */
+    public function purchases(Request $request): array
+    {
+        $data = $request->validate([...$this->periodRules(), 'group' => ['required', Rule::in(['supplier', 'product'])]]);
+        abort_unless($request->user()->can('purchases:view'), 403);
+        [$ids] = $this->scope($request);
+        $rows = $this->reports->purchasesBy($data['group'], $ids, $data['from'], $data['to']);
+
+        return ['rows' => $rows, 'totals' => ['amount' => $rows->sum('amount'), 'bonus_value' => $rows->sum('bonus_value'), 'lines' => $rows->sum('lines')]];
+    }
+
+    /**
+     * Price lists side by side: every sellable pack with its main price and each active
+     * override list's own price; with `stock:view-cost`, the latest cost and margin on the main
+     * price. `?search&only_overridden=1`, paginated (50).
+     */
+    public function priceLists(Request $request)
+    {
+        $request->validate(['search' => ['nullable', 'string', 'max:100'], 'only_overridden' => ['nullable', 'boolean']]);
+        $lists = PriceList::where('is_active', true)->orderByDesc('is_main')->orderBy('name')->get(['id', 'name', 'is_main', 'discount_percent']);
+        $main = $lists->firstWhere('is_main', true);
+        $search = trim((string) $request->input('search'));
+        $cost = $request->user()->can('stock:view-cost');
+        [$ids] = $this->scope($request);
+
+        $page = ProductUnit::with('product')->where('product_units.is_active', true)
+            ->join('products as p', 'p.id', '=', 'product_units.product_id')->where('p.is_active', true)
+            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('p.name', 'like', "%{$search}%")->orWhere('p.code', $search)))
+            ->when($request->boolean('only_overridden'), fn ($q) => $q->whereIn('product_units.id', PriceListItem::where('price_list_id', '!=', $main->id)->select('product_unit_id')))
+            ->orderBy('p.name')->orderBy('product_units.multiplier')
+            ->select('product_units.*')
+            ->paginate(50);
+        $unitIds = $page->getCollection()->pluck('id');
+        $prices = PriceListItem::whereIn('product_unit_id', $unitIds)->get()->groupBy('product_unit_id');
+        $costs = $cost ? DB::table('batches')->whereIn('branch_id', $ids)->whereIn('product_id', $page->getCollection()->pluck('product_id'))
+            ->orderByDesc('id')->get(['product_id', 'unit_cost'])->unique('product_id')->pluck('unit_cost', 'product_id') : collect();
+
+        return [
+            'lists' => $lists->map(fn ($l) => ['id' => $l->id, 'name' => $l->name, 'is_main' => $l->is_main, 'discount_percent' => $l->discount_percent !== null ? (float) $l->discount_percent : null])->values(),
+            'rows' => $page->through(function (ProductUnit $u) use ($prices, $lists, $main, $costs, $cost) {
+                $byList = ($prices[$u->id] ?? collect())->pluck('price', 'price_list_id');
+                $mainPrice = $byList[$main->id] ?? null;
+                $unitCost = $cost && isset($costs[$u->product_id]) ? (int) round((float) $costs[$u->product_id] * $u->multiplier) : null;
+
+                return [
+                    'product_unit_id' => $u->id,
+                    'code' => $u->product->code,
+                    'name' => $u->product->displayName(),
+                    'unit' => $u->name,
+                    'multiplier' => $u->multiplier,
+                    'prices' => $lists->mapWithKeys(fn ($l) => [$l->id => $byList[$l->id] ?? null]),
+                    'cost' => $unitCost,
+                    'margin' => $unitCost !== null && $mainPrice ? round(($mainPrice - $unitCost) / $mainPrice * 100, 1) : null,
+                ];
+            }),
+        ];
+    }
+
+    private function periodRules(): array
+    {
+        return [
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'scope' => ['nullable', Rule::in(['branch', 'all'])],
+        ];
+    }
+
+    /** @return array{0: int[], 1: Collection<int, Branch>} */
+    private function scope(Request $request): array
+    {
+        if ($request->input('scope') === 'all') {
+            abort_unless($request->user()->can('reports:all-branches'), 403, 'All-branch reports need the “reports for all branches” permission.');
+            $branches = Branch::where('is_active', true)->orderBy('code')->get();
+
+            return [$branches->pluck('id')->all(), $branches];
+        }
+        $branch = $request->attributes->get('branch');
+
+        return [[$branch->id], collect([$branch])];
+    }
+}

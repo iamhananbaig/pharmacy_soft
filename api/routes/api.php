@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\CashClosingController;
 use App\Http\Controllers\Api\CatalogImportController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\GrnController;
 use App\Http\Controllers\Api\LabelController;
 use App\Http\Controllers\Api\LookupController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\Api\PriceListController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\PurchaseReturnController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\SettingController;
@@ -37,6 +39,9 @@ Route::middleware('throttle:auth')->group(function () {
     Route::post('/auth/refresh', [AuthController::class, 'refresh']);
 });
 
+/** Android app update info (the `android` setting). @unauthenticated */
+Route::get('/app/android', [DeviceController::class, 'appInfo'])->middleware('throttle:60,1');
+
 /** Docker healthcheck: app + database. @unauthenticated */
 Route::get('/health', function () {
     DB::select('select 1');
@@ -50,6 +55,10 @@ Route::middleware('auth:api')->group(function () {
     Route::put('/auth/password', [AuthController::class, 'changePassword'])->middleware('throttle:auth');
     Route::get('/auth/sessions', [AuthController::class, 'sessions']);
     Route::delete('/auth/sessions/{id}', [AuthController::class, 'revokeSession']);
+
+    // Android devices
+    Route::get('/devices', [DeviceController::class, 'index'])->middleware('permission:devices:manage');
+    Route::put('/devices/{device}', [DeviceController::class, 'update'])->middleware('permission:devices:manage');
 
     // Staff
     Route::get('/users', [UserController::class, 'index'])->middleware('permission:users:view');
@@ -179,6 +188,16 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/void-requests/{voidRequest}/reject', [VoidRequestController::class, 'reject'])->middleware('permission:sales:void-approve');
         Route::get('/cash-closing', [CashClosingController::class, 'show'])->middleware('permission:cash:close');
         Route::post('/cash-closing', [CashClosingController::class, 'store'])->middleware('permission:cash:close');
+
+        // Dashboard & reports (`?scope=all` needs reports:all-branches)
+        Route::middleware('permission:reports:view')->group(function () {
+            Route::get('/dashboard', [ReportController::class, 'dashboard']);
+            Route::get('/reports/sales', [ReportController::class, 'sales']);
+            Route::get('/reports/stock-valuation', [ReportController::class, 'stockValuation']);
+            Route::get('/reports/slow-moving', [ReportController::class, 'slowMoving']);
+            Route::get('/reports/purchases', [ReportController::class, 'purchases']);
+            Route::get('/reports/price-lists', [ReportController::class, 'priceLists']);
+        });
 
         // Customer money taken at this branch
         Route::post('/customer-payments', [CustomerController::class, 'storePayment'])->middleware('permission:customers:payments');

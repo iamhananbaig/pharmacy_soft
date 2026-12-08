@@ -12,6 +12,7 @@ final readonly class ClientInfo
         public ?string $deviceName,
         public ?string $userAgent,
         public ?string $ip,
+        public ?int $deviceId = null,
     ) {}
 
     public static function fromRequest(Request $request, ?string $deviceName = null): self
@@ -29,8 +30,8 @@ final readonly class ClientInfo
         return $this->client === 'android';
     }
 
-    public function withDevice(string $client, ?string $deviceName): self
+    public function withDevice(string $client, ?string $deviceName, ?int $deviceId = null): self
     {
-        return new self($client, $deviceName, $this->userAgent, $this->ip);
+        return new self($client, $deviceName, $this->userAgent, $this->ip, $deviceId);
     }
 }

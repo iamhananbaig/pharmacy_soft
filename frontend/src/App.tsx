@@ -13,6 +13,7 @@ import { RequirePermission } from '@/components/RequirePermission';
 const HomePage = lazy(() => import('@/pages/HomePage').then((m) => ({ default: m.HomePage })));
 const StaffPage = lazy(() => import('@/pages/StaffPage').then((m) => ({ default: m.StaffPage })));
 const RolesPage = lazy(() => import('@/pages/RolesPage').then((m) => ({ default: m.RolesPage })));
+const DevicesPage = lazy(() => import('@/pages/DevicesPage').then((m) => ({ default: m.DevicesPage })));
 const BranchesPage = lazy(() => import('@/pages/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const ActivityPage = lazy(() => import('@/pages/ActivityPage').then((m) => ({ default: m.ActivityPage })));
@@ -45,6 +46,7 @@ const CustomersPage = lazy(() => import('@/pages/CustomersPage').then((m) => ({ 
 const CustomerAccountPage = lazy(() => import('@/pages/CustomerAccountPage').then((m) => ({ default: m.CustomerAccountPage })));
 const ReceivablesPage = lazy(() => import('@/pages/ReceivablesPage').then((m) => ({ default: m.ReceivablesPage })));
 const TillSettingsPage = lazy(() => import('@/pages/TillSettingsPage').then((m) => ({ default: m.TillSettingsPage })));
+const ReportsPage = lazy(() => import('@/pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 /** Lazy page behind its permission (from `lib/navigation.ts`). */
@@ -93,9 +95,11 @@ export default function App() {
                 <Route path="purchase-returns" element={page('/purchase-returns', <PurchaseReturnsPage />)} />
                 <Route path="supplier-balances" element={page('/supplier-balances', <SupplierBalancesPage />)} />
                 <Route path="supplier-balances/:id" element={page('/supplier-balances', <SupplierLedgerPage />)} />
+                <Route path="reports" element={page('/reports', <ReportsPage />)} />
                 <Route path="staff" element={page('/staff', <StaffPage />)} />
                 <Route path="roles" element={page('/roles', <RolesPage />)} />
                 <Route path="branches" element={page('/branches', <BranchesPage />)} />
+                <Route path="devices" element={page('/devices', <DevicesPage />)} />
                 <Route path="settings" element={page('/settings', <SettingsPage />)} />
                 <Route path="activity" element={page('/activity', <ActivityPage />)} />
                 <Route path="*" element={<Suspense fallback={<PageSpinner />}><NotFoundPage /></Suspense>} />
