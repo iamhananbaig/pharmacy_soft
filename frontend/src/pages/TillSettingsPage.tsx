@@ -15,12 +15,12 @@ import { FormField } from '@/components/FormField';
 import { SlipPreview } from '@/components/SlipPreview';
 import { PrinterConnectPanel } from '@/components/PrinterConnectPanel';
 
-interface SalesSettings { payment_methods: string[]; max_discount_percent: number; above_mrp: string; round_to_rupee: boolean }
+interface SalesSettings { payment_methods: string[]; max_discount_percent: number; above_mrp: string; round_to_rupee: boolean; invoice_prefix: string }
 const METHODS = ['cash', 'card', 'jazzcash', 'easypaisa', 'bank_transfer'];
 
 const sample = (s: ReceiptSettings, name: string): ReceiptData => ({
   pharmacy_name: name || 'Pharmacy', branch: { name: 'Main Branch', address: 'Shop 4, Main Boulevard', phone: '042-1234567', licence_no: 'DSL-0001' },
-  number: 'INV-BR1-00042', date: '08-Dec-2026', time: '10:15 AM', cashier: 'Ali', customer: null, patient_name: 'Ayesha', doctor_name: null,
+  number: 'IW-BR1-2612-42', date: '08-Dec-2026', time: '10:15 AM', cashier: 'Ali', customer: null, patient_name: 'Ayesha', doctor_name: null,
   items: [
     { name: 'Panadol 500mg', quantity: 2, unit: 'Strip', rate: 3300, discount_percent: 0, amount: 6600, batch: 'A12 exp 06/27' },
     { name: 'Augmentin 625mg', quantity: 1, unit: 'Box', rate: 64500, discount_percent: 5, amount: 61275, batch: 'K88 exp 01/28' },
@@ -48,6 +48,8 @@ export function TillSettingsPage() {
   const bytes = useMemo(() => (receipt ? encodeReceipt(sample(receipt, name)) : null), [receipt, name]);
 
   if (!sales || !receipt) return null;
+  const now = new Date();
+  const yymm = `${String(now.getFullYear()).slice(2)}${String(now.getMonth() + 1).padStart(2, '0')}`;
 
   const save = async () => {
     setBusy(true);
@@ -86,6 +88,9 @@ export function TillSettingsPage() {
                 </NativeSelect>
               </FormField>
             </div>
+            <FormField label={`Invoice prefix — numbers look like ${sales.invoice_prefix || 'IW'}-BR1-${yymm}-1 (branch, year + month, count restarts monthly)`}>
+              <Input className="max-w-40 uppercase" maxLength={10} disabled={!canEdit} value={sales.invoice_prefix} onChange={(e) => setSales({ ...sales, invoice_prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
+            </FormField>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" disabled={!canEdit} checked={sales.round_to_rupee} onChange={(e) => setSales({ ...sales, round_to_rupee: e.target.checked })} />Round bills to the whole rupee</label>
           </section>
 

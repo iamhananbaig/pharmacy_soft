@@ -69,7 +69,7 @@ class SalesTest extends TestCase
             ['product_unit_id' => $this->units['Box'], 'quantity' => 1],
         ]];
         $sale = $this->postJson('/api/v1/sales', $body, $this->br1())->assertCreated();
-        $this->assertSame(['INV-BR1-00001', 39600, 10400, false], [$sale->json('number'), $sale->json('total'), $sale->json('change'), $sale->json('replayed')]);
+        $this->assertSame(['IW-BR1-'.now()->format('ym').'-1', 39600, 10400, false], [$sale->json('number'), $sale->json('total'), $sale->json('change'), $sale->json('replayed')]);
         $this->assertSame(3300, $sale->json('lines.0.unit_price'));
         // 120 tablets: 120 from A (expires first), nothing from B.
         $this->assertSame([30, 200], [$this->qty($this->batchA), $this->qty($this->batchB)]);
@@ -89,6 +89,21 @@ class SalesTest extends TestCase
         $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 2]])->assertStatus(422)
             ->assertJsonPath('message', 'Panadol 500mg: only 1 Box + 87 loose in stock.');
         $this->assertSame(3, StockMovement::where('source', 'sale')->where('reference_type', 'Sale')->distinct('reference_id')->count('reference_id'));
+    }
+
+    public function test_invoice_numbers_use_the_prefix_setting_and_restart_each_month(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 20));
+        $strip = [['product_unit_id' => $this->units['Strip'], 'quantity' => 1]];
+        $this->assertSame('IW-BR1-2612-1', $this->sell($strip)->assertCreated()->json('number'));
+
+        $this->putJson('/api/v1/settings/sales', ['invoice_prefix' => 'in-1'], $this->admin())->assertUnprocessable();
+        $this->putJson('/api/v1/settings/sales', ['invoice_prefix' => 'sw'], $this->admin())->assertOk()->assertJsonPath('invoice_prefix', 'SW');
+        // Same month: the counter carries on under the new prefix.
+        $this->assertSame('SW-BR1-2612-2', $this->sell($strip)->assertCreated()->json('number'));
+
+        $this->travelTo(now()->setDate(2027, 1, 2));
+        $this->assertSame('SW-BR1-2701-1', $this->sell($strip)->assertCreated()->json('number'));
     }
 
     public function test_scanned_batch_expired_batch_and_quote(): void
@@ -251,9 +266,9 @@ class SalesTest extends TestCase
         ]);
         $this->assertStringStartsWith('A exp ', $receipt->json('items.0.batch'));
         $this->assertSame([10000, 3400, 'Ayesha'], [$receipt->json('amount_received'), $receipt->json('change'), $receipt->json('patient_name')]);
-        $this->getJson('/api/v1/sales/find?number=INV-BR1-00001', $this->br1())->assertOk()->assertJsonPath('id', $sale->json('id'));
+        $this->getJson('/api/v1/sales/find?number='.$sale->json('number'), $this->br1())->assertOk()->assertJsonPath('id', $sale->json('id'));
 
         $history = $this->getJson("/api/v1/stock/products/{$this->productId}/purchases", $this->br1())->assertOk();
-        $this->assertSame(['INV-BR1-00001', 'Ayesha', 2], [$history->json('sales.0.number'), $history->json('sales.0.customer'), $history->json('sales.0.quantity')]);
+        $this->assertSame(['IW-BR1-'.now()->format('ym').'-1', 'Ayesha', 2], [$history->json('sales.0.number'), $history->json('sales.0.customer'), $history->json('sales.0.quantity')]);
     }
 }

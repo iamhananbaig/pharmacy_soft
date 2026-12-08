@@ -190,7 +190,7 @@ class SaleService
 
         $sale = Sale::create([
             'branch_id' => $branch->id,
-            'number' => Sequence::document('INV', $branch),
+            'number' => Sequence::invoice($settings['invoice_prefix'], $branch),
             'client_ref' => $data['client_ref'],
             'user_id' => $user->id,
             'customer_id' => $customer?->id,

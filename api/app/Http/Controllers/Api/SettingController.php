@@ -42,6 +42,8 @@ class SettingController extends Controller
             }
             if (get_debug_type($value) !== $expected) {
                 $errors[$field] = ["{$field} must be ".($expected === 'array' ? 'a list' : "a {$expected}").'.'];
+            } elseif ($key === 'sales' && $field === 'invoice_prefix' && ! preg_match('/^[A-Z0-9]{1,10}$/', $value = strtoupper($value))) {
+                $errors[$field] = ['The invoice prefix must be 1–10 letters or digits.'];
             } else {
                 $clean[$field] = $value;
             }

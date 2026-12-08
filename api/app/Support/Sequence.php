@@ -6,7 +6,7 @@ use App\Models\Branch;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Gap-tolerant named counters (product codes, internal barcodes, later invoice numbers).
+ * Gap-tolerant named counters (product codes, internal barcodes, document numbers).
  * The row is locked for the rest of the surrounding transaction, so two requests never
  * get the same number.
  */
@@ -30,5 +30,18 @@ final class Sequence
         $n = self::next(strtolower($prefix).'.'.$branch->id);
 
         return sprintf('%s-%s-%05d', $prefix, $branch->code, $n);
+    }
+
+    /**
+     * Next sale invoice number, e.g. `IW-BR1-2612-7`: prefix (setting `sales.invoice_prefix`),
+     * branch code, year + month, then a counter that restarts each month per branch. The
+     * counter doesn't depend on the prefix, so changing the prefix mid-month can't repeat a number.
+     */
+    public static function invoice(string $prefix, Branch $branch): string
+    {
+        $month = now()->format('ym');
+        $n = self::next("inv.{$branch->id}.{$month}");
+
+        return "{$prefix}-{$branch->code}-{$month}-{$n}";
     }
 }

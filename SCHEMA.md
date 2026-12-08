@@ -118,7 +118,7 @@ Named counters, bumped under `lockForUpdate` (`App\Support\Sequence`).
 
 | Column | Type | Notes |
 |---|---|---|
-| name | varchar(50) | primary key: `product_code`, `internal_barcode`, and per branch `po.{id}`, `grn.{id}`, `pr.{id}`, `pay.{id}`, `inv.{id}`, `ret.{id}`, `rcp.{id}` (→ `PO-BR1-00001`, `INV-BR1-00001`…), `customer_code` |
+| name | varchar(50) | primary key: `product_code`, `internal_barcode`, and per branch `po.{id}`, `grn.{id}`, `pr.{id}`, `pay.{id}`, `ret.{id}`, `rcp.{id}` (→ `PO-BR1-00001`…), sale invoices `inv.{id}.{YYMM}` (→ `IW-BR1-2612-1`, restarting monthly), `customer_code` |
 | value | bigint unsigned | last number handed out |
 
 ## products
@@ -361,7 +361,7 @@ timestamps`. `customer_contacts`: people who may buy on an account — `customer
 |---|---|---|
 | id | bigint | |
 | branch_id | → branches | RESTRICT |
-| number | varchar(30) | unique, `INV-BR1-00001` |
+| number | varchar(30) | unique, `IW-BR1-2612-1` (prefix from `sales.invoice_prefix`, year + month, monthly counter) |
 | client_ref | uuid | idempotency key from the till; unique per branch |
 | user_id | → users | the cashier (RESTRICT) |
 | customer_id · customer_contact_id | → …, null | |

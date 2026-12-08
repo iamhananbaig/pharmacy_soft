@@ -34,6 +34,8 @@ class Setting extends Model
             'above_mrp' => 'warn',
             // Round each bill to the whole rupee (loose tablets give paisa).
             'round_to_rupee' => true,
+            // Sale invoice numbers: {prefix}-{branch code}-{YYMM}-{n}, n restarting monthly. A–Z / 0–9, up to 10.
+            'invoice_prefix' => 'IW',
         ],
         'receipt' => [
             'header_lines' => '',

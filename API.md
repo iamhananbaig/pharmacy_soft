@@ -380,7 +380,7 @@ What each branch owes each supplier. Ledger `amount` is signed paisa: + = owed m
 | PUT | `/settings/{key}` | `settings:edit` | Partial object; unknown fields ignored, wrong types → 422. |
 
 Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[] }`;
-`sales` — `{ payment_methods: string[], max_discount_percent: int, above_mrp: 'warn'|'block', round_to_rupee: bool }`;
+`sales` — `{ payment_methods: string[], max_discount_percent: int, above_mrp: 'warn'|'block', round_to_rupee: bool, invoice_prefix }` (A–Z / 0–9, 1–10, stored upper-case; sale numbers are `{prefix}-{branch code}-{YYMM}-{n}`, n restarting each month per branch);
 `receipt` — `{ header_lines, footer_text, paper_width: '58'|'80', text_size: 'large'|'compact', print_width_mm, tear_feed_lines, show_batch, auto_print }`;
 `inventory` — `{ opening_locked_branch_ids: number[] }`. Text fields accept `""` or `null`
 (stored as `""`).
