@@ -29,6 +29,14 @@ const StockLevelsPage = lazy(() => import('@/pages/StockLevelsPage').then((m) =>
 const AdjustmentsPage = lazy(() => import('@/pages/AdjustmentsPage').then((m) => ({ default: m.AdjustmentsPage })));
 const OpeningStockPage = lazy(() => import('@/pages/OpeningStockPage').then((m) => ({ default: m.OpeningStockPage })));
 const StockLedgerPage = lazy(() => import('@/pages/StockLedgerPage').then((m) => ({ default: m.StockLedgerPage })));
+const GrnsPage = lazy(() => import('@/pages/GrnsPage').then((m) => ({ default: m.GrnsPage })));
+const GrnPage = lazy(() => import('@/pages/GrnPage').then((m) => ({ default: m.GrnPage })));
+const ReorderPage = lazy(() => import('@/pages/ReorderPage').then((m) => ({ default: m.ReorderPage })));
+const PurchaseOrdersPage = lazy(() => import('@/pages/PurchaseOrdersPage').then((m) => ({ default: m.PurchaseOrdersPage })));
+const PurchaseOrderPage = lazy(() => import('@/pages/PurchaseOrderPage').then((m) => ({ default: m.PurchaseOrderPage })));
+const PurchaseReturnsPage = lazy(() => import('@/pages/PurchaseReturnsPage').then((m) => ({ default: m.PurchaseReturnsPage })));
+const SupplierBalancesPage = lazy(() => import('@/pages/SupplierBalancesPage').then((m) => ({ default: m.SupplierBalancesPage })));
+const SupplierLedgerPage = lazy(() => import('@/pages/SupplierLedgerPage').then((m) => ({ default: m.SupplierLedgerPage })));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 /** Lazy page behind its permission (from `lib/navigation.ts`). */
@@ -61,6 +69,14 @@ export default function App() {
                 <Route path="adjustments" element={page('/adjustments', <AdjustmentsPage />)} />
                 <Route path="opening-stock" element={page('/opening-stock', <OpeningStockPage />)} />
                 <Route path="stock-ledger" element={page('/stock-ledger', <StockLedgerPage />)} />
+                <Route path="grns" element={page('/grns', <GrnsPage />)} />
+                <Route path="grns/:id" element={page('/grns', <GrnPage />)} />
+                <Route path="reorder" element={page('/reorder', <ReorderPage />)} />
+                <Route path="purchase-orders" element={page('/purchase-orders', <PurchaseOrdersPage />)} />
+                <Route path="purchase-orders/:id" element={page('/purchase-orders', <PurchaseOrderPage />)} />
+                <Route path="purchase-returns" element={page('/purchase-returns', <PurchaseReturnsPage />)} />
+                <Route path="supplier-balances" element={page('/supplier-balances', <SupplierBalancesPage />)} />
+                <Route path="supplier-balances/:id" element={page('/supplier-balances', <SupplierLedgerPage />)} />
                 <Route path="staff" element={page('/staff', <StaffPage />)} />
                 <Route path="roles" element={page('/roles', <RolesPage />)} />
                 <Route path="branches" element={page('/branches', <BranchesPage />)} />

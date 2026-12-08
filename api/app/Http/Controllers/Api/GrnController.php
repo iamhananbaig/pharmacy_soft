@@ -1,0 +1,274 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Exceptions\BusinessRuleException;
+use App\Http\Controllers\Controller;
+use App\Models\Branch;
+use App\Models\Grn;
+use App\Models\GrnItem;
+use App\Models\Product;
+use App\Models\SupplierProduct;
+use App\Services\GrnService;
+use App\Services\StockService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/**
+ * Goods received (GRN) in the active branch 🏬. Quantities in the line's unit; costs and MRP
+ * in paisa per that unit. Every change to a draft returns the whole GRN with its problems.
+ */
+class GrnController extends Controller
+{
+    public function __construct(private readonly GrnService $grns) {}
+
+    /** Paginated, newest first. `?status=draft|posted|reversed&supplier_id&search` (GRN or invoice no.). */
+    public function index(Request $request)
+    {
+        $request->validate([
+            'status' => ['nullable', Rule::in(['draft', 'posted', 'reversed'])],
+            'supplier_id' => ['nullable', 'integer'],
+            'search' => ['nullable', 'string', 'max:50'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
+        ]);
+
+        return Grn::with(['supplier:id,name', 'creator:id,name', 'purchaseOrder:id,number', 'items.unit'])
+            ->where('branch_id', $this->branch($request)->id)
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->supplier_id))
+            ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
+                ->where('number', 'like', '%'.$request->search.'%')->orWhere('supplier_invoice_no', 'like', '%'.$request->search.'%')))
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 25))
+            ->through(fn (Grn $g) => $this->summary($g));
+    }
+
+    /** `{ supplier_id | purchase_order_id, supplier_invoice_no?, invoice_date?, notes? }` → 201 draft (lines copied from the PO). */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'supplier_id' => ['required_without:purchase_order_id', 'nullable', 'integer'],
+            'purchase_order_id' => ['nullable', 'integer'],
+            'supplier_invoice_no' => ['nullable', 'string', 'max:50'],
+            'invoice_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+        $grn = $this->grns->create($this->branch($request), $data);
+
+        return response()->json($this->detail($grn), 201);
+    }
+
+    public function show(Request $request, Grn $grn): array
+    {
+        $this->own($request, $grn);
+
+        return $this->detail($grn);
+    }
+
+    /** Header of a draft: `{ supplier_id?, supplier_invoice_no?, invoice_date?, discount?, other_charges?, notes? }` */
+    public function update(Request $request, Grn $grn): array
+    {
+        $this->own($request, $grn);
+        $data = $request->validate([
+            'supplier_id' => ['sometimes', 'integer'],
+            'supplier_invoice_no' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'invoice_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'discount' => ['sometimes', 'integer', 'min:0'],
+            'other_charges' => ['sometimes', 'integer', 'min:0'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
+        ]);
+        if (array_key_exists('supplier_invoice_no', $data)) {
+            $data['supplier_invoice_no'] = trim((string) $data['supplier_invoice_no']) ?: null;
+        }
+
+        return $this->detail($this->grns->updateHeader($grn, $data));
+    }
+
+    /**
+     * Scan or add a line: `{ code? | product_id?, product_unit_id?, quantity?, bonus_qty?, batch_no?, expiry?,
+     * unit_cost?, discount_percent?, mrp? }` → `{ grn, item_id, merged }`. Without `quantity` it's a
+     * scan: the same pack + batch adds 1. Unknown code → 404 `{ message, barcode, gs1 }`.
+     */
+    public function addItem(Request $request, Grn $grn): JsonResponse
+    {
+        $this->own($request, $grn);
+        $result = $this->grns->addItem($grn, $this->branch($request), $request->validate([
+            'code' => ['required_without:product_id', 'nullable', 'string', 'max:120'],
+            'product_id' => ['required_without:code', 'nullable', 'integer'],
+            'product_unit_id' => ['nullable', 'integer'],
+            'quantity' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'bonus_qty' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'batch_no' => ['nullable', 'string', 'max:50'],
+            'expiry' => ['nullable', 'string', 'max:30'],
+            'unit_cost' => ['nullable', 'integer', 'min:0'],
+            'discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'mrp' => ['nullable', 'integer', 'min:0'],
+        ]));
+
+        return response()->json(['grn' => $this->detail($grn->refresh()), 'item_id' => $result['item']->id, 'merged' => $result['merged']], $result['merged'] ? 200 : 201);
+    }
+
+    /** `{ product_unit_id?, batch_no?, expiry? (text; '' clears), quantity?, bonus_qty?, unit_cost?, discount_percent?, mrp? }` */
+    public function updateItem(Request $request, Grn $grn, GrnItem $item): array
+    {
+        $this->own($request, $grn, $item);
+        $this->grns->updateItem($item, $request->validate([
+            'product_unit_id' => ['sometimes', 'integer'],
+            'batch_no' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'expiry' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'quantity' => ['sometimes', 'integer', 'min:0', 'max:1000000'],
+            'bonus_qty' => ['sometimes', 'integer', 'min:0', 'max:1000000'],
+            'unit_cost' => ['sometimes', 'nullable', 'integer', 'min:0'],
+            'discount_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'mrp' => ['sometimes', 'nullable', 'integer', 'min:0'],
+        ]));
+
+        return $this->detail($grn->refresh());
+    }
+
+    public function deleteItem(Request $request, Grn $grn, GrnItem $item): array
+    {
+        $this->own($request, $grn, $item);
+        $this->grns->deleteItem($item);
+
+        return $this->detail($grn->refresh());
+    }
+
+    /** Throw away a draft. */
+    public function destroy(Request $request, Grn $grn)
+    {
+        $this->own($request, $grn);
+        if ($grn->status !== 'draft') {
+            throw new BusinessRuleException('Only drafts can be deleted. Reverse a posted GRN instead.');
+        }
+        $grn->delete();
+
+        return response()->noContent();
+    }
+
+    public function post(Request $request, Grn $grn, StockService $stock): array
+    {
+        $this->own($request, $grn);
+
+        return $this->detail($this->grns->post($grn, $this->branch($request), $stock));
+    }
+
+    /** `{ reason }` — only while its stock is untouched. */
+    public function reverse(Request $request, Grn $grn, StockService $stock): array
+    {
+        $this->own($request, $grn);
+        $reason = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:200']])['reason'];
+
+        return $this->detail($this->grns->reverse($grn, $this->branch($request), $stock, trim($reason)));
+    }
+
+    /**
+     * Item history (purchases) of a product in this branch: the last 20 received lines and
+     * every supplier's last price. Costs only with `stock:view-cost`.
+     */
+    public function productHistory(Request $request, Product $product): array
+    {
+        $canCost = $request->user()->can('stock:view-cost');
+        $lines = GrnItem::with(['grn.supplier:id,name', 'unit:id,name,multiplier'])
+            ->where('product_id', $product->id)
+            ->whereHas('grn', fn ($q) => $q->where('branch_id', $this->branch($request)->id)->where('status', 'posted'))
+            ->orderByDesc('id')->limit(20)->get();
+
+        return [
+            'purchases' => $lines->map(fn (GrnItem $i) => [
+                'grn_id' => $i->grn_id,
+                'number' => $i->grn->number,
+                'date' => ($i->grn->invoice_date ?? $i->grn->posted_at)?->toDateString(),
+                'supplier' => $i->grn->supplier->name,
+                'unit' => $i->unit->name,
+                'multiplier' => $i->unit->multiplier,
+                'quantity' => $i->quantity,
+                'bonus_qty' => $i->bonus_qty,
+                'unit_cost' => $canCost ? $i->unit_cost : null,
+                'discount_percent' => $canCost ? (float) $i->discount_percent : null,
+                'base_cost' => $canCost ? (float) $i->base_cost : null,
+                'mrp' => $i->mrp,
+                'batch_no' => $i->batch_no,
+                'expiry_date' => $i->expiry_date?->toDateString(),
+            ])->values(),
+            'suppliers' => SupplierProduct::with('supplier:id,name,is_active')->where('product_id', $product->id)
+                ->orderByDesc('is_preferred')->orderByDesc('last_received_at')->get()
+                ->map(fn (SupplierProduct $sp) => [
+                    'supplier' => ['id' => $sp->supplier->id, 'name' => $sp->supplier->name, 'is_active' => $sp->supplier->is_active],
+                    'supplier_sku' => $sp->supplier_sku,
+                    'last_cost' => $canCost && $sp->last_cost !== null ? (float) $sp->last_cost : null,
+                    'last_discount_percent' => $canCost && $sp->last_discount_percent !== null ? (float) $sp->last_discount_percent : null,
+                    'last_received_at' => $sp->last_received_at?->toDateString(),
+                    'is_preferred' => $sp->is_preferred,
+                ])->values(),
+        ];
+    }
+
+    private function summary(Grn $g): array
+    {
+        $totals = $g->status === 'draft' ? $this->grns->totals($g) : null;
+
+        return [
+            'id' => $g->id,
+            'number' => $g->number,
+            'status' => $g->status,
+            'supplier' => ['id' => $g->supplier->id, 'name' => $g->supplier->name],
+            'purchase_order' => $g->purchaseOrder ? ['id' => $g->purchaseOrder->id, 'number' => $g->purchaseOrder->number] : null,
+            'supplier_invoice_no' => $g->supplier_invoice_no,
+            'invoice_date' => $g->invoice_date?->toDateString(),
+            'items' => $g->items->count(),
+            'total' => $totals['total'] ?? $g->total,
+            'created_by' => $g->creator?->name,
+            'created_at' => $g->created_at,
+            'posted_at' => $g->posted_at,
+            'reversed_at' => $g->reversed_at,
+        ];
+    }
+
+    private function detail(Grn $g): array
+    {
+        $g->load(['supplier', 'creator:id,name', 'poster:id,name', 'purchaseOrder:id,number', 'items.unit', 'items.product.units']);
+        $issues = $g->status === 'draft' ? $this->grns->issues($g) : [];
+
+        return [
+            ...$this->summary($g),
+            'notes' => $g->notes,
+            'posted_by' => $g->poster?->name,
+            ...$this->grns->totals($g),
+            'errors' => $issues[0]['errors'] ?? [],
+            'warnings' => $issues[0]['warnings'] ?? [],
+            'lines' => $g->items->map(fn (GrnItem $i) => [
+                'id' => $i->id,
+                'product' => [
+                    'id' => $i->product->id, 'code' => $i->product->code, 'name' => $i->product->displayName(),
+                    'units' => $i->product->units->where('is_active', true)->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'multiplier' => $u->multiplier])->values(),
+                ],
+                'unit' => ['id' => $i->unit->id, 'name' => $i->unit->name, 'multiplier' => $i->unit->multiplier],
+                'purchase_order_item_id' => $i->purchase_order_item_id,
+                'batch_no' => $i->batch_no,
+                'expiry_date' => $i->expiry_date?->toDateString(),
+                'quantity' => $i->quantity,
+                'bonus_qty' => $i->bonus_qty,
+                'unit_cost' => $i->unit_cost,
+                'discount_percent' => (float) $i->discount_percent,
+                'mrp' => $i->mrp,
+                'amount' => $i->amount(),
+                'base_cost' => $i->base_cost !== null ? (float) $i->base_cost : null,
+                'batch_id' => $i->batch_id,
+                'errors' => $issues[$i->id]['errors'] ?? [],
+                'warnings' => $issues[$i->id]['warnings'] ?? [],
+            ])->values(),
+        ];
+    }
+
+    private function own(Request $request, Grn $grn, ?GrnItem $item = null): void
+    {
+        abort_if($grn->branch_id !== $this->branch($request)->id || ($item && $item->grn_id !== $grn->id), 404);
+    }
+
+    private function branch(Request $request): Branch
+    {
+        return $request->attributes->get('branch');
+    }
+}

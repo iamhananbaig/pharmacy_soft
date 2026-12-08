@@ -39,9 +39,17 @@ final class Permissions
             'stock:adjust' => 'Adjust stock and write off expired stock',
             'stock:opening-import' => 'Enter opening stock',
         ],
+        'Purchasing' => [
+            'purchases:view' => 'See purchase orders, goods received and purchase returns (with costs)',
+            'purchases:order' => 'Create and send purchase orders',
+            'purchases:receive' => 'Receive goods (GRN) and reverse a GRN',
+            'purchases:return' => 'Return stock to suppliers',
+        ],
         'Suppliers' => [
             'suppliers:view' => 'See suppliers',
             'suppliers:manage' => 'Add and edit suppliers',
+            'suppliers:ledger' => 'See what is owed to suppliers (balances and ledgers)',
+            'suppliers:payments' => 'Record supplier payments, opening balances and adjustments',
         ],
         'Settings' => [
             'settings:view' => 'See settings',
@@ -59,12 +67,15 @@ final class Permissions
         'branch-manager' => [
             'users:view', 'activity:view', 'settings:view', 'products:view', 'suppliers:view',
             'stock:view', 'stock:view-cost', 'stock:levels', 'stock:adjust', 'stock:opening-import',
+            'purchases:view', 'purchases:order', 'purchases:receive', 'purchases:return',
+            'suppliers:ledger', 'suppliers:payments',
         ],
-        'pharmacist' => ['products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels'],
+        'pharmacist' => ['products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels', 'purchases:view', 'purchases:receive'],
         'cashier' => ['products:view'],
         'store-keeper' => [
             'products:view', 'products:edit', 'suppliers:view',
             'stock:view', 'stock:levels', 'stock:adjust', 'stock:opening-import',
+            'purchases:view', 'purchases:order', 'purchases:receive', 'purchases:return',
         ],
     ];
 

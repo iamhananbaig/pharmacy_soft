@@ -230,6 +230,72 @@ strips" — posting adds the rows together).
 | POST | `/suppliers` | `suppliers:manage` | `{ name (unique), contact_person?, phone?, email?, address?, ntn?, payment_terms_days? (0–365), notes?, is_active? }` → 201 |
 | PUT | `/suppliers/{id}` | `suppliers:manage` | Any of the above |
 
+## Purchasing 🏬
+
+Per branch, money in paisa. Quantities on order / GRN / return lines are in the line's
+unit (`product_unit_id`, e.g. boxes); `_base` fields are base units. Document numbers are
+per branch: `PO-BR1-00001`, `GRN-…`, `PR-…`, `PAY-…`.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/purchasing/suggestions` | `purchases:view` | Short list: products with `min_stock > 0` and sellable ≤ min. `?supplier_id` (preferred supplier; `0` = none). `{ items: [{ product_id, code, name, units, sellable, on_order, min_stock, max_stock, need, product_unit_id, quantity, supplier, unit_cost }] }` — `need = (max or 2 × min) − sellable − on order` (base units, only if > 0), `quantity` = `need` in whole purchase packs, `unit_cost` = preferred supplier's last price per that pack. **On order** = what open (draft, sent, partial) orders still expect. |
+| POST | `/purchasing/suggestions/orders` | `purchases:order` | `{ lines: [{ product_id, supplier_id, product_unit_id?, quantity }] }` → 201 `{ orders: [summary] }`, one draft per supplier. |
+| GET | `/purchase-orders` | `purchases:view` | Paginated. `?status=open\|draft\|sent\|partial\|received\|closed\|cancelled&supplier_id&search`. Summary `{ id, number, status, supplier, expected_date, items, total, received_lines, created_by, created_at, sent_at }` |
+| GET | `/purchase-orders/{id}` | `purchases:view` | Summary + `notes`, `supplier { phone, address }`, `lines: [{ id, product { units }, unit, quantity, bonus_qty, unit_cost, received_base, outstanding_base }]`, `grns: [{ id, number, status, total, created_at }]` |
+| POST | `/purchase-orders` | `purchases:order` | `{ supplier_id, expected_date?, notes?, items?: [{ product_id, product_unit_id? (default purchase pack), quantity, bonus_qty?, unit_cost? (default supplier's last price) }] }` → 201 detail |
+| PUT | `/purchase-orders/{id}` | `purchases:order` | Same fields (`items` replaces the list). Only `draft` / `sent` with nothing received. |
+| POST | `/purchase-orders/{id}/send` | `purchases:order` | draft → sent |
+| POST | `/purchase-orders/{id}/close` | `purchases:order` | Nothing received → `cancelled`; part received → `closed` (rest no longer on order). 422 while a GRN draft is open for it. |
+| GET | `/grns` | `purchases:view` | Paginated. `?status=draft\|posted\|reversed&supplier_id&search` (GRN or invoice no.). Summary `{ id, number, status, supplier, purchase_order, supplier_invoice_no, invoice_date, items, total, created_by, created_at, posted_at, reversed_at }` |
+| GET | `/grns/{id}` | `purchases:view` | Detail (below). |
+| POST | `/grns` | `purchases:receive` | `{ supplier_id \| purchase_order_id, supplier_invoice_no?, invoice_date? (default today), notes? }` → 201 detail. From a PO, its outstanding lines are copied in (qty, bonus if nothing received yet, rate). |
+| PUT | `/grns/{id}` | `purchases:receive` | Draft header: `{ supplier_id? (not on a PO GRN), supplier_invoice_no?, invoice_date?, discount?, other_charges?, notes? }` → detail |
+| POST | `/grns/{id}/items` | `purchases:receive` | `{ code? \| product_id?, product_unit_id?, quantity?, bonus_qty?, batch_no?, expiry? (text), unit_cost?, discount_percent?, mrp? }` → `{ grn: detail, item_id, merged }` (201 new line, 200 merged). Without `quantity` it is a **scan**: the same pack + batch + expiry adds 1; a GS1 scan of a line that has no batch yet (e.g. copied from the PO) fills its batch and expiry. Defaults: unit = scanned pack, else purchase pack; rate and discount = PO line, else the supplier's last; MRP = newest batch's. Unknown code → 404 `{ message, barcode (EAN-13 when it can be), gs1 }` (for quick-add). |
+| PUT | `/grns/{id}/items/{item}` | `purchases:receive` | `{ product_unit_id?, batch_no?, expiry? ('' clears), quantity?, bonus_qty?, unit_cost?, discount_percent?, mrp? }` → detail. Unreadable expiry → 422. |
+| DELETE | `/grns/{id}/items/{item}` | `purchases:receive` | → detail |
+| DELETE | `/grns/{id}` | `purchases:receive` | 204, drafts only |
+| POST | `/grns/{id}/post` | `purchases:receive` | 422 with the first problem if any line or the header has errors. See below. → detail |
+| POST | `/grns/{id}/reverse` | `purchases:receive` | `{ reason }`. Only while nothing else has touched its batches (sold, returned, adjusted) → detail |
+| GET | `/stock/products/{id}/purchases` | `stock:view \| purchases:view` | Item history: `{ purchases: [last 20 posted lines here: { grn_id, number, date, supplier, unit, multiplier, quantity, bonus_qty, unit_cost, discount_percent, base_cost, mrp, batch_no, expiry_date }], suppliers: [{ supplier, supplier_sku, last_cost (per base unit), last_discount_percent, last_received_at, is_preferred }] }`. Costs only with `stock:view-cost`. |
+| PUT | `/supplier-products` | `purchases:order \| suppliers:manage` | `{ supplier_id, product_id, supplier_sku?, is_preferred? }` — preferred moves away from any other supplier. Not branch-specific. |
+| GET | `/purchase-returns` | `purchases:view` | Paginated. `?supplier_id`. `{ id, number, supplier, reason, notes, items, total, created_by, created_at }` |
+| GET | `/purchase-returns/{id}` | `purchases:view` | + `lines: [{ product, batch, unit, quantity, unit_price, amount }]` |
+| GET | `/purchase-returns/batches` | `purchases:return` | Batches with stock to pick from: `?supplier_id` (its batches first) `&only_supplier=1&search&expiring_within=` (days; includes expired). Paginated (50). |
+| POST | `/purchase-returns` | `purchases:return` | `{ supplier_id, reason: expired\|near-expiry\|damaged\|wrong-item\|excess\|other, notes?, items: [{ batch_id, product_unit_id? (default base unit), quantity, unit_price? (credit per unit; default the batch cost) }] }` → 201 detail. Posted at once: `purchase-return` movements (never below 0) and the credit off the supplier balance. |
+
+GRN detail = summary + `notes, posted_by, subtotal, discount, other_charges, total,
+base_qty, errors[], warnings[], lines: [{ id, product { units }, unit, purchase_order_item_id,
+batch_no, expiry_date, quantity, bonus_qty, unit_cost, discount_percent, mrp, amount,
+base_cost, batch_id, errors[], warnings[] }]`. Line `amount = quantity × unit_cost × (1 −
+discount%)`; `total = Σ amount − discount + other_charges`.
+
+**Errors** (block posting): no lines; quantity + bonus = 0; no rate on a paid line;
+already expired; invoice discount above the items' total; the same supplier invoice no.
+already on a posted GRN. **Warnings**: short expiry (within the largest near-expiry
+window), no expiry (except devices), no batch no., rate above MRP, rate changed since the
+supplier's last price, same batch on two lines, more than still due on the PO, no invoice no.
+
+**Posting** (one transaction): each line → `StockService::receive` (`grn` movement, batch
+supplier set) at **cost per base unit = (amount − its share of the invoice discount) ÷
+((quantity + bonus) × multiplier)** — free units lower the cost; `other_charges` (advance
+tax etc.) are owed but not stock cost. PO lines' `received_qty` grows by the paid units and
+the PO becomes `partial` / `received`. The supplier's last rate is remembered
+(`supplier_products`; the first supplier of a product becomes its preferred one). The total
+goes to the supplier ledger on the invoice date.
+
+### Supplier accounts 🏬
+
+What each branch owes each supplier. Ledger `amount` is signed paisa: + = owed more
+(GRN, opening, payment void), − = less (payment, return, GRN reversal).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/supplier-balances` | `suppliers:ledger` | `?search&only_due=1` → `{ items: [{ id, name, phone, is_active, payment_terms_days, balance, overdue, last_grn_at, last_payment_at }], total, overdue }`. Overdue = balance minus bills dated within the payment terms (payments settle the oldest bills first). |
+| GET | `/suppliers/{id}/ledger` | `suppliers:ledger` | `?from&to&per_page` → `{ supplier, balance, entries: paginated, newest first [{ id, entry_date, type: opening\|grn\|grn-reversal\|payment\|payment-void\|return\|adjustment, amount, balance_after, description, reference_type, reference_id, voided, created_by, created_at }] }` |
+| POST | `/supplier-payments` | `suppliers:payments` | `{ supplier_id, amount (> 0), method: cash\|cheque\|bank\|other, payment_date? (≤ today), reference?, notes? }` → 201 `{ id, number, … }` |
+| POST | `/supplier-payments/{id}/void` | `suppliers:payments` | `{ reason }` — the payment stays, a `payment-void` entry adds it back. 422 if already void. |
+| POST | `/supplier-ledger` | `suppliers:payments` | `{ supplier_id, type: opening\|adjustment, amount (signed, ≠ 0), entry_date?, description }` → 201 `{ id, balance }`. One opening balance per supplier and branch. |
+
 ## Settings
 
 | Method | Path | Permission | Notes |
@@ -254,7 +320,10 @@ Actions so far: `auth.login`, `auth.failed`, `auth.password-changed`, `auth.refr
 `generic.*` / `manufacturer.*` / `category.*` / `supplier.*` (`created`, `updated`),
 `price-list.created`, `price-list.updated`, `price-list.prices-changed`, `catalog.imported`,
 `stock.adjusted`, `stock.written-off`, `stock.levels-changed`, `stock.opening-posted`,
-`stock.opening-reversed`, `stock.opening-locked`, `stock.opening-unlocked`.
+`stock.opening-reversed`, `stock.opening-locked`, `stock.opening-unlocked`,
+`purchase-order.created`, `purchase-order.sent`, `purchase-order.closed`, `purchase-order.cancelled`,
+`grn.posted`, `grn.reversed`, `purchase-return.created`, `supplier.payment`,
+`supplier.payment-voided`, `supplier.ledger-opening`, `supplier.ledger-adjustment`, `supplier.preferred`.
 
 ## Health
 

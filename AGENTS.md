@@ -16,19 +16,24 @@ api/                               Laravel 13 (PHP 8.4+)
                                    ClientInfo, IssuedTokens
   app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog, Product, Lookup (generics /
                                    manufacturers / categories), PriceList, CatalogImport, Label, Supplier, Stock,
-                                   StockAdjustment, StockImport (opening stock)
+                                   StockAdjustment, StockImport (opening stock), PurchaseOrder (+ short list), Grn,
+                                   PurchaseReturn, SupplierAccount (balances, ledger, payments)
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
                                    Product, ProductUnit, ProductBarcode, Generic, Manufacturer, Category,
                                    Supplier, PriceList, PriceListItem, Batch, StockMovement, BranchProduct,
-                                   StockAdjustment, StockImport, StockImportRow
+                                   StockAdjustment, StockImport, StockImportRow, SupplierProduct, PurchaseOrder(+Item),
+                                   Grn, GrnItem, PurchaseReturn(+Item), SupplierPayment, SupplierLedgerEntry
   app/Services/                    ProductService (units + barcodes), PricingService (price resolution),
                                    CatalogImportService (distributor lists), StockService (every stock change),
-                                   StockImportService (opening stock), ProductFinder (barcode / GS1 / code)
+                                   StockImportService (opening stock), ProductFinder (barcode / GS1 / code),
+                                   PurchaseOrderService (POs + reorder suggestions), GrnService (receiving),
+                                   PurchaseReturnService
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
-                                   Gs1 (DataMatrix parsing), ExpiryDate (spreadsheet dates)
+                                   Gs1 (DataMatrix parsing), ExpiryDate (spreadsheet dates), SupplierLedger
+                                   (what a branch owes a supplier)
   app/Exceptions/                  BusinessRuleException (→ 422)
   bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
   config/jwt.php                   token lifetimes, cookie flag
@@ -42,9 +47,13 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/lib/navigation.ts            single list of pages → sidebar, phone tab bar, route guards
   src/pages/                       Home (stock alerts), StockCheck, Stock, Expiry, StockLevels, Adjustments,
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
+                                   Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
+                                   PurchaseReturns, SupplierBalances + SupplierLedger,
                                    Staff, Roles, Branches, Settings, Activity, Login, NotFound
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF)
   src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
+  src/components/ProductDialog.tsx add / edit a product (Products page; quick-add of an unknown barcode on a GRN)
+  src/components/purchasing/       SupplierSelect, EditCell (save-on-blur table cells), PoBadge, PurchaseHistory
 ```
 
 ## Commands
@@ -82,6 +91,10 @@ OpenAPI docs: http://localhost:8000/api/docs.
 - **Roles** (Spatie, guard `api`): super-admin (passes every check via `Gate::before`,
   can't be edited), admin, branch-manager, pharmacist, cashier, store-keeper. Users can hold
   several roles. Only a super-admin can grant super-admin or edit one.
+- **Purchasing**: a GRN is a server-side draft until posted (`GrnService::post`: stock,
+  PO received qty, supplier's last price, supplier ledger — one transaction). Cost per base
+  unit spreads the paid amount over paid + **bonus** units. What a branch owes a supplier
+  is only ever written through `SupplierLedger::post` (append-only, signed).
 - **Audit**: sensitive changes go through `Activity::log()` with before → after.
 
 ## Auth in one paragraph

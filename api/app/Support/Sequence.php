@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Branch;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,5 +22,13 @@ final class Sequence
 
             return $current + 1;
         });
+    }
+
+    /** Next number of a branch document, e.g. `GRN-BR1-00042` (one counter per prefix and branch). */
+    public static function document(string $prefix, Branch $branch): string
+    {
+        $n = self::next(strtolower($prefix).'.'.$branch->id);
+
+        return sprintf('%s-%s-%05d', $prefix, $branch->code, $n);
     }
 }

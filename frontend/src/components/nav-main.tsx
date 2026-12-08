@@ -26,7 +26,7 @@ export function NavMain({ items }: { items: NavItem[] }) {
             <SidebarMenu>
               {groupItems.map((item) => {
                 const Icon = item.icon;
-                const active = location.pathname === item.path;
+                const active = location.pathname === item.path || (item.path !== '/' && location.pathname.startsWith(`${item.path}/`));
                 return (
                   <SidebarMenuItem key={item.path}>
                     <SidebarMenuButton

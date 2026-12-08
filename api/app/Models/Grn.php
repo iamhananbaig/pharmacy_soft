@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** Goods received note (a supplier's invoice / delivery): draft → posted → (reversed). */
+class Grn extends Model
+{
+    protected $fillable = [
+        'branch_id', 'supplier_id', 'purchase_order_id', 'number', 'status', 'supplier_invoice_no', 'invoice_date',
+        'discount', 'other_charges', 'total', 'notes', 'created_by', 'posted_by', 'posted_at', 'reversed_by', 'reversed_at',
+    ];
+
+    protected $attributes = ['status' => 'draft', 'discount' => 0, 'other_charges' => 0, 'total' => 0];
+
+    protected function casts(): array
+    {
+        return [
+            'invoice_date' => 'date:Y-m-d', 'posted_at' => 'datetime', 'reversed_at' => 'datetime',
+            'discount' => 'integer', 'other_charges' => 'integer', 'total' => 'integer',
+        ];
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(GrnItem::class)->orderBy('id');
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    public function purchaseOrder(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseOrder::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function poster(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'posted_by');
+    }
+}

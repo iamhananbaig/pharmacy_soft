@@ -10,6 +10,7 @@ import { STOCK_STATUS, type BatchRow, type StockRow } from '@/types/catalog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PurchaseHistory } from '@/components/purchasing/PurchaseHistory';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
@@ -165,6 +166,7 @@ function StockDetailSheet({ productId, onClose, canLevels, canCost, onChanged }:
   };
 
   const smallest = detail?.units.slice().sort((a, b) => a.multiplier - b.multiplier)[0]?.name ?? 'units';
+  const purchase = detail?.units.find((u) => u.is_purchase_unit) ?? detail?.units.slice().sort((a, b) => b.multiplier - a.multiplier)[0];
 
   return (
     <Sheet open={productId !== null} onOpenChange={(o) => !o && onClose()}>
@@ -201,6 +203,8 @@ function StockDetailSheet({ productId, onClose, canLevels, canCost, onChanged }:
                 </Table>
               )}
             </div>
+
+            <PurchaseHistory productId={detail.product_id} purchaseMultiplier={purchase?.multiplier ?? 1} purchaseUnit={purchase?.name ?? smallest} />
 
             <form onSubmit={saveLevels} className="space-y-2">
               <div className="font-medium">Levels in this branch <span className="font-normal text-muted-foreground">(in {smallest}s)</span></div>

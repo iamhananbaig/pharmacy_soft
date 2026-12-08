@@ -40,12 +40,31 @@ export function StockCheckPage() {
   // Typed text (not a scan): suggest products by name.
   useEffect(() => {
     const q = code.trim();
-    if (q.length < 3 || /^\d{8,}$/.test(q) || q.startsWith('(') || q.startsWith(']')) { setMatches([]); return; }
+    if (q.length < 2 || looksLikeCode(q)) { setMatches([]); return; }
     const t = setTimeout(() => {
       api.get<Paginated<Product>>('/products', { params: { search: q, per_page: 8 } }).then((r) => setMatches(r.data.data)).catch(() => setMatches([]));
     }, 250);
     return () => clearTimeout(t);
   }, [code]);
+
+  /**
+   * Enter: a suggestion is showing → take the first one; typed text that isn't a barcode /
+   * GS1 / product code → search by name and take the first hit; otherwise look the code up.
+   */
+  const submit = async () => {
+    const q = code.trim();
+    if (!q) return;
+    if (matches[0]) { check({ product_id: matches[0].id }); return; }
+    if (!looksLikeCode(q)) {
+      const first = await api.get<Paginated<Product>>('/products', { params: { search: q, per_page: 1 } }).then((r) => r.data.data[0]).catch(() => undefined);
+      if (first) { check({ product_id: first.id }); return; }
+      setResult(null);
+      setError(`No product matches “${q}”.`);
+      input.current?.focus();
+      return;
+    }
+    check({ code: q });
+  };
 
   const check = async (params: { code?: string; product_id?: number }) => {
     setError('');
@@ -64,7 +83,7 @@ export function StockCheckPage() {
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6 max-w-3xl">
       <PageHeader title="Price & stock check" description="Scan a pack or type a name" />
-      <form onSubmit={(e) => { e.preventDefault(); if (code.trim()) check({ code: code.trim() }); }} className="relative">
+      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="relative">
         <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 size-5 text-muted-foreground" />
         <Input ref={input} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan barcode, or type a product name or code…" className="h-11 pl-10 text-base md:text-base" autoComplete="off" />
         {matches.length > 0 && (
@@ -120,4 +139,9 @@ export function StockCheckPage() {
       )}
     </div>
   );
+}
+
+/** Barcode digits, a GS1 string or a product code (P00001) — looked up exactly, not searched by name. */
+function looksLikeCode(q: string): boolean {
+  return /^\d{6,}$/.test(q) || q.startsWith('(') || q.startsWith(']') || q.includes('\x1D') || /^P\d{3,}$/i.test(q);
 }

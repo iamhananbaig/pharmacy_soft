@@ -4,15 +4,19 @@ use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\CatalogImportController;
+use App\Http\Controllers\Api\GrnController;
 use App\Http\Controllers\Api\LabelController;
 use App\Http\Controllers\Api\LookupController;
 use App\Http\Controllers\Api\PriceListController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\PurchaseOrderController;
+use App\Http\Controllers\Api\PurchaseReturnController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\StockAdjustmentController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\StockImportController;
+use App\Http\Controllers\Api\SupplierAccountController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\DB;
@@ -119,7 +123,48 @@ Route::middleware('auth:api')->group(function () {
             Route::post('/stock-imports/{stockImport}/post', [StockImportController::class, 'post']);
             Route::post('/stock-imports/{stockImport}/reverse', [StockImportController::class, 'reverse']);
         });
+
+        // Purchasing
+        Route::get('/stock/products/{product}/purchases', [GrnController::class, 'productHistory'])->middleware('permission:stock:view|purchases:view');
+
+        Route::get('/purchasing/suggestions', [PurchaseOrderController::class, 'suggestions'])->middleware('permission:purchases:view');
+        Route::post('/purchasing/suggestions/orders', [PurchaseOrderController::class, 'fromSuggestions'])->middleware('permission:purchases:order');
+        Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->middleware('permission:purchases:view');
+        Route::get('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'show'])->middleware('permission:purchases:view');
+        Route::middleware('permission:purchases:order')->group(function () {
+            Route::post('/purchase-orders', [PurchaseOrderController::class, 'store']);
+            Route::put('/purchase-orders/{purchaseOrder}', [PurchaseOrderController::class, 'update']);
+            Route::post('/purchase-orders/{purchaseOrder}/send', [PurchaseOrderController::class, 'send']);
+            Route::post('/purchase-orders/{purchaseOrder}/close', [PurchaseOrderController::class, 'close']);
+        });
+
+        Route::get('/grns', [GrnController::class, 'index'])->middleware('permission:purchases:view');
+        Route::get('/grns/{grn}', [GrnController::class, 'show'])->middleware('permission:purchases:view');
+        Route::middleware('permission:purchases:receive')->group(function () {
+            Route::post('/grns', [GrnController::class, 'store']);
+            Route::put('/grns/{grn}', [GrnController::class, 'update']);
+            Route::delete('/grns/{grn}', [GrnController::class, 'destroy']);
+            Route::post('/grns/{grn}/items', [GrnController::class, 'addItem']);
+            Route::put('/grns/{grn}/items/{item}', [GrnController::class, 'updateItem']);
+            Route::delete('/grns/{grn}/items/{item}', [GrnController::class, 'deleteItem']);
+            Route::post('/grns/{grn}/post', [GrnController::class, 'post']);
+            Route::post('/grns/{grn}/reverse', [GrnController::class, 'reverse']);
+        });
+
+        Route::get('/purchase-returns', [PurchaseReturnController::class, 'index'])->middleware('permission:purchases:view');
+        Route::get('/purchase-returns/batches', [PurchaseReturnController::class, 'batches'])->middleware('permission:purchases:return');
+        Route::get('/purchase-returns/{purchaseReturn}', [PurchaseReturnController::class, 'show'])->middleware('permission:purchases:view');
+        Route::post('/purchase-returns', [PurchaseReturnController::class, 'store'])->middleware('permission:purchases:return');
+
+        // Supplier accounts (per branch)
+        Route::get('/supplier-balances', [SupplierAccountController::class, 'balances'])->middleware('permission:suppliers:ledger');
+        Route::get('/suppliers/{supplier}/ledger', [SupplierAccountController::class, 'ledger'])->middleware('permission:suppliers:ledger');
+        Route::post('/supplier-payments', [SupplierAccountController::class, 'storePayment'])->middleware('permission:suppliers:payments');
+        Route::post('/supplier-payments/{payment}/void', [SupplierAccountController::class, 'voidPayment'])->middleware('permission:suppliers:payments');
+        Route::post('/supplier-ledger', [SupplierAccountController::class, 'storeEntry'])->middleware('permission:suppliers:payments');
     });
+
+    Route::put('/supplier-products', [SupplierAccountController::class, 'updateSupplierProduct'])->middleware('permission:purchases:order|suppliers:manage');
 
     // Suppliers
     Route::get('/suppliers', [SupplierController::class, 'index'])->middleware('permission:suppliers:view|suppliers:manage');

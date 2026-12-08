@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import api from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
+import { formatDate, formatDateTime, formatPKR, toPaisa } from '@/lib/format';
+import type { Paginated } from '@/types/auth';
+import type { Product } from '@/types/catalog';
+import { GRN_STATUS_VARIANT, type Grn, type GrnLine } from '@/types/purchasing';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PageHeader } from '@/components/PageHeader';
+import { FormField } from '@/components/FormField';
+import { EmptyState } from '@/components/EmptyState';
+import { StatusBadge } from '@/components/StatusBadge';
+import { ExpiryText } from '@/components/ExpiryText';
+import { PageSpinner } from '@/components/PageSpinner';
+import { ProductDialog } from '@/components/ProductDialog';
+import { EditCell } from '@/components/purchasing/EditCell';
+import { expiryInput, rupeeText } from '@/lib/purchasing';
+import { cn } from '@/lib/utils';
+import { ArrowLeft, Barcode, CheckCircle, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
+
+/** Barcode digits, a GS1 string or a product code — looked up exactly; anything else is a name search. */
+const looksLikeCode = (q: string) => /^\d{6,}$/.test(q) || q.startsWith('(') || q.startsWith(']') || q.includes('\x1D') || /^P\d{3,}$/i.test(q);
+
+/**
+ * One GRN. While a draft every change is saved on the server at once (cells save when you
+ * leave them), so a delivery can be entered over several sittings and on several devices.
+ */
+export function GrnPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { hasPermission, branch } = useAuth();
+  const canReceive = hasPermission('purchases:receive');
+  const canAddProduct = hasPermission('products:edit');
+  const [grn, setGrn] = useState<Grn | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [scan, setScan] = useState('');
+  const [scanError, setScanError] = useState<{ message: string; barcode: string; code: string } | null>(null);
+  const [lastLine, setLastLine] = useState<number | null>(null);
+  const [quickAdd, setQuickAdd] = useState<{ barcode: string; code: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const scanInput = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setGrn((await api.get<Grn>(`/grns/${id}`)).data);
+    } catch {
+      setNotFound(true);
+    }
+  }, [id]);
+  useEffect(() => { load(); }, [load]);
+  const firstBranch = useRef(branch?.id);
+  useEffect(() => { if (branch?.id !== firstBranch.current) navigate('/grns'); }, [branch?.id, navigate]);
+
+  if (notFound) return <div className="p-6"><EmptyState title="GRN not found" description="It may belong to another branch." /></div>;
+  if (!grn) return <PageSpinner />;
+
+  const draft = grn.status === 'draft' && canReceive;
+  const errorCount = grn.errors.length + grn.lines.reduce((n, l) => n + l.errors.length, 0);
+
+  /** Saves and takes the server's view of the whole GRN back. */
+  const save = async (request: Promise<{ data: Grn }>) => {
+    try {
+      setGrn((await request).data);
+    } catch (err) {
+      showErrorToast(err, 'Failed to save');
+      load();
+    }
+  };
+  const updateHeader = (patch: Record<string, unknown>) => save(api.put<Grn>(`/grns/${grn.id}`, patch));
+  const updateLine = (line: GrnLine, patch: Record<string, unknown>) => save(api.put<Grn>(`/grns/${grn.id}/items/${line.id}`, patch));
+  const removeLine = (line: GrnLine) => save(api.delete<Grn>(`/grns/${grn.id}/items/${line.id}`));
+
+  const add = async (body: Record<string, unknown>) => {
+    const r = await api.post<{ grn: Grn; item_id: number; merged: boolean }>(`/grns/${grn.id}/items`, body);
+    setGrn(r.data.grn);
+    setLastLine(r.data.item_id);
+  };
+
+  const submitScan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = scan.trim();
+    if (!q) return;
+    setScanError(null);
+    try {
+      if (looksLikeCode(q)) {
+        await add({ code: q });
+      } else {
+        const first = (await api.get<Paginated<Product>>('/products', { params: { search: q, per_page: 1 } })).data.data[0];
+        if (!first) { setScanError({ message: `No product matches “${q}”.`, barcode: '', code: '' }); return; }
+        await add({ product_id: first.id });
+      }
+      setScan('');
+    } catch (err) {
+      const data = (err as { response?: { status?: number; data?: { barcode?: string } } }).response;
+      setScanError({ message: getErrorMessage(err, 'Could not add'), barcode: data?.status === 404 ? data.data?.barcode ?? '' : '', code: q });
+    } finally {
+      scanInput.current?.focus();
+    }
+  };
+
+  const act = async (action: 'post' | 'delete' | 'reverse') => {
+    let reason = '';
+    if (action === 'reverse') {
+      reason = window.prompt('Reverse this GRN? Its stock comes back out and the amount owed is cancelled.\n\nReason:')?.trim() ?? '';
+      if (reason.length < 3) return;
+    } else if (!window.confirm(action === 'post'
+      ? `Post ${grn.number} into stock? ${grn.lines.length} lines, ${formatPKR(grn.total)} owed to ${grn.supplier.name}.`
+      : 'Delete this draft? Its lines are thrown away.')) return;
+    setBusy(true);
+    try {
+      if (action === 'delete') {
+        await api.delete(`/grns/${grn.id}`);
+        navigate('/grns');
+        return;
+      }
+      setGrn((await api.post<Grn>(`/grns/${grn.id}/${action}`, action === 'reverse' ? { reason } : {})).data);
+      showToast(action === 'post' ? 'Received into stock' : 'GRN reversed', 'success');
+    } catch (err) {
+      showErrorToast(err, 'Failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 p-3 sm:p-6">
+      <PageHeader
+        title={`${grn.number} · ${grn.supplier.name}`}
+        description={[
+          grn.purchase_order && `Against ${grn.purchase_order.number}`,
+          grn.status === 'draft' ? `Draft started ${formatDateTime(grn.created_at)}${grn.created_by ? ` by ${grn.created_by}` : ''}` : null,
+          grn.posted_at && `Posted ${formatDateTime(grn.posted_at)}${grn.posted_by ? ` by ${grn.posted_by}` : ''}`,
+          grn.reversed_at && `Reversed ${formatDateTime(grn.reversed_at)}`,
+        ].filter(Boolean).join(' · ')}
+        action={<Button variant="outline" onClick={() => navigate('/grns')}><ArrowLeft className="size-4 sm:mr-1" /><span className="hidden sm:inline">All GRNs</span></Button>}
+      />
+
+      <div className="flex flex-wrap items-end gap-3">
+        <StatusBadge status={grn.status} variant={GRN_STATUS_VARIANT[grn.status]} />
+        {draft ? (
+          <>
+            <FormField label="Supplier invoice no."><HeaderInput value={grn.supplier_invoice_no ?? ''} onSave={(v) => updateHeader({ supplier_invoice_no: v || null })} className="w-40" /></FormField>
+            <FormField label="Invoice date"><Input type="date" value={grn.invoice_date ?? ''} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => updateHeader({ invoice_date: e.target.value || null })} className="w-40" /></FormField>
+            <div className="min-w-48 flex-1"><FormField label="Notes"><HeaderInput value={grn.notes ?? ''} onSave={(v) => updateHeader({ notes: v || null })} /></FormField></div>
+          </>
+        ) : (
+          <span className="text-sm text-muted-foreground">{grn.supplier_invoice_no ? `Invoice ${grn.supplier_invoice_no}` : 'No invoice no.'}{grn.invoice_date && `, dated ${formatDate(grn.invoice_date)}`}{grn.notes && ` · ${grn.notes}`}</span>
+        )}
+      </div>
+
+      {draft && (
+        <form onSubmit={submitScan} className="space-y-2 rounded-xl border bg-card p-3">
+          <div className="relative">
+            <Barcode className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
+            <Input ref={scanInput} value={scan} onChange={(e) => setScan(e.target.value)} autoFocus autoComplete="off" className="h-11 pl-10 text-base md:text-base"
+              placeholder="Scan each pack (2D codes fill batch & expiry), or type a name / code and press Enter" />
+          </div>
+          {scanError && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+              <WarningCircle className="size-4" />{scanError.message}
+              {scanError.barcode && canAddProduct && (
+                <Button type="button" size="sm" variant="outline" onClick={() => setQuickAdd({ barcode: scanError.barcode, code: scanError.code })}>
+                  <Plus className="size-3.5 mr-1" />Add as new product
+                </Button>
+              )}
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">Scanning the same pack again adds one. Edit quantities, bonus, batch, expiry (e.g. 12/27) and prices in the table — they save as you go.</p>
+        </form>
+      )}
+
+      {grn.lines.length === 0 ? <EmptyState title="No lines yet" description={draft ? 'Scan the first pack' : undefined} /> : (
+        <div className="overflow-x-auto rounded-xl border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="min-w-56">Product</TableHead>
+                <TableHead>Unit</TableHead>
+                <TableHead>Batch</TableHead>
+                <TableHead>Expiry</TableHead>
+                <TableHead className="text-right">Qty</TableHead>
+                <TableHead className="text-right">Bonus</TableHead>
+                <TableHead className="text-right">Rate Rs</TableHead>
+                <TableHead className="text-right">Disc %</TableHead>
+                <TableHead className="text-right">MRP Rs</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                {grn.status !== 'draft' && <TableHead className="text-right">Net cost</TableHead>}
+                {draft && <TableHead className="w-10" />}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {grn.lines.map((l) => (
+                <TableRow key={l.id} className={cn(l.errors.length > 0 && 'bg-destructive/5', l.id === lastLine && 'outline outline-2 -outline-offset-2 outline-accent')}>
+                  <TableCell className="text-sm align-top">
+                    <div className="font-medium">{l.product.name}</div>
+                    <div className="text-xs text-muted-foreground">{l.product.code}</div>
+                    {l.errors.map((e) => <div key={e} className="flex items-start gap-1 text-xs text-destructive"><WarningCircle className="size-3.5 mt-0.5 shrink-0" />{e}</div>)}
+                    {l.warnings.map((w) => <div key={w} className="text-xs text-amber-600 dark:text-amber-400">{w}</div>)}
+                  </TableCell>
+                  {draft ? (
+                    <>
+                      <TableCell className="align-top">
+                        <NativeSelect className="h-8 w-24" value={String(l.unit.id)} onChange={(e) => updateLine(l, { product_unit_id: Number(e.target.value) })}>
+                          {l.product.units.map((u) => <NativeSelectOption key={u.id} value={String(u.id)}>{u.name} ×{u.multiplier}</NativeSelectOption>)}
+                        </NativeSelect>
+                      </TableCell>
+                      <TableCell className="align-top"><EditCell value={l.batch_no} onSave={(v) => updateLine(l, { batch_no: v })} className="w-24" maxLength={50} /></TableCell>
+                      <TableCell className="align-top"><EditCell value={expiryInput(l.expiry_date)} onSave={(v) => updateLine(l, { expiry: v })} className="w-24" placeholder="MM/YY" /></TableCell>
+                      <TableCell className="align-top"><EditCell value={String(l.quantity)} onSave={(v) => updateLine(l, { quantity: Number(v) || 0 })} className="w-16 text-right" inputMode="numeric" /></TableCell>
+                      <TableCell className="align-top"><EditCell value={String(l.bonus_qty)} onSave={(v) => updateLine(l, { bonus_qty: Number(v) || 0 })} className="w-14 text-right" inputMode="numeric" /></TableCell>
+                      <TableCell className="align-top"><EditCell value={rupeeText(l.unit_cost)} onSave={(v) => updateLine(l, { unit_cost: v === '' ? null : toPaisa(v) })} className="w-24 text-right" inputMode="decimal" /></TableCell>
+                      <TableCell className="align-top"><EditCell value={String(l.discount_percent)} onSave={(v) => updateLine(l, { discount_percent: Number(v) || 0 })} className="w-14 text-right" inputMode="decimal" /></TableCell>
+                      <TableCell className="align-top"><EditCell value={rupeeText(l.mrp)} onSave={(v) => updateLine(l, { mrp: v === '' ? null : toPaisa(v) })} className="w-24 text-right" inputMode="decimal" /></TableCell>
+                    </>
+                  ) : (
+                    <>
+                      <TableCell className="text-sm">{l.unit.name} ×{l.unit.multiplier}</TableCell>
+                      <TableCell className="text-sm">{l.batch_no || '—'}</TableCell>
+                      <TableCell className="text-sm whitespace-nowrap">{l.expiry_date ? <ExpiryText date={l.expiry_date} /> : '—'}</TableCell>
+                      <TableCell className="text-right text-sm">{l.quantity}</TableCell>
+                      <TableCell className="text-right text-sm">{l.bonus_qty || '—'}</TableCell>
+                      <TableCell className="text-right text-sm">{l.unit_cost !== null ? formatPKR(l.unit_cost) : '—'}</TableCell>
+                      <TableCell className="text-right text-sm">{l.discount_percent || '—'}</TableCell>
+                      <TableCell className="text-right text-sm">{l.mrp !== null ? formatPKR(l.mrp) : '—'}</TableCell>
+                    </>
+                  )}
+                  <TableCell className="text-right text-sm tabular-nums align-top pt-3">{formatPKR(l.amount)}</TableCell>
+                  {grn.status !== 'draft' && (
+                    <TableCell className="text-right text-sm tabular-nums" title="What one unit really cost, after discounts and free units">
+                      {l.base_cost !== null ? formatPKR(Math.round(l.base_cost * l.unit.multiplier)) : '—'}
+                    </TableCell>
+                  )}
+                  {draft && <TableCell className="align-top"><Button variant="ghost" size="sm" onClick={() => removeLine(l)} aria-label="Remove line"><Trash className="size-4" /></Button></TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <div className="flex-1 space-y-1 text-sm">
+          {grn.errors.map((e) => <div key={e} className="flex items-center gap-1 text-destructive"><WarningCircle className="size-4" />{e}</div>)}
+          {grn.warnings.map((w) => <div key={w} className="text-amber-600 dark:text-amber-400">{w}</div>)}
+          {grn.purchase_order && <div><Link to={`/purchase-orders/${grn.purchase_order.id}`} className="underline">Open {grn.purchase_order.number}</Link></div>}
+        </div>
+        <div className="w-full max-w-sm space-y-2 rounded-xl border bg-card p-3 text-sm">
+          <Row label={`Items (${grn.lines.length})`} value={formatPKR(grn.subtotal)} />
+          <Row label="Invoice discount" value={draft ? <MoneyInput value={grn.discount} onSave={(v) => updateHeader({ discount: v })} /> : `− ${formatPKR(grn.discount)}`} />
+          <Row label="Advance tax / other" hint="Owed to the supplier, not part of stock cost" value={draft ? <MoneyInput value={grn.other_charges} onSave={(v) => updateHeader({ other_charges: v })} /> : formatPKR(grn.other_charges)} />
+          <div className="border-t pt-2"><Row label={<b>Total payable</b>} value={<b className="text-base">{formatPKR(grn.total)}</b>} /></div>
+          {draft && (
+            <div className="flex gap-2 pt-2">
+              <Button variant="outline" onClick={() => act('delete')} disabled={busy}><Trash className="size-4 mr-1" />Delete</Button>
+              <Button className="flex-1 bg-accent hover:bg-accent/90 text-accent-foreground" onClick={() => act('post')} disabled={busy || errorCount > 0}>
+                <CheckCircle className="size-4 mr-1" />Post to stock
+              </Button>
+            </div>
+          )}
+          {draft && errorCount > 0 && <p className="text-xs text-destructive">{errorCount} problem{errorCount === 1 ? '' : 's'} to fix before posting.</p>}
+          {grn.status === 'posted' && canReceive && <Button variant="outline" className="w-full" onClick={() => act('reverse')} disabled={busy}>Reverse GRN</Button>}
+        </div>
+      </div>
+
+      <ProductDialog editing={quickAdd ? 'new' : null} preset={{ barcode: quickAdd?.barcode }} onClose={() => setQuickAdd(null)}
+        onSaved={async () => {
+          const code = quickAdd!.code;
+          setQuickAdd(null);
+          setScanError(null);
+          try { await add({ code }); setScan(''); } catch (err) { showErrorToast(err, 'Product added, but the line could not be added'); }
+          scanInput.current?.focus();
+        }} />
+    </div>
+  );
+}
+
+function Row({ label, value, hint }: { label: React.ReactNode; value: React.ReactNode; hint?: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span>{label}{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+function HeaderInput({ value, onSave, className }: { value: string; onSave: (v: string) => void; className?: string }) {
+  return <EditCell value={value} onSave={onSave} className={cn('h-9', className)} maxLength={500} />;
+}
+
+function MoneyInput({ value, onSave }: { value: number; onSave: (paisa: number) => void }) {
+  return <EditCell value={rupeeText(value)} onSave={(v) => onSave(v === '' ? 0 : toPaisa(v))} className="w-28 text-right" inputMode="decimal" />;
+}

@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -13,9 +13,9 @@ export interface NavItem {
   group: NavGroup;
 }
 
-export type NavGroup = 'Home' | 'Sell' | 'Catalogue' | 'Stock' | 'Insights' | 'Admin';
+export type NavGroup = 'Home' | 'Sell' | 'Catalogue' | 'Stock' | 'Purchasing' | 'Insights' | 'Admin';
 /** Sidebar section order. */
-export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'Insights', 'Admin'];
+export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'Purchasing', 'Insights', 'Admin'];
 
 /** Single source of truth for pages: drives the sidebar, the phone tab bar and route guards. */
 export const NAV_ITEMS: NavItem[] = [
@@ -33,6 +33,11 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/adjustments', label: 'Adjustments', permission: ['stock:view'], icon: SlidersHorizontal, group: 'Stock' },
   { path: '/opening-stock', label: 'Opening stock', permission: ['stock:opening-import'], icon: Stack, group: 'Stock' },
   { path: '/stock-ledger', label: 'Stock ledger', permission: ['stock:view'], icon: Notebook, group: 'Stock' },
+  { path: '/grns', label: 'Goods received', permission: ['purchases:view'], icon: TrayArrowDown, group: 'Purchasing' },
+  { path: '/reorder', label: 'Short list', permission: ['purchases:view'], icon: ListChecks, group: 'Purchasing' },
+  { path: '/purchase-orders', label: 'Purchase orders', permission: ['purchases:view'], icon: ClipboardText, group: 'Purchasing' },
+  { path: '/purchase-returns', label: 'Purchase returns', permission: ['purchases:view'], icon: ArrowUUpLeft, group: 'Purchasing' },
+  { path: '/supplier-balances', label: 'Supplier balances', permission: ['suppliers:ledger'], icon: Wallet, group: 'Purchasing' },
   { path: '/staff', label: 'Staff', permission: ['users:view'], icon: Users, group: 'Admin' },
   { path: '/roles', label: 'Roles & Permissions', permission: ['roles:manage'], icon: Shield, group: 'Admin' },
   { path: '/branches', label: 'Branches', permission: ['branches:manage'], icon: Buildings, group: 'Admin' },
@@ -44,6 +49,8 @@ export function canSee(item: NavItem, hasPermission: (p: string) => boolean): bo
   return item.permission.length === 0 || item.permission.some(hasPermission);
 }
 
+/** The page for a path; a detail path (`/grns/12`) belongs to its list page (`/grns`). */
 export function navItemFor(path: string): NavItem | undefined {
-  return NAV_ITEMS.find((i) => i.path === path);
+  return NAV_ITEMS.find((i) => i.path === path)
+    ?? NAV_ITEMS.filter((i) => i.path !== '/' && path.startsWith(`${i.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
 }

@@ -116,7 +116,7 @@ Named counters, bumped under `lockForUpdate` (`App\Support\Sequence`).
 
 | Column | Type | Notes |
 |---|---|---|
-| name | varchar(50) | primary key: `product_code`, `internal_barcode` |
+| name | varchar(50) | primary key: `product_code`, `internal_barcode`, and per branch `po.{id}`, `grn.{id}`, `pr.{id}`, `pay.{id}` (→ `PO-BR1-00001`…) |
 | value | bigint unsigned | last number handed out |
 
 ## products
@@ -226,7 +226,7 @@ Append-only ledger, one row per batch per change.
 | id | bigint | |
 | branch_id · product_id | → … | CASCADE (configuration); unique pair |
 | min_stock | int unsigned, default 0 | base units; low stock when 0 < sellable ≤ min; 0 = no alert |
-| max_stock | int unsigned, null | for reorder suggestions (Phase 3) |
+| max_stock | int unsigned, null | reorder target for the short list (else 2 × min) |
 | rack | varchar(30), null | shelf location |
 | created_at, updated_at | timestamp | |
 
@@ -264,3 +264,85 @@ timestamps`. Drafts may be deleted (their rows cascade); posted imports stay.
 | errors · warnings | json, null | recomputed after every change |
 | batch_id | → batches, null | set on post |
 | created_at, updated_at | timestamp | |
+
+## supplier_products
+What each supplier sells us. Global (not per branch); updated when a GRN is posted.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| supplier_id · product_id | → … | CASCADE (configuration); unique pair |
+| supplier_sku | varchar(50), null | the supplier's own code |
+| last_cost | decimal(14,4), null | last trade price, paisa per **base unit** (before discount / bonus) |
+| last_discount_percent | decimal(5,2), null | |
+| last_received_at | date, null | invoice date of that price; an older invoice posted later doesn't overwrite it |
+| is_preferred | bool, default 0 | at most one per product (enforced in code); drives the short list. Set on the first delivery if the product has none |
+| created_at, updated_at | timestamp | index `(product_id, is_preferred)` |
+
+## purchase_orders · purchase_order_items
+`purchase_orders`: `id, branch_id (RESTRICT), supplier_id (RESTRICT), number (unique),
+status (draft · sent · partial · received · closed · cancelled), expected_date, notes,
+created_by, sent_at, timestamps`. Open = draft, sent, partial: their outstanding quantity
+counts as **on order**.
+
+| purchase_order_items | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| purchase_order_id | → purchase_orders | CASCADE (items are replaced while nothing has arrived) |
+| product_id · product_unit_id | → … | RESTRICT |
+| quantity · bonus_qty | int unsigned | in `product_unit` |
+| unit_cost | bigint unsigned, null | expected rate, paisa per `product_unit` |
+| received_qty | int unsigned | **base units** received on posted GRNs (paid units only) |
+| created_at, updated_at | timestamp | |
+
+## grns · grn_items
+Goods received. `grns`: `id, branch_id, supplier_id, purchase_order_id (null) (all
+RESTRICT), number (unique), status (draft · posted · reversed), supplier_invoice_no,
+invoice_date, discount (invoice-level, spread over the lines' cost), other_charges (owed,
+not stock cost, e.g. advance tax), total (payable, set on post), notes, created_by,
+posted_by, posted_at, reversed_by, reversed_at, timestamps`. Index `(supplier_id,
+supplier_invoice_no)` for the duplicate-invoice check. Drafts may be deleted.
+
+| grn_items | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| grn_id | → grns | CASCADE |
+| product_id · product_unit_id | → … | RESTRICT |
+| purchase_order_item_id | → purchase_order_items, null | SET NULL |
+| batch_no | varchar(50) | |
+| expiry_date | date, null | |
+| quantity · bonus_qty | int unsigned | paid and free, in `product_unit` |
+| unit_cost | bigint unsigned, null | trade price, paisa per `product_unit` |
+| discount_percent | decimal(5,2) | line discount |
+| mrp | bigint unsigned, null | paisa per `product_unit` |
+| base_cost | decimal(14,4), null | set on post: paisa per base unit after discounts, spread over paid + free units |
+| batch_id | → batches, null | set on post |
+| created_at, updated_at | timestamp | |
+
+## purchase_returns · purchase_return_items
+Stock sent back to a supplier; posted when created (`purchase-return` movements).
+`purchase_returns`: `id, branch_id, supplier_id (RESTRICT), number (unique), reason
+(expired · near-expiry · damaged · wrong-item · excess · other), notes, total (credit,
+paisa), created_by, timestamps`. Items: `purchase_return_id (CASCADE), batch_id,
+product_id, product_unit_id (RESTRICT), quantity (in the unit), unit_price, amount`.
+
+## supplier_payments
+`id, branch_id, supplier_id (RESTRICT), number (unique), payment_date, amount, method
+(cash · cheque · bank · other), reference, notes, created_by, voided_at, voided_by,
+void_reason, timestamps`. Never deleted — a mistake is voided (a `payment-void` ledger entry
+adds it back).
+
+## supplier_ledger_entries
+What each branch owes each supplier. Append-only; balance = `SUM(amount)`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| branch_id · supplier_id | → … | RESTRICT |
+| entry_date | date | invoice / payment date |
+| type | enum opening · grn · grn-reversal · payment · payment-void · return · adjustment | |
+| amount | bigint | signed paisa; + = owed more |
+| description | varchar(255) | |
+| reference_type · reference_id | varchar(40) · bigint, null | `Grn`, `SupplierPayment`, `PurchaseReturn` |
+| created_by | → users, null | SET NULL |
+| created_at | timestamp | index `(branch_id, supplier_id, entry_date)` |

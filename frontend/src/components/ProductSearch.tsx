@@ -22,6 +22,17 @@ export function ProductSearch({ onPick, placeholder = 'Search product…', autoF
     return () => clearTimeout(t);
   }, [text]);
 
+  const pick = (p: Product) => { onPick(p); setText(''); setResults([]); setOpen(false); };
+
+  /** Enter: the first result — searching right away if the typed text hasn't been searched yet. */
+  const pickFirst = async () => {
+    const q = text.trim();
+    if (!q) return;
+    if (results[0]) { pick(results[0]); return; }
+    const first = await api.get<Paginated<Product>>('/products', { params: { search: q, per_page: 1 } }).then((r) => r.data.data[0]).catch(() => undefined);
+    if (first) pick(first);
+  };
+
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', close);
@@ -31,12 +42,12 @@ export function ProductSearch({ onPick, placeholder = 'Search product…', autoF
   return (
     <div ref={box} className="relative">
       <Input value={text} onChange={(e) => setText(e.target.value)} onFocus={() => results.length && setOpen(true)} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off"
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (results[0]) { onPick(results[0]); setText(''); setOpen(false); } } }} />
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); pickFirst(); } }} />
       {open && results.length > 0 && (
         <ul className="absolute z-50 mt-1 max-h-64 w-full overflow-y-auto rounded-md border bg-popover p-1 text-sm shadow-md">
           {results.map((p) => (
             <li key={p.id}>
-              <button type="button" className="w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => { onPick(p); setText(''); setOpen(false); }}>
+              <button type="button" className="w-full rounded px-2 py-1.5 text-left hover:bg-muted" onClick={() => pick(p)}>
                 {p.display_name} <span className="text-xs text-muted-foreground">{p.code} · {p.units.filter((u) => u.is_active).map((u) => `${u.name} ×${u.multiplier}`).join(', ')}</span>
               </button>
             </li>
