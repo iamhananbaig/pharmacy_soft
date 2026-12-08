@@ -23,6 +23,11 @@ What it does, by permission:
   supplier). Detailed order editing, purchase returns and supplier payments stay on the web.
 - **Opening stock** (`stock:opening-import`): count a shelf by scanning each pack and
   typing how many, fix flagged lines, post. Spreadsheet imports are done on the web.
+- **Dashboard** (`reports:view`): today and this month against the last period, the last
+  30 days, takings, best sellers, what is owed both ways, stock value; one branch or all.
+- **Day end** (`reports:view` or `cash:close`): sales, takings, each drawer (count and close
+  it here), purchasing, stock losses and what is still open, for any past day; share it
+  (WhatsApp…) or print it.
 - **Void requests** (`sales:void-approve`).
 
 The phone registers itself on sign-in (web: Admin → Devices). An admin can lock it to a
@@ -89,6 +94,7 @@ adb reverse tcp:8000 tcp:8001
 | `ReceivingActivity.kt` / `GrnActivity.kt` | Receive goods list (+ `ListScreenActivity`); one goods-received note |
 | `OrdersActivity.kt` | Purchase orders and the reorder list |
 | `OpeningStockActivity.kt` | Opening stock counts and the count editor (`OpeningDraftActivity`) |
+| `Reports.kt` | `ReportScreenActivity` (branch chips, cards), `DashboardActivity`, `DayEndActivity` |
 | `ScanActivity.kt` | Camera scanning (CameraX + ML Kit), `ScanBus`, hand-held scanner broadcasts |
 | `EscPos.kt` / `Printers.kt` / `SunmiPrinter.kt` | Receipt encoder; built-in or paired Bluetooth printer |
 | `Updater.kt` | Self-update from the server's `android` setting |

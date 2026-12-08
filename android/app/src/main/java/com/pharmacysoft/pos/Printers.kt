@@ -84,7 +84,9 @@ object Printers {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: throw PrinterException("This phone has no Bluetooth.")
         if (!adapter.isEnabled) throw PrinterException("Bluetooth is off. Turn it on and print again.")
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: throw PrinterException("Printer not found. Choose it again in ☰ → Printer.")
-        adapter.cancelDiscovery()
+        // A running scan slows the connection down; this app never scans, and on Android 12+
+        // stopping someone else's scan needs the scan permission we don't ask for.
+        runCatching { adapter.cancelDiscovery() }
         var socket: BluetoothSocket? = null
         try {
             socket = device.createRfcommSocketToServiceRecord(SPP)

@@ -14,6 +14,13 @@ class BranchTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors('code');
         $this->putJson("/api/v1/branches/{$id}", ['phone' => '042-1234567'], $this->admin())
             ->assertOk()->assertJsonPath('phone', '042-1234567');
+
+        $b = $this->putJson("/api/v1/branches/{$id}", ['opening_date' => '2027-01-15', 'latitude' => 31.5204, 'longitude' => 74.3587], $this->admin())->assertOk();
+        $this->assertSame(['2027-01-15', 31.5204, 74.3587], [$b->json('opening_date'), $b->json('latitude'), $b->json('longitude')]);
+        $this->putJson("/api/v1/branches/{$id}", ['latitude' => 31.5], $this->admin())->assertStatus(422)->assertJsonValidationErrors('longitude');
+        $this->putJson("/api/v1/branches/{$id}", ['latitude' => 95, 'longitude' => 74], $this->admin())->assertStatus(422)->assertJsonValidationErrors('latitude');
+        $this->putJson("/api/v1/branches/{$id}", ['latitude' => null, 'longitude' => null, 'opening_date' => null], $this->admin())
+            ->assertOk()->assertJsonPath('latitude', null)->assertJsonPath('opening_date', null);
     }
 
     public function test_branch_scoped_routes_need_x_branch_id_and_access(): void

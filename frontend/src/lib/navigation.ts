@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -25,6 +25,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/sales', label: 'Sales', permission: ['sales:create', 'sales:view', 'sales:return'], icon: Receipt, group: 'Sell' },
   { path: '/voids', label: 'Void requests', permission: ['sales:create', 'sales:void-approve'], icon: Prohibit, group: 'Sell' },
   { path: '/cash-closing', label: 'Cash closing', permission: ['cash:close'], icon: Coins, group: 'Sell' },
+  { path: '/day-end', label: 'Day end', permission: ['reports:view', 'cash:close'], icon: CalendarCheck, group: 'Sell' },
   { path: '/customers', label: 'Customers', permission: ['customers:view', 'customers:manage'], icon: AddressBook, group: 'Sell' },
   { path: '/receivables', label: 'Receivables', permission: ['customers:view'], icon: Storefront, group: 'Sell' },
   { path: '/products', label: 'Products', permission: ['products:view'], icon: Pill, group: 'Catalogue' },

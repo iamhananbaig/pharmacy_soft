@@ -7,6 +7,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatPKR, parseLocal } from '@/lib/format';
 import type { Dashboard, SalesSummary } from '@/types/reports';
 import { PageHeader } from '@/components/PageHeader';
+import { BranchFilter } from '@/components/BranchFilter';
+import { useBranchChoice } from '@/hooks/useBranchChoice';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { CalendarX, Package, Storefront, Warning } from '@phosphor-icons/react';
@@ -34,8 +36,8 @@ export function HomePage() {
   const { user, branch, hasPermission } = useAuth();
   const canStock = hasPermission('stock:view');
   const canReports = hasPermission('reports:view');
-  const canAll = hasPermission('reports:all-branches');
-  const [scope, setScope] = useState<'branch' | 'all'>('branch');
+  const branches = useBranchChoice(canReports);
+  const scope = branches.choice.param;
   const [alerts, setAlerts] = useState<Alerts | null>(null);
   const [dash, setDash] = useState<Dashboard | null>(null);
 
@@ -45,19 +47,13 @@ export function HomePage() {
   }, [canStock, branch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!canReports || !branch) { setDash(null); return; }
-    api.get<Dashboard>('/dashboard', { params: { scope } }).then((r) => setDash(r.data)).catch(() => setDash(null));
+    api.get<Dashboard>('/dashboard', { params: { branches: scope } }).then((r) => setDash(r.data)).catch(() => setDash(null));
   }, [canReports, branch?.id, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title={`Welcome, ${user?.name.split(' ')[0] ?? ''}`} description={branch ? `${branch.name} (${branch.code}) · ${format(new Date(), 'EEEE d MMMM')}` : 'Pharmacy management'}
-        action={canAll && (
-          <div className="flex rounded-lg border p-0.5 text-sm">
-            {(['branch', 'all'] as const).map((s) => (
-              <button key={s} type="button" onClick={() => setScope(s)} className={cn('rounded-md px-3 py-1', scope === s && 'bg-foreground text-background')}>{s === 'branch' ? branch?.code ?? 'Branch' : 'All branches'}</button>
-            ))}
-          </div>
-        )} />
+        action={canReports && <BranchFilter {...branches} />} />
 
       {!branch && (
         <Card className="max-w-md">
@@ -70,7 +66,7 @@ export function HomePage() {
 
       {dash && <DashboardView d={dash} />}
 
-      {alerts && scope === 'branch' && (
+      {alerts && scope === undefined && (
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
           <AlertCard to="/stock?status=out" icon={Package} title="Out of stock" value={alerts.out_of_stock} tone={alerts.out_of_stock ? 'bad' : 'ok'} hint="products this branch carries" />
           <AlertCard to="/reorder" icon={Warning} title="Low stock" value={alerts.low_stock} tone={alerts.low_stock ? 'warn' : 'ok'} hint="at or below minimum — see the short list" />

@@ -112,6 +112,27 @@ object EscPos {
         return p.bytes()
     }
 
+    /** A row of a printed summary: a section heading (right = null), a label + amount, or a rule ("-"). */
+    data class SlipRow(val left: String, val right: String? = null, val bold: Boolean = false)
+
+    /** A plain slip of label / amount rows (day-end summary). */
+    fun slip(profile: Profile, heading: String, subheading: List<String>, rows: List<SlipRow>): ByteArray {
+        val p = Buf(profile)
+        val w = profile.columns - 3
+        p.initialize(); p.font(profile.font); p.printWidth(profile.printWidthDots)
+        p.heading(heading)
+        p.align(1); subheading.forEach { p.text(it + "\n") }; p.rule('-', w); p.align(0)
+        rows.forEach { r ->
+            when {
+                r.left == "-" -> p.rule('-', w)
+                r.right == null -> { p.feed(1); p.bold(true); p.text(r.left + "\n"); p.bold(false) }
+                else -> { p.bold(r.bold); p.text(twoColumns(r.left, r.right, w)); p.bold(false) }
+            }
+        }
+        p.feed(1); p.align(1); p.text("- - - - - -  TEAR HERE  - - - - - -\n"); p.feed(3)
+        return p.bytes()
+    }
+
     private fun trimNumber(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
 
     private fun num(paisa: Long) = rs(paisa).removePrefix("Rs.")

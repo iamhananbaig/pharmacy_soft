@@ -9,6 +9,7 @@
     <color name="primary">#1447E6</color>
     <color name="primary_dark">#193CB8</color>
     <color name="primary_soft">#E8EFFE</color>
+    <color name="chart_bar">#A9BDF6</color>
     <color name="success">#007A55</color>
     <color name="success_soft">#E3F5EE</color>
     <color name="danger">#C2261D</color>

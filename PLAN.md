@@ -49,6 +49,11 @@ What follows from that:
 | Auth | **JWT access tokens + rotating refresh tokens** (§6) |
 | Clients | Web SPA first; an **Android POS app** is likely — the API is built client-agnostic from day one (§7) |
 | Controlled drugs | Not needed — no narcotics register or prescription tracking |
+| Branch set-up | Opening date, address and map coordinates are entered when a branch is created |
+| Above-MRP price | **Allowed with a warning** (the `above_mrp` sales setting stays on `warn`; the line is flagged on the bill) |
+| Devices | Many devices per branch and per user: web counters, phones and handhelds (Sunmi built-in printer or Bluetooth printers; camera, built-in or USB/Bluetooth scanners) |
+| Reports | Every report and the dashboard can show one branch or several combined, split by branch where it helps |
+| Day end | A **day-end summary** (sales, takings, drawers, purchasing, stock losses, what is still open) on the web and in the Android app; the app can share or print it |
 
 ---
 
@@ -434,7 +439,7 @@ Each phase ends with tests green, lint/build clean, and docs (API.md, SCHEMA.md)
 | 3 | **Purchasing** ✅ | `supplier_products` (supplier SKU, last cost, preferred supplier), reorder suggestions (short list) → POs, GRN with batch/expiry/bonus (scan to receive), partial receipts, **quick-add product during GRN**, purchase returns, supplier ledger + payments + party balances, item history (purchases) |
 | 4 | **POS & sales** ✅ | **Scanner-first POS** (scan anywhere, GS1 batch pick), search, unit selection, price resolution, FEFO, discounts, tax lines, payment methods, ESC/POS receipts (reuse mess_soft encoder), **idempotent sale submit**, returns, voids, cash closing; **keyboard shortcuts**, item history, customer & patient on invoice, **credit & corporate customers** (limits, terms, authorised persons, corporate prices, payments, statements, ageing), scan receipt to start a return; `fiscal/` module with Noop provider |
 | 5 | **Dashboard & reports** ✅ | Per-branch and all-branch: sales, profit, stock valuation, low stock, near-expiry, dead/slow-moving, reorder, batch ledger, purchases by supplier, price-list comparison; Excel/PDF export |
-| 6 | **Android POS** | Kotlin app on the same `/api/v1` (§7): sign-in, branch pick, POS, receipts on the built-in/BT printer, returns, void requests, today's sales, low-stock & expiry lookups; GitHub-release updates like mess_soft |
+| 6 | **Android POS** ✅ | Kotlin app on the same `/api/v1` (§7): sign-in, branch pick, POS, receipts on the built-in/BT printer, returns, void requests, today's sales, low-stock & expiry lookups; receiving, purchase orders, opening stock; dashboard and day end; updates from the server's `android` setting (instead of GitHub releases) |
 | 7 | **Later** | Stock counts; central warehouse + transfers; FBR provider; SMS/WhatsApp alerts; more screens in the Android app |
 
 **Opening-day release = phases 0–4** (a new store can't open with half of them):

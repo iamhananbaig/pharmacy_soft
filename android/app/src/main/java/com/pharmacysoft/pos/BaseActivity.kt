@@ -266,6 +266,29 @@ abstract class BaseActivity : ScreenActivity() {
         }
     }
 
+    /** Prints bytes made by [build] on the chosen printer, with progress and Retry. */
+    protected fun printSlip(what: String, build: (EscPos.Profile) -> ByteArray) {
+        if (Printers.current(this).kind == Printers.Kind.NONE) {
+            Sheet(this, centered = true).title("No printer set up").message("Choose the printer this phone prints on.").apply {
+                buttonPair("Not now", "Choose printer") { choosePrinter() }
+            }.show()
+            return
+        }
+        val (popup, _) = progressPopup("Printing $what…")
+        lifecycleScope.launch {
+            try {
+                Printers.print(this@BaseActivity, build(Printers.profile(this@BaseActivity, AppState.receiptSettings)))
+                popup.dismiss()
+                toast("Printed")
+            } catch (e: Exception) {
+                popup.dismiss()
+                Sheet(this@BaseActivity, centered = true).title("Not printed").message(e.message ?: "Print failed").apply {
+                    buttonPair("Close", "Retry") { printSlip(what, build) }
+                }.show()
+            }
+        }
+    }
+
     private val askBluetooth = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
         if (!Printers.needsBluetoothPermission(this)) choosePrinter() else showError("Bluetooth not allowed", "Allow \"Nearby devices\" for Pharmacy POS in Android settings to print on a Bluetooth printer.")
     }
@@ -364,6 +387,8 @@ abstract class BaseActivity : ScreenActivity() {
         if (this !is ReceivingActivity && session.can("purchases:view")) row(R.drawable.ic_package, "Receive goods") { open(ReceivingActivity::class.java) }
         if (this !is OrdersActivity && session.can("purchases:view")) row(R.drawable.ic_receipt_long, "Purchase orders") { open(OrdersActivity::class.java) }
         if (this !is OpeningStockActivity && session.can("stock:opening-import")) row(R.drawable.ic_barcode, "Opening stock") { open(OpeningStockActivity::class.java) }
+        if (this !is DashboardActivity && session.can("reports:view")) row(R.drawable.ic_bar_chart, "Dashboard") { open(DashboardActivity::class.java) }
+        if (this !is DayEndActivity && (session.can("reports:view") || session.can("cash:close"))) row(R.drawable.ic_calendar_today, "Day end") { open(DayEndActivity::class.java) }
         if (this !is VoidsActivity && session.can("sales:void-approve")) row(R.drawable.ic_block, "Void requests") { open(VoidsActivity::class.java) }
         if (session.lastSaleId > 0 && session.can("sales:create")) row(R.drawable.ic_print, "Reprint last receipt") { printReceipt(session.lastSaleId, reprint = true) }
         row(R.drawable.ic_print, "Printer", Printers.current(this).label) { choosePrinter() }

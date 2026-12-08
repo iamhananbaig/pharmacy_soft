@@ -17,8 +17,11 @@ class BranchResource extends JsonResource
             'name' => $this->name,
             'type' => $this->type,
             'address' => $this->address,
+            'latitude' => $this->latitude,
+            'longitude' => $this->longitude,
             'phone' => $this->phone,
             'licence_no' => $this->licence_no,
+            'opening_date' => $this->opening_date?->toDateString(),
             'price_list_id' => $this->price_list_id,
             'is_active' => $this->is_active,
         ];

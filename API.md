@@ -79,7 +79,7 @@ resetting or changing a password invalidates their access tokens immediately.
 | GET | `/branches` | signed in | `branches:manage` → all (incl. inactive); otherwise the active branches the user can use. |
 | GET | `/branches/current` | signed in 🏬 | The branch in `X-Branch-Id`, after access checks. |
 | GET | `/branches/{id}` | `branches:manage` | |
-| POST | `/branches` | `branches:manage` | `{ code (A-Z0-9-, ≤10, unique), name, type?: store\|warehouse, address?, phone?, licence_no?, price_list_id? (an override list, never the main one), is_active? }` → 201 |
+| POST | `/branches` | `branches:manage` | `{ code (A-Z0-9-, ≤10, unique), name, type?: store\|warehouse, address?, latitude? + longitude? (both or neither), phone?, licence_no?, opening_date? (Y-m-d), price_list_id? (an override list, never the main one), is_active? }` → 201 |
 | PUT | `/branches/{id}` | `branches:manage` | Any of the above. Deactivate instead of deleting. |
 
 ## Catalogue
@@ -250,7 +250,7 @@ Prices include tax. Bills round to the whole rupee (setting).
 | GET | `/void-requests` | `sales:create \| sales:void-approve` | Paginated; `?status`. Approvers see all, others their own. |
 | POST | `/void-requests/{id}/approve` · `/reject` | `sales:void-approve` | `{ note? }` |
 | GET | `/cash-closing` | `cash:close` | `?date` → `{ date, cashiers: [{ user_id, name, sales_count, gross_amount, voided_count, voided_amount, cash_sales, refunds, receipts, credit_amount, non_cash_amount, non_cash[], expected_cash, pending_voids, closing, changed_since_close }], totals }` |
-| POST | `/cash-closing` | `cash:close` | `{ date, user_id, counted_cash, opening_float?, note? }` → 201. Final; 422 while void requests are waiting. |
+| POST | `/cash-closing` | `cash:close` | `{ date, user_id, counted_cash, opening_float?, note? }` → `{ id, variance, expected_cash }`. Final; 422 while void requests are waiting. |
 | GET | `/settings/till` | `sales:create \| settings:view` | `{ sales, receipt }` settings for the till. |
 
 **Rules.** Stock comes from non-expired batches, earliest expiry first, or only from the
@@ -285,8 +285,10 @@ credits against the oldest bills first.
 
 ## Dashboard & reports 🏬
 
-`reports:view`, for the branch in `X-Branch-Id`; `?scope=all` = every active branch
-(`reports:all-branches`). Money in paisa, quantities in base units, dates inclusive.
+`reports:view`, for the branch in `X-Branch-Id`, or `?branches=all|1,3` for one other branch
+or several combined (`?scope=all` still means `branches=all`). A user can report on the
+branches they work in; `reports:all-branches` opens every active branch; a phone locked to a
+branch only sees that branch. `group=branch` splits combined figures per branch. Money in paisa, quantities in base units, dates inclusive.
 `cost`, `profit`, `margin` and values at cost are null / refused without `stock:view-cost`.
 Figures never change after the day: a sale counts on its day, a return on the day it is
 entered (negative sales and cost), a GRN reversal on the day it is reversed. Voids are only
@@ -295,11 +297,13 @@ cost of the batches actually sold.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/dashboard` | `{ scope, today, yesterday, month, last_month_to_date` (sales summaries: `bills, qty, gross, discount, returns, net, cost, profit, margin, rounding, voided_bills, voided_amount`)`, daily` (last 30 days, days with sales), `top_products` (8, this month), `payments_today, branches` (scope all), `receivables` (customers:view), `payables` (suppliers:ledger), `stock: { value, expired, written_off_month }, pending_voids }` |
+| GET | `/reports/branches` | `{ active_id, branches: [{ id, code, name }] }` — what the branch filter offers |
+| GET | `/reports/day-end` | `reports:view` or `cash:close` (cashiers: active branch only). `?date` (default today, not in the future) → `{ date, is_today, branches, sales` (summary + `returns_count, credit`)`, payments` (by method)`, receipts` (customer payments by method)`, cash: { expected, counted, floats, variance, drawers, closed, not_counted }, drawers: [{ branch_id, branch_code, user_id, name, sales_count, expected_cash, counted_cash, opening_float, variance, closed, changed_since_close, pending_voids }], purchases` (purchases:view: `received_count/amount, reversed_count/amount, drafts, supplier_payments_count, supplier_payments, supplier_payments_cash`)`, stock` (stock:view-cost: `adjustments, lost_value, found_value, written_off`)`, pending_voids, by_branch` (several branches: `{ id, code, name, bills, returns, net, profit, cash }`) `}` |
+| GET | `/dashboard` | `{ scope, today, yesterday, month, last_month_to_date` (sales summaries: `bills, qty, gross, discount, returns, net, cost, profit, margin, rounding, voided_bills, voided_amount`)`, daily` (last 30 days, days with sales), `top_products` (8, this month), `payments_today, branches` (several branches), `receivables` (customers:view), `payables` (suppliers:ledger), `stock: { value, expired, written_off_month }, pending_voids }` |
 | GET | `/reports/sales` | `?from&to&group=day\|product\|category\|manufacturer\|cashier\|customer\|branch\|payment` → `{ summary, rows }`; payment rows `{ method, label, bills, amount, refunds, net }` |
-| GET | `/reports/stock-valuation` | `?group=product\|category\|manufacturer` (stock:view-cost) → rows `{ label, code, products, sellable, expired, cost_value, expired_value, mrp_value, retail_value }` + totals. Selling price = the branch's price of one base unit (main list for all branches). |
+| GET | `/reports/stock-valuation` | `?group=product\|category\|manufacturer\|branch` (stock:view-cost) → rows `{ label, code, products, sellable, expired, cost_value, expired_value, mrp_value, retail_value }` + totals. Selling price = the branch's price of one base unit (main list for several branches; `group=branch` prices each branch at its own). |
 | GET | `/reports/slow-moving` | `?days=90` → products with sellable stock: `on_hand, value, sold` (in the period), `last_sold, next_expiry, days_in_stock, cover_days, status` (`dead` no sales · `slow` stock lasts over twice the period · `moving` · `new` in stock less than a third of the period). Rates use the days the product has actually been held. |
-| GET | `/reports/purchases` | `?from&to&group=supplier\|product` (purchases:view) → posted GRNs by invoice date: `grns, lines, qty, bonus_qty, amount, bonus_value` |
+| GET | `/reports/purchases` | `?from&to&group=supplier\|product\|branch` (purchases:view) → posted GRNs by invoice date: `grns, lines, qty, bonus_qty, amount, bonus_value` |
 | GET | `/reports/price-lists` | `?search&only_overridden` → `{ lists, rows` (paginated 50: `{ code, name, unit, multiplier, prices: { list_id: price\|null }, cost, margin }`) `}` — cost = newest batch here × pack |
 
 ## Purchasing 🏬

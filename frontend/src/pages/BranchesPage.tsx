@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { PriceList } from '@/types/catalog';
-import { PencilSimple, Plus } from '@phosphor-icons/react';
+import { Crosshair, MapPin, PencilSimple, Plus } from '@phosphor-icons/react';
 
 interface Branch {
   id: number;
@@ -20,13 +20,29 @@ interface Branch {
   name: string;
   type: 'store' | 'warehouse';
   address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  opening_date: string | null;
   phone: string | null;
   licence_no: string | null;
   price_list_id: number | null;
   is_active: boolean;
 }
 
-const EMPTY = { code: '', name: '', address: '', phone: '', licence_no: '', price_list_id: '', is_active: true };
+const EMPTY = { code: '', name: '', address: '', location: '', opening_date: '', phone: '', licence_no: '', price_list_id: '', is_active: true };
+
+/** "24.8607, 67.0011" (as Google Maps copies it) → [lat, lng]; '' → null; anything else → undefined. */
+function parseLocation(text: string): [number, number] | null | undefined {
+  if (!text.trim()) return null;
+  const m = text.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+  if (!m) return undefined;
+  const lat = Number(m[1]), lng = Number(m[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : undefined;
+}
+
+const mapUrl = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`;
+const today = () => new Date().toLocaleDateString('en-CA');
+const fmtDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export function BranchesPage() {
   const { reload } = useAuth();
@@ -50,14 +66,27 @@ export function BranchesPage() {
   useEffect(() => { api.get<PriceList[]>('/price-lists').then((r) => setPriceLists(r.data.filter((l) => !l.is_main))).catch(() => {}); }, []);
 
   const open = (b: Branch | 'new') => {
-    setForm(b === 'new' ? EMPTY : { code: b.code, name: b.name, address: b.address ?? '', phone: b.phone ?? '', licence_no: b.licence_no ?? '', price_list_id: b.price_list_id ? String(b.price_list_id) : '', is_active: b.is_active });
+    setForm(b === 'new' ? EMPTY : {
+      code: b.code, name: b.name, address: b.address ?? '',
+      location: b.latitude !== null && b.longitude !== null ? `${b.latitude}, ${b.longitude}` : '', opening_date: b.opening_date ?? '',
+      phone: b.phone ?? '', licence_no: b.licence_no ?? '', price_list_id: b.price_list_id ? String(b.price_list_id) : '', is_active: b.is_active,
+    });
     setEditing(b);
   };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    const loc = parseLocation(form.location);
+    if (loc === undefined) {
+      showToast('Location: paste it as “latitude, longitude”, e.g. 24.8607, 67.0011', 'error');
+      return;
+    }
     setSaving(true);
-    const body = { ...form, code: form.code.trim().toUpperCase(), address: form.address || null, phone: form.phone || null, licence_no: form.licence_no || null, price_list_id: form.price_list_id ? Number(form.price_list_id) : null };
+    const { location: _location, ...rest } = form; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const body = {
+      ...rest, code: form.code.trim().toUpperCase(), address: form.address || null,
+      latitude: loc?.[0] ?? null, longitude: loc?.[1] ?? null, opening_date: form.opening_date || null, phone: form.phone || null, licence_no: form.licence_no || null, price_list_id: form.price_list_id ? Number(form.price_list_id) : null,
+    };
     try {
       if (editing === 'new') await api.post('/branches', body);
       else if (editing) await api.put(`/branches/${editing.id}`, body);
@@ -70,6 +99,18 @@ export function BranchesPage() {
       setSaving(false);
     }
   };
+
+  const [locating, setLocating] = useState(false);
+  const here = () => {
+    if (!navigator.geolocation) return showToast('This browser can’t read the location.', 'error');
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setLocating(false); setForm((f) => ({ ...f, location: `${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}` })); },
+      () => { setLocating(false); showToast('Couldn’t get the location — allow it in the browser, or paste it from Google Maps.', 'error'); },
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  };
+  const formLoc = parseLocation(form.location);
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
@@ -88,12 +129,17 @@ export function BranchesPage() {
                   <div className="font-semibold">{b.name}</div>
                 </div>
                 <div className="flex items-center gap-1">
+                  {b.is_active && b.opening_date && b.opening_date > today() && <StatusBadge status="Not open yet" variant="outline" />}
                   <StatusBadge status={b.is_active ? 'Active' : 'Inactive'} />
                   <Button variant="ghost" size="sm" onClick={() => open(b)} aria-label="Edit"><PencilSimple className="size-4" /></Button>
                 </div>
               </div>
               <div className="text-sm text-muted-foreground space-y-0.5">
                 {b.address && <div>{b.address}</div>}
+                {b.latitude !== null && b.longitude !== null && (
+                  <a className="inline-flex items-center gap-1 text-accent hover:underline" href={mapUrl(b.latitude, b.longitude)} target="_blank" rel="noreferrer"><MapPin className="size-3.5" />Map</a>
+                )}
+                {b.opening_date && <div>{b.opening_date > today() ? 'Opens' : 'Opened'} {fmtDate(b.opening_date)}</div>}
                 {b.phone && <div>{b.phone}</div>}
                 {b.licence_no && <div>Licence {b.licence_no}</div>}
                 {b.price_list_id && <div>Prices: {priceLists.find((l) => l.id === b.price_list_id)?.name ?? 'override list'}</div>}
@@ -120,10 +166,18 @@ export function BranchesPage() {
             <FormField label="Address">
               <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </FormField>
+            <FormField label="Location" hint="Latitude, longitude — in Google Maps, right-click the shop and click the numbers to copy them.">
+              <div className="flex gap-2">
+                <Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="24.8607, 67.0011" inputMode="decimal" aria-invalid={formLoc === undefined} />
+                <Button type="button" variant="outline" onClick={here} disabled={locating} title="Use this device’s location"><Crosshair className="size-4 sm:mr-1" /><span className="hidden sm:inline">{locating ? 'Locating…' : 'Here'}</span></Button>
+              </div>
+              {formLoc && <a className="text-xs text-accent hover:underline" href={mapUrl(formLoc[0], formLoc[1])} target="_blank" rel="noreferrer">Check on the map</a>}
+            </FormField>
             <div className="grid grid-cols-2 gap-3">
+              <FormField label="Opening date"><Input type="date" value={form.opening_date} onChange={(e) => setForm({ ...form, opening_date: e.target.value })} /></FormField>
               <FormField label="Phone"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></FormField>
-              <FormField label="Drug licence no."><Input value={form.licence_no} onChange={(e) => setForm({ ...form, licence_no: e.target.value })} /></FormField>
             </div>
+            <FormField label="Drug licence no."><Input value={form.licence_no} onChange={(e) => setForm({ ...form, licence_no: e.target.value })} /></FormField>
             <FormField label="Override price list">
               <NativeSelect className="w-full" value={form.price_list_id} onChange={(e) => setForm({ ...form, price_list_id: e.target.value })}>
                 <NativeSelectOption value="">None — main price list only</NativeSelectOption>

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\CashClosingController;
 use App\Http\Controllers\Api\CatalogImportController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\DayEndController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\GrnController;
 use App\Http\Controllers\Api\LabelController;
@@ -189,8 +190,12 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/cash-closing', [CashClosingController::class, 'show'])->middleware('permission:cash:close');
         Route::post('/cash-closing', [CashClosingController::class, 'store'])->middleware('permission:cash:close');
 
-        // Dashboard & reports (`?scope=all` needs reports:all-branches)
+        // Day-end summary (cashiers: their branch only)
+        Route::get('/reports/day-end', [DayEndController::class, 'show'])->middleware('permission:reports:view|cash:close');
+
+        // Dashboard & reports (`?branches=all|1,3`, see ReportBranches)
         Route::middleware('permission:reports:view')->group(function () {
+            Route::get('/reports/branches', [ReportController::class, 'branches']);
             Route::get('/dashboard', [ReportController::class, 'dashboard']);
             Route::get('/reports/sales', [ReportController::class, 'sales']);
             Route::get('/reports/stock-valuation', [ReportController::class, 'stockValuation']);

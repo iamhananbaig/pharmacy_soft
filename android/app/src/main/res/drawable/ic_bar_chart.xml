@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three bars (dashboard). Tinted by the view. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:pathData="M4,20V11h3.5v9H4zM10.25,20V4h3.5v16h-3.5zM16.5,20v-6.5H20V20h-3.5z" />
+</vector>

@@ -43,8 +43,10 @@ Pivot, primary key `(user_id, branch_id)`, both FKs `CASCADE` — the branches a
 | name | varchar(100) | |
 | type | enum store · warehouse, default store | `warehouse` reserved for a future central store |
 | address | varchar(255), null | |
+| latitude · longitude | decimal(10,7), null | where the shop is (both or neither) |
 | phone | varchar(30), null | |
 | licence_no | varchar(50), null | drug sale licence |
+| opening_date | date, null | when the branch opens / opened (set when it is created) |
 | price_list_id | → price_lists, null | RESTRICT; the branch's override list (never the main one) |
 | fbr_pos_id | varchar(50), null | FBR provision, unused yet |
 | fbr_enabled | bool, default 0 | FBR provision, unused yet |

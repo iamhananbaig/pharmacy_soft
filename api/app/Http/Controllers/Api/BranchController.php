@@ -66,6 +66,10 @@ class BranchController extends Controller
             'address' => ['sometimes', 'nullable', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'licence_no' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'opening_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            // Both or neither.
+            'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],
             // Override price list (never the main list — that one always applies underneath).
             'price_list_id' => ['sometimes', 'nullable', 'integer', Rule::exists('price_lists', 'id')->where('is_main', false)],
             'is_active' => ['sometimes', 'boolean'],

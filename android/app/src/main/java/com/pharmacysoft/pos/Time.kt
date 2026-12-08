@@ -5,7 +5,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** The canteen's clock: everything is shown in Asia/Karachi, whatever the device is set to. */
+/** The pharmacy's clock: everything is shown in Asia/Karachi, whatever the device is set to. */
 object Time {
     val KARACHI: TimeZone = TimeZone.getTimeZone("Asia/Karachi")
 

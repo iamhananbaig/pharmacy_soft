@@ -18,7 +18,8 @@ api/                               Laravel 13 (PHP 8.4+)
                                    manufacturers / categories), PriceList, CatalogImport, Label, Supplier, Stock,
                                    StockAdjustment, StockImport (opening stock), PurchaseOrder (+ short list), Grn,
                                    PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
-                                   Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports)
+                                   Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports),
+                                   DayEnd (day-end summary), Device
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
@@ -37,7 +38,8 @@ api/                               Laravel 13 (PHP 8.4+)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
                                    Gs1 (DataMatrix parsing), ExpiryDate (spreadsheet dates), SupplierLedger
-                                   (what a branch owes a supplier), CustomerLedger (balances + ageing), PaymentMethods
+                                   (what a branch owes a supplier), CustomerLedger (balances + ageing), PaymentMethods,
+                                   ReportBranches (which branches a report covers), CashDrawers (expected cash per drawer)
   app/Exceptions/                  BusinessRuleException (→ 422)
   bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
   config/jwt.php                   token lifetimes, cookie flag
@@ -53,11 +55,12 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
-                                   Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard),
+                                   Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard), DayEnd,
                                    Staff, Roles, Branches, Settings, Activity, Login, NotFound
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF)
   src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
   src/components/ProductDialog.tsx add / edit a product (Products page; quick-add of an unknown barcode on a GRN)
+  src/components/BranchFilter.tsx  + hooks/useBranchChoice.ts: one branch or several combined, for reports
   src/components/purchasing/       SupplierSelect, EditCell (save-on-blur table cells), PoBadge, PurchaseHistory
   src/components/sales/            CustomerPicker (F12), ItemHistorySheet (Ctrl+H), ReceiptDialog
   src/lib/escpos.ts  receiptPrint.ts ESC/POS receipt encoder; print via paired printer or the browser
@@ -67,7 +70,8 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    zxing-wasm lazily (self-hosted .wasm) — needs https:// or localhost
 android/                           Kotlin app (plain Views, no Compose) — see android/README.md: POS, sales,
                                    price & stock (+ batch corrections), receive goods, purchase orders + reorder,
-                                   opening stock counts. Quantities shown in packs (Inventory.kt `Packs`)
+                                   opening stock counts, dashboard and day end (Reports.kt). Quantities shown in packs
+                                   (Inventory.kt `Packs`)
 ```
 
 ## Commands

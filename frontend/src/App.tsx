@@ -41,6 +41,7 @@ const SupplierLedgerPage = lazy(() => import('@/pages/SupplierLedgerPage').then(
 const PosPage = lazy(() => import('@/pages/PosPage').then((m) => ({ default: m.PosPage })));
 const SalesPage = lazy(() => import('@/pages/SalesPage').then((m) => ({ default: m.SalesPage })));
 const VoidsPage = lazy(() => import('@/pages/VoidsPage').then((m) => ({ default: m.VoidsPage })));
+const DayEndPage = lazy(() => import('@/pages/DayEndPage').then((m) => ({ default: m.DayEndPage })));
 const CashClosingPage = lazy(() => import('@/pages/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
 const CustomersPage = lazy(() => import('@/pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
 const CustomerAccountPage = lazy(() => import('@/pages/CustomerAccountPage').then((m) => ({ default: m.CustomerAccountPage })));
@@ -70,6 +71,7 @@ export default function App() {
                 <Route path="sales" element={page('/sales', <SalesPage />)} />
                 <Route path="voids" element={page('/voids', <VoidsPage />)} />
                 <Route path="cash-closing" element={page('/cash-closing', <CashClosingPage />)} />
+                <Route path="day-end" element={page('/day-end', <DayEndPage />)} />
                 <Route path="customers" element={page('/customers', <CustomersPage />)} />
                 <Route path="customers/:id" element={page('/customers', <CustomerAccountPage />)} />
                 <Route path="receivables" element={page('/receivables', <ReceivablesPage />)} />

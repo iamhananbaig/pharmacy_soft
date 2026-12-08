@@ -143,6 +143,29 @@ class ReportService
             ->selectRaw('SUM(CASE WHEN (b.expiry_date IS NULL OR b.expiry_date >= ?) AND b.mrp IS NOT NULL THEN b.qty_on_hand * b.mrp ELSE 0 END) as mrp_value', [$today])
             ->get();
 
+        return $this->valueRows($rows, $group, $pricingBranch);
+    }
+
+    /**
+     * Stock value per branch: each branch priced at its own selling prices.
+     *
+     * @param  Collection<int, Branch>  $branches
+     */
+    public function stockValuationByBranch(Collection $branches): Collection
+    {
+        return $branches->map(function (Branch $b) {
+            $rows = $this->stockValuation('product', [$b->id], $b);
+
+            return [
+                'key' => $b->id, 'code' => $b->code, 'label' => "{$b->code} {$b->name}", 'products' => $rows->count(), 'sellable' => null, 'expired' => null,
+                ...collect(['cost_value', 'expired_value', 'mrp_value'])->mapWithKeys(fn ($k) => [$k => $rows->sum($k)])->all(),
+                'retail_value' => $rows->sum(fn ($r) => $r['retail_value'] ?? 0),
+            ];
+        })->sortByDesc('cost_value')->values();
+    }
+
+    private function valueRows(Collection $rows, string $group, ?Branch $pricingBranch): Collection
+    {
         // Selling price of one base unit, as the till would charge it.
         $baseUnits = ProductUnit::whereIn('product_id', $rows->pluck('product_id'))->where('is_active', true)->where('multiplier', 1)->get();
         $prices = $this->pricing->resolveMany($baseUnits, $pricingBranch);
@@ -259,7 +282,10 @@ class ReportService
         $sign = "CAST({$in} - (g.status = 'reversed' AND DATE(g.reversed_at) BETWEEN ? AND ?) AS SIGNED)";
         $sb = [$from, $to, $from, $to];
         $amount = 'ROUND(gi.quantity * COALESCE(gi.unit_cost, 0) * (1 - gi.discount_percent / 100))';
-        if ($group === 'supplier') {
+        if ($group === 'branch') {
+            $q->join('branches as br', 'br.id', '=', 'g.branch_id')->groupBy('g.branch_id', 'br.code', 'br.name')
+                ->select('g.branch_id as k', 'br.code')->selectRaw("CONCAT(br.code, ' ', br.name) as label");
+        } elseif ($group === 'supplier') {
             $q->join('suppliers as sp', 'sp.id', '=', 'g.supplier_id')->groupBy('g.supplier_id', 'sp.name')
                 ->select('g.supplier_id as k', 'sp.name as label');
         } else {

@@ -127,6 +127,66 @@ class ReportsTest extends TestCase
         $this->assertSame(-50400, $this->getJson('/api/v1/reports/purchases?group=supplier&'.$this->period(), $this->br1())->json('totals.amount'));
     }
 
+    public function test_branch_filter_picks_one_branch_or_several_combined(): void
+    {
+        [$br1, $br2] = [$this->branches['BR1']->id, $this->branches['BR2']->id];
+        $sales = fn (string $q, ?array $h = null) => $this->getJson("/api/v1/reports/sales?{$q}&".$this->period(), $h ?? $this->admin($this->branches['BR2']));
+
+        $this->assertSame(36300, $sales("group=day&branches={$br1}")->assertOk()->json('summary.net'));
+        $this->assertSame(0, $sales("group=day&branches={$br2}")->json('summary.net'));
+        $both = $sales("group=branch&branches={$br1},{$br2}")->assertOk();
+        $this->assertSame([36300, 1], [$both->json('summary.net'), count($both->json('rows'))]);
+        $this->assertSame(36300, $sales('group=day&branches=all')->json('summary.net'));
+        $sales('group=day&branches=1,x')->assertStatus(422);
+
+        // Stock and purchases split by branch, each branch at its own prices.
+        $v = $this->getJson('/api/v1/reports/stock-valuation?group=branch&branches=all', $this->br1())->assertOk();
+        $this->assertSame(['BR1', 62000, 79200], [$v->json('rows.0.code'), $v->json('rows.0.cost_value'), $v->json('rows.0.retail_value')]);
+        $this->getJson('/api/v1/reports/purchases?group=branch&branches=all&'.$this->period(), $this->br1())->assertOk();
+
+        // A manager sees only their own branch.
+        $manager = $this->makeUser(['branch-manager'], ['BR1']);
+        $h = $this->bearer($manager['token'], $this->branches['BR1']);
+        $this->assertSame(['BR1'], array_column($this->getJson('/api/v1/reports/branches', $h)->assertOk()->json('branches'), 'code'));
+        $this->assertSame(36300, $sales("group=day&branches={$br1}", $h)->assertOk()->json('summary.net'));
+        $sales("group=day&branches={$br2}", $h)->assertForbidden();
+        $sales("group=day&branches={$br1},{$br2}", $h)->assertForbidden();
+        $sales('group=day&branches=all', $h)->assertForbidden();
+        $this->assertGreaterThan(1, count($this->getJson('/api/v1/reports/branches', $this->br1())->json('branches')));
+    }
+
+    public function test_day_end_summary(): void
+    {
+        $d = $this->getJson('/api/v1/reports/day-end', $this->br1())->assertOk();
+        $this->assertSame([true, 1, 39600, 3300, 36300, 8800, 1], [
+            $d->json('is_today'), $d->json('sales.bills'), $d->json('sales.gross'), $d->json('sales.returns'), $d->json('sales.net'), $d->json('sales.profit'), $d->json('sales.returns_count'),
+        ]);
+        $this->assertSame(['cash', 36300], [$d->json('payments.0.method'), $d->json('payments.0.net')]);
+        // One drawer, not counted yet: Rs 396 taken, Rs 33 paid back.
+        $this->assertSame([36300, 1, 0, 36300], [$d->json('cash.expected'), $d->json('cash.drawers'), $d->json('cash.closed'), $d->json('cash.not_counted')]);
+        $this->assertSame([false, 36300], [$d->json('drawers.0.closed'), $d->json('drawers.0.expected_cash')]);
+        $this->assertSame([0, 0], [$d->json('purchases.received_count'), $d->json('stock.adjustments')]);
+        $this->assertSame([], $d->json('by_branch'));
+
+        // Counted Rs 1,000 float + Rs 360: Rs 3 short.
+        $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $d->json('drawers.0.user_id'), 'counted_cash' => 136000, 'opening_float' => 100000], $this->br1())->assertOk();
+        $d = $this->getJson('/api/v1/reports/day-end', $this->br1())->assertOk();
+        $this->assertSame([1, 136000, -300, 0], [$d->json('cash.closed'), $d->json('cash.counted'), $d->json('cash.variance'), $d->json('cash.not_counted')]);
+
+        // All branches: one row each.
+        $all = $this->getJson('/api/v1/reports/day-end?branches=all', $this->br1())->assertOk();
+        $this->assertSame(36300, $all->json('sales.net'));
+        $this->assertSame(36300, collect($all->json('by_branch'))->firstWhere('code', 'BR1')['net']);
+
+        // Yesterday was empty; tomorrow can't be asked for.
+        $this->assertSame(0, $this->getJson('/api/v1/reports/day-end?date='.today()->subDay()->toDateString(), $this->br1())->json('sales.net'));
+        $this->getJson('/api/v1/reports/day-end?date='.today()->addDay()->toDateString(), $this->br1())->assertStatus(422);
+
+        // Without cost permission there's no profit or stock loss; cashiers can't see it.
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $this->getJson('/api/v1/reports/day-end', $this->bearer($cashier['token'], $this->branches['BR1']))->assertForbidden();
+    }
+
     public function test_permissions(): void
     {
         $manager = $this->makeUser(['branch-manager'], ['BR1']);

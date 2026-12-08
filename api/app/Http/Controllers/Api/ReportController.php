@@ -12,14 +12,15 @@ use App\Models\VoidRequest;
 use App\Services\ReportService;
 use App\Support\CustomerLedger;
 use App\Support\PaymentMethods;
+use App\Support\ReportBranches;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
- * Dashboard and reports (`reports:view`) for the active branch 🏬, or every branch with
- * `?scope=all` (`reports:all-branches`). Costs and profit only with `stock:view-cost`.
+ * Dashboard and reports (`reports:view`) for the active branch 🏬, or the branches in
+ * `?branches=all|1,3` (see ReportBranches) — figures are combined; `group=branch` splits them. Costs and profit only with `stock:view-cost`.
  * Money in paisa, quantities in base units. Dates are inclusive (Y-m-d).
  */
 class ReportController extends Controller
@@ -89,13 +90,15 @@ class ReportController extends Controller
         ];
     }
 
-    /** `?group=product|category|manufacturer` → rows with sellable / expired qty and value at cost, MRP and selling price. Needs `stock:view-cost`. */
+    /** `?group=product|category|manufacturer|branch` → rows with sellable / expired qty and value at cost, MRP and selling price. Needs `stock:view-cost`. */
     public function stockValuation(Request $request): array
     {
-        $group = $request->validate(['group' => ['nullable', Rule::in(['product', 'category', 'manufacturer'])]])['group'] ?? 'product';
+        $group = $request->validate(['group' => ['nullable', Rule::in(['product', 'category', 'manufacturer', 'branch'])]])['group'] ?? 'product';
         abort_unless($request->user()->can('stock:view-cost'), 403, 'Stock value needs the “See cost prices” permission.');
         [$ids, $branches] = $this->scope($request);
-        $rows = $this->reports->stockValuation($group, $ids, $branches->count() === 1 ? $branches->first() : null);
+        $rows = $group === 'branch'
+            ? $this->reports->stockValuationByBranch($branches)
+            : $this->reports->stockValuation($group, $ids, $branches->count() === 1 ? $branches->first() : null);
 
         return [
             'rows' => $rows,
@@ -118,10 +121,10 @@ class ReportController extends Controller
         ];
     }
 
-    /** `?from&to&group=supplier|product` → posted GRNs by invoice date. Needs `purchases:view`. */
+    /** `?from&to&group=supplier|product|branch` → posted GRNs by invoice date. Needs `purchases:view`. */
     public function purchases(Request $request): array
     {
-        $data = $request->validate([...$this->periodRules(), 'group' => ['required', Rule::in(['supplier', 'product'])]]);
+        $data = $request->validate([...$this->periodRules(), 'group' => ['required', Rule::in(['supplier', 'product', 'branch'])]]);
         abort_unless($request->user()->can('purchases:view'), 403);
         [$ids] = $this->scope($request);
         $rows = $this->reports->purchasesBy($data['group'], $ids, $data['from'], $data['to']);
@@ -182,20 +185,26 @@ class ReportController extends Controller
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'scope' => ['nullable', Rule::in(['branch', 'all'])],
+            'branches' => ['nullable', 'string', 'max:200'],
         ];
     }
 
     /** @return array{0: int[], 1: Collection<int, Branch>} */
     private function scope(Request $request): array
     {
-        if ($request->input('scope') === 'all') {
-            abort_unless($request->user()->can('reports:all-branches'), 403, 'All-branch reports need the “reports for all branches” permission.');
-            $branches = Branch::where('is_active', true)->orderBy('code')->get();
+        $branches = ReportBranches::resolve($request);
 
-            return [$branches->pluck('id')->all(), $branches];
-        }
-        $branch = $request->attributes->get('branch');
+        return [$branches->pluck('id')->all(), $branches];
+    }
 
-        return [[$branch->id], collect([$branch])];
+    /** Branches this user can pick in the report filter. */
+    public function branches(Request $request): array
+    {
+        $active = $request->attributes->get('branch');
+
+        return [
+            'active_id' => $active->id,
+            'branches' => ReportBranches::allowed($request)->map(fn (Branch $b) => ['id' => $b->id, 'code' => $b->code, 'name' => $b->name])->values(),
+        ];
     }
 }
