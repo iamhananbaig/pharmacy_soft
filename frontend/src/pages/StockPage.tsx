@@ -82,7 +82,7 @@ export function StockPage() {
                     <StatusBadge status={STOCK_STATUS[r.status].label} variant={STOCK_STATUS[r.status].variant} />
                   </div>
                   <div className="text-sm">{qtyText(r.sellable, r.units)}</div>
-                  <div className="text-xs text-muted-foreground">{r.next_expiry && <>Next expiry <ExpiryText date={r.next_expiry} /> · </>}{r.rack && `Rack ${r.rack}`}</div>
+                  <div className="text-xs text-muted-foreground">{r.next_expiry && <>Next expiry <ExpiryText date={r.next_expiry} /> · </>}{r.rack && `Location ${r.rack}`}</div>
                 </button>
               </li>
             ))}
@@ -95,7 +95,7 @@ export function StockPage() {
                   <TableHead>Sellable</TableHead>
                   <TableHead>Min level</TableHead>
                   <TableHead>Next expiry</TableHead>
-                  <TableHead>Rack</TableHead>
+                  <TableHead>Location</TableHead>
                   {canCost && <TableHead className="text-right">Value</TableHead>}
                   <TableHead>Status</TableHead>
                 </TableRow>

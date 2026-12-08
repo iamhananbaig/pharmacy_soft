@@ -46,7 +46,7 @@ export interface GrnLine {
   id: number; product: LineProduct; unit: UnitRef; purchase_order_item_id: number | null;
   batch_no: string; expiry_date: string | null;
   quantity: number; bonus_qty: number; unit_cost: number | null; discount_percent: number; mrp: number | null;
-  amount: number; base_cost: number | null; batch_id: number | null;
+  amount: number; base_cost: number | null; batch_id: number | null; rack: string | null;
   errors: string[]; warnings: string[];
 }
 export interface Grn extends GrnSummary {

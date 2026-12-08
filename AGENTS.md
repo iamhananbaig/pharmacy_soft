@@ -17,23 +17,27 @@ api/                               Laravel 13 (PHP 8.4+)
   app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog, Product, Lookup (generics /
                                    manufacturers / categories), PriceList, CatalogImport, Label, Supplier, Stock,
                                    StockAdjustment, StockImport (opening stock), PurchaseOrder (+ short list), Grn,
-                                   PurchaseReturn, SupplierAccount (balances, ledger, payments)
+                                   PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
+                                   Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
                                    Product, ProductUnit, ProductBarcode, Generic, Manufacturer, Category,
                                    Supplier, PriceList, PriceListItem, Batch, StockMovement, BranchProduct,
                                    StockAdjustment, StockImport, StockImportRow, SupplierProduct, PurchaseOrder(+Item),
-                                   Grn, GrnItem, PurchaseReturn(+Item), SupplierPayment, SupplierLedgerEntry
+                                   Grn, GrnItem, PurchaseReturn(+Item), SupplierPayment, SupplierLedgerEntry, Customer,
+                                   CustomerContact, Sale, SaleItem, SaleItemBatch, SalePayment, SaleReturn(+Item),
+                                   VoidRequest, CustomerLedgerEntry, CustomerPayment, CashClosing, FiscalSubmission
   app/Services/                    ProductService (units + barcodes), PricingService (price resolution),
                                    CatalogImportService (distributor lists), StockService (every stock change),
                                    StockImportService (opening stock), ProductFinder (barcode / GS1 / code),
                                    PurchaseOrderService (POs + reorder suggestions), GrnService (receiving),
-                                   PurchaseReturnService
+                                   PurchaseReturnService, SaleService (quote + sell), SaleReturnService, VoidService,
+                                   Fiscal/ (FiscalProvider, NoopFiscalProvider — bound in AppServiceProvider)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
                                    Gs1 (DataMatrix parsing), ExpiryDate (spreadsheet dates), SupplierLedger
-                                   (what a branch owes a supplier)
+                                   (what a branch owes a supplier), CustomerLedger (balances + ageing), PaymentMethods
   app/Exceptions/                  BusinessRuleException (→ 422)
   bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
   config/jwt.php                   token lifetimes, cookie flag
@@ -48,12 +52,17 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/pages/                       Home (stock alerts), StockCheck, Stock, Expiry, StockLevels, Adjustments,
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
-                                   PurchaseReturns, SupplierBalances + SupplierLedger,
+                                   PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
+                                   Customers + CustomerAccount, Receivables, TillSettings,
                                    Staff, Roles, Branches, Settings, Activity, Login, NotFound
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF)
   src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
   src/components/ProductDialog.tsx add / edit a product (Products page; quick-add of an unknown barcode on a GRN)
   src/components/purchasing/       SupplierSelect, EditCell (save-on-blur table cells), PoBadge, PurchaseHistory
+  src/components/sales/            CustomerPicker (F12), ItemHistorySheet (Ctrl+H), ReceiptDialog
+  src/lib/escpos.ts  receiptPrint.ts ESC/POS receipt encoder; print via paired printer or the browser
+  src/services/printer.ts          Web Bluetooth / Web Serial printers (from mess_soft) + PrinterConnectPanel, SlipPreview
+  src/hooks/useScanListener.ts     barcode scans caught wherever the focus is
 ```
 
 ## Commands
@@ -95,6 +104,11 @@ OpenAPI docs: http://localhost:8000/api/docs.
   PO received qty, supplier's last price, supplier ledger — one transaction). Cost per base
   unit spreads the paid amount over paid + **bonus** units. What a branch owes a supplier
   is only ever written through `SupplierLedger::post` (append-only, signed).
+- **Sales**: only `SaleService` sells. The till sends unit + qty (+ discount %, scanned
+  batch); the server prices (PricingService), picks batches FEFO, checks credit and writes
+  stock, payments and the customer ledger in one transaction. `client_ref` makes `POST
+  /sales` (and returns) safe to retry. Receipt layout lives in `frontend/src/lib/escpos.ts`
+  — the Android app will port it; change both together.
 - **Audit**: sensitive changes go through `Activity::log()` with before → after.
 
 ## Auth in one paragraph

@@ -183,9 +183,9 @@ export function PurchaseOrderPage() {
                           {l.product.units.map((u) => <NativeSelectOption key={u.id} value={String(u.id)}>{u.name} ×{u.multiplier}</NativeSelectOption>)}
                         </NativeSelect>
                       </TableCell>
-                      <TableCell><Input className="h-8 w-20 text-right" inputMode="numeric" value={l.quantity} onChange={(e) => edit(l.key, { quantity: e.target.value })} /></TableCell>
-                      <TableCell><Input className="h-8 w-16 text-right" inputMode="numeric" value={l.bonus} onChange={(e) => edit(l.key, { bonus: e.target.value })} /></TableCell>
-                      <TableCell><Input className="h-8 w-24 text-right" inputMode="decimal" value={l.cost} placeholder="Last price" onChange={(e) => edit(l.key, { cost: e.target.value })} /></TableCell>
+                      <TableCell className="text-right"><Input className="h-8 w-20 text-right" inputMode="numeric" value={l.quantity} onChange={(e) => edit(l.key, { quantity: e.target.value })} /></TableCell>
+                      <TableCell className="text-right"><Input className="h-8 w-16 text-right" inputMode="numeric" value={l.bonus} onChange={(e) => edit(l.key, { bonus: e.target.value })} /></TableCell>
+                      <TableCell className="text-right"><Input className="h-8 w-24 text-right" inputMode="decimal" value={l.cost} placeholder="Last price" onChange={(e) => edit(l.key, { cost: e.target.value })} /></TableCell>
                     </>
                   ) : (
                     <>

@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Auth\JwtGuard;
 use App\Models\User;
+use App\Services\Fiscal\FiscalProvider;
+use App\Services\Fiscal\NoopFiscalProvider;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
@@ -19,6 +21,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // FBR provision: swap for the real provider when integrating (§5 of PLAN.md).
+        $this->app->bind(FiscalProvider::class, NoopFiscalProvider::class);
         // Docs live under /api/docs instead of Scramble's /docs/api (see boot()).
         Scramble::ignoreDefaultRoutes();
     }

@@ -17,7 +17,7 @@ import { ExpiryText } from '@/components/ExpiryText';
 import { Pager } from '@/components/Pager';
 import { Trash } from '@phosphor-icons/react';
 
-interface ExpiryRow extends BatchRow { product: { id: number; code: string; name: string; units: { name: string; multiplier: number }[] } }
+interface ExpiryRow extends BatchRow { rack: string | null; product: { id: number; code: string; name: string; units: { name: string; multiplier: number }[] } }
 
 /** Batches expiring soon or already expired, soonest first; expired / near-expiry stock can be written off. */
 export function ExpiryPage() {
@@ -81,7 +81,7 @@ export function ExpiryPage() {
             <TableHeader>
               <TableRow>
                 {canWriteOff && <TableHead className="w-8" />}
-                <TableHead>Product</TableHead><TableHead>Batch</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead>
+                <TableHead>Product</TableHead><TableHead>Location</TableHead><TableHead>Batch</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead>
                 {canCost && <TableHead className="text-right">Value</TableHead>}
               </TableRow>
             </TableHeader>
@@ -90,6 +90,7 @@ export function ExpiryPage() {
                 <TableRow key={b.id} className={b.expired ? 'bg-destructive/5' : ''}>
                   {canWriteOff && <TableCell><input type="checkbox" className="size-4" checked={selected.includes(b.id)} onChange={() => toggle(b.id)} aria-label="Select" /></TableCell>}
                   <TableCell><div className="font-medium text-sm">{b.product.name}</div><div className="text-xs text-muted-foreground">{b.product.code}</div></TableCell>
+                  <TableCell className="text-sm">{b.rack ?? '—'}</TableCell>
                   <TableCell className="text-sm">{b.batch_no || '—'}</TableCell>
                   <TableCell className="text-sm whitespace-nowrap"><ExpiryText date={b.expiry_date} days={b.days_left} /></TableCell>
                   <TableCell className="text-right text-sm">{packBreakdown(b.qty_on_hand, b.product.units)}</TableCell>

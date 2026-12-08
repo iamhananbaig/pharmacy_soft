@@ -219,6 +219,8 @@ class StockController extends Controller
         $until = today()->addDays($request->integer('within', max($this->windows())))->toDateString();
         $search = trim((string) $request->input('search'));
 
+        $racks = BranchProduct::where('branch_id', $branch->id)->whereNotNull('rack')->pluck('rack', 'product_id');
+
         return Batch::with(['product.units' => fn ($q) => $q->where('is_active', true)])
             ->where('branch_id', $branch->id)->where('qty_on_hand', '>', 0)
             ->whereNotNull('expiry_date')->where('expiry_date', '<=', $until)
@@ -228,6 +230,7 @@ class StockController extends Controller
             ->paginate($request->integer('per_page', 50))
             ->through(fn (Batch $b) => [
                 ...$this->batchRow($b, $canCost),
+                'rack' => $racks[$b->product_id] ?? null,
                 'product' => [
                     'id' => $b->product->id, 'code' => $b->product->code, 'name' => $b->product->displayName(),
                     'units' => $b->product->units->map(fn ($u) => ['name' => $u->name, 'multiplier' => $u->multiplier])->values(),

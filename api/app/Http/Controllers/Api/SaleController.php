@@ -1,0 +1,274 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\Setting;
+use App\Models\VoidRequest;
+use App\Services\SaleReturnService;
+use App\Services\SaleService;
+use App\Services\VoidService;
+use App\Support\PaymentMethods;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Sales of the active branch 🏬. Without `sales:view` a user sees only their own sales.
+ * Money in paisa.
+ */
+class SaleController extends Controller
+{
+    public function __construct(private readonly SaleService $sales) {}
+
+    /** Paginated, newest first. `?search` (invoice no., patient) `&date=Y-m-d&user_id&customer_id&status=voided|returned`. */
+    public function index(Request $request)
+    {
+        $request->validate([
+            'search' => ['nullable', 'string', 'max:50'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'user_id' => ['nullable', 'integer'],
+            'customer_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'in:voided,returned,credit'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
+        ]);
+        $user = $request->user();
+        $search = trim((string) $request->input('search'));
+
+        return Sale::with(['cashier:id,name', 'customer:id,code,name', 'payments'])->withCount(['items', 'returns'])
+            ->where('branch_id', $this->branch($request)->id)
+            ->when(! $user->can('sales:view'), fn ($q) => $q->where('user_id', $user->id))
+            ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->user_id))
+            ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', $request->customer_id))
+            ->when($request->filled('date'), fn ($q) => $q->whereDate('created_at', $request->date))
+            ->when($request->filled('from'), fn ($q) => $q->where('created_at', '>=', $request->from))
+            ->when($request->filled('to'), fn ($q) => $q->where('created_at', '<', date('Y-m-d', strtotime($request->to.' +1 day'))))
+            ->when($request->status === 'voided', fn ($q) => $q->whereNotNull('voided_at'))
+            ->when($request->status === 'returned', fn ($q) => $q->has('returns'))
+            ->when($request->status === 'credit', fn ($q) => $q->where('credit_amount', '>', 0))
+            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('number', 'like', "%{$search}%")->orWhere('patient_name', 'like', "%{$search}%")))
+            ->orderByDesc('id')
+            ->paginate($request->integer('per_page', 25))
+            ->through(fn (Sale $s) => $this->summary($s));
+    }
+
+    /** Price the cart without selling (the till calls this as lines change): same `items`, `customer_id?`. */
+    public function quote(Request $request): array
+    {
+        $data = $request->validate([
+            'customer_id' => ['nullable', 'integer'],
+            ...$this->itemRules(),
+        ]);
+        $customer = ! empty($data['customer_id']) ? Customer::with('priceList')->find($data['customer_id']) : null;
+
+        return $this->sales->quote($this->branch($request), $request->user(), $data['items'], $customer);
+    }
+
+    /**
+     * Sell. `{ client_ref (uuid), items: [{ product_unit_id, quantity, discount_percent?, batch_id? }],
+     * customer_id?, customer_contact_id?, patient_name?, doctor_name?, reference?, notes?,
+     * payments?: [{ method, amount, reference? }] (default: all cash), amount_received?, credit_override? }`
+     * → 201 the sale (200 with the original if `client_ref` was already used).
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'client_ref' => ['required', 'uuid'],
+            ...$this->itemRules(),
+            'customer_id' => ['nullable', 'integer'],
+            'customer_contact_id' => ['nullable', 'integer'],
+            'patient_name' => ['nullable', 'string', 'max:100'],
+            'doctor_name' => ['nullable', 'string', 'max:100'],
+            'reference' => ['nullable', 'string', 'max:50'],
+            'notes' => ['nullable', 'string', 'max:255'],
+            'payments' => ['nullable', 'array', 'max:6'],
+            'payments.*.method' => ['required', 'string', 'max:20'],
+            'payments.*.amount' => ['required', 'integer', 'min:1'],
+            'payments.*.reference' => ['nullable', 'string', 'max:100'],
+            'amount_received' => ['nullable', 'integer', 'min:0'],
+            'credit_override' => ['nullable', 'boolean'],
+        ]);
+        ['sale' => $sale, 'replayed' => $replayed] = $this->sales->create($this->branch($request), $request->user(), $data);
+
+        return response()->json([...$this->detail($sale, $request), 'replayed' => $replayed], $replayed ? 200 : 201);
+    }
+
+    public function show(Request $request, Sale $sale): array
+    {
+        $this->own($request, $sale);
+
+        return $this->detail($sale, $request);
+    }
+
+    /** By invoice number (scanned from the receipt): `?number=` → the sale. */
+    public function find(Request $request): array
+    {
+        $number = trim((string) $request->validate(['number' => ['required', 'string', 'max:30']])['number']);
+        $sale = Sale::where('branch_id', $this->branch($request)->id)->where('number', $number)->first()
+            ?? abort(response()->json(['message' => "No sale {$number} at this branch."], 404));
+        $this->own($request, $sale);
+
+        return $this->detail($sale, $request);
+    }
+
+    /** Everything the printed receipt needs, ready to print (web and Android print the same). */
+    public function receipt(Request $request, Sale $sale): array
+    {
+        $this->own($request, $sale);
+        $sale->load(['items.product', 'items.unit', 'items.batches.batch', 'payments', 'cashier:id,name', 'customer', 'contact', 'branch']);
+        $general = Setting::get('general');
+
+        return [
+            'pharmacy_name' => $general['pharmacy_name'],
+            'branch' => ['name' => $sale->branch->name, 'address' => $sale->branch->address ?: $general['address'], 'phone' => $sale->branch->phone ?: $general['phone'], 'licence_no' => $sale->branch->licence_no],
+            'number' => $sale->number,
+            'date' => $sale->created_at->format('d-M-Y'),
+            'time' => $sale->created_at->format('h:i A'),
+            'cashier' => $sale->cashier->name,
+            'customer' => $sale->customer ? "{$sale->customer->name} ({$sale->customer->code})".($sale->contact ? " · {$sale->contact->name}" : '') : null,
+            'patient_name' => $sale->patient_name,
+            'doctor_name' => $sale->doctor_name,
+            'items' => $sale->items->map(fn (SaleItem $i) => [
+                'name' => $i->product->displayName(),
+                'quantity' => $i->quantity,
+                'unit' => $i->unit->name,
+                'rate' => $i->unit_price,
+                'discount_percent' => (float) $i->discount_percent,
+                'amount' => $i->total,
+                'batch' => $i->batches->map(fn ($b) => trim(($b->batch->batch_no ?: '').($b->batch->expiry_date ? ' exp '.$b->batch->expiry_date->format('m/y') : '')))->filter()->unique()->implode(', ') ?: null,
+            ])->values(),
+            'subtotal' => $sale->subtotal,
+            'discount_total' => $sale->discount_total,
+            'tax_total' => $sale->tax_total,
+            'rounding' => $sale->rounding,
+            'total' => $sale->total,
+            'payments' => $sale->payments->map(fn ($p) => ['label' => PaymentMethods::label($p->method), 'amount' => $p->amount, 'reference' => $p->reference])->values(),
+            'amount_received' => $sale->amount_received,
+            'change' => $sale->change,
+            'voided' => $sale->voided_at !== null,
+            'fiscal_invoice_no' => $sale->fiscal_invoice_no,
+            'settings' => Setting::get('receipt'),
+        ];
+    }
+
+    /** Return items: `{ client_ref?, reason?, refund_method?, items: [{ sale_item_id, base_qty }] }` (`sales:return`) → 201 */
+    public function storeReturn(Request $request, Sale $sale, SaleReturnService $returns): JsonResponse
+    {
+        abort_if($sale->branch_id !== $this->branch($request)->id, 404);
+        $data = $request->validate([
+            'client_ref' => ['nullable', 'uuid'],
+            'reason' => ['nullable', 'string', 'max:255'],
+            'refund_method' => ['nullable', 'string', 'max:20'],
+            'items' => ['required', 'array', 'min:1', 'max:200'],
+            'items.*.sale_item_id' => ['required', 'integer'],
+            'items.*.base_qty' => ['required', 'integer', 'min:1'],
+        ]);
+        ['return' => $return, 'replayed' => $replayed] = $returns->create($sale, $this->branch($request), $request->user(), $data);
+
+        return response()->json([
+            'id' => $return->id, 'number' => $return->number, 'total' => $return->total, 'refund_method' => $return->refund_method,
+            'sale' => $this->detail($sale->refresh(), $request),
+        ], $replayed ? 200 : 201);
+    }
+
+    /** Ask for the sale to be voided: `{ reason }` → 201 the request (approved at once for `sales:void-approve`). */
+    public function requestVoid(Request $request, Sale $sale, VoidService $voids): JsonResponse
+    {
+        $this->own($request, $sale);
+        $reason = trim($request->validate(['reason' => ['required', 'string', 'min:3', 'max:255']])['reason']);
+        $void = $voids->request($sale, $request->user(), $reason);
+
+        return response()->json(['id' => $void->id, 'status' => $void->status, 'sale' => $this->detail($sale->refresh(), $request)], 201);
+    }
+
+    private function itemRules(): array
+    {
+        return [
+            'items' => ['required', 'array', 'min:1', 'max:200'],
+            'items.*.product_unit_id' => ['required', 'integer'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'items.*.discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'items.*.batch_id' => ['nullable', 'integer'],
+        ];
+    }
+
+    private function summary(Sale $s): array
+    {
+        return [
+            'id' => $s->id,
+            'number' => $s->number,
+            'created_at' => $s->created_at,
+            'cashier' => $s->cashier?->name,
+            'customer' => $s->customer ? ['id' => $s->customer->id, 'code' => $s->customer->code, 'name' => $s->customer->name] : null,
+            'patient_name' => $s->patient_name,
+            'items' => $s->items_count ?? $s->items->count(),
+            'total' => $s->total,
+            'credit_amount' => $s->credit_amount,
+            'payment' => $s->payments->map(fn ($p) => PaymentMethods::label($p->method))->implode(' + ') ?: '—',
+            'voided_at' => $s->voided_at,
+            'has_returns' => ($s->returns_count ?? $s->returns()->count()) > 0,
+        ];
+    }
+
+    private function detail(Sale $s, Request $request): array
+    {
+        $canCost = $request->user()->can('stock:view-cost');
+        $s->load(['cashier:id,name', 'customer', 'contact', 'payments', 'items.product', 'items.unit', 'items.batches.batch', 'returns.user:id,name', 'voidRequests.requester:id,name', 'voidRequests.reviewer:id,name']);
+        $pending = $s->voidRequests->firstWhere('status', VoidRequest::PENDING);
+
+        return [
+            ...$this->summary($s),
+            'customer' => $s->customer ? ['id' => $s->customer->id, 'code' => $s->customer->code, 'name' => $s->customer->name] : null,
+            'contact' => $s->contact ? ['id' => $s->contact->id, 'name' => $s->contact->name] : null,
+            'doctor_name' => $s->doctor_name,
+            'reference' => $s->reference,
+            'notes' => $s->notes,
+            'subtotal' => $s->subtotal,
+            'discount_total' => $s->discount_total,
+            'tax_total' => $s->tax_total,
+            'rounding' => $s->rounding,
+            'amount_received' => $s->amount_received,
+            'change' => $s->change,
+            'payments' => $s->payments->map(fn ($p) => ['method' => $p->method, 'label' => PaymentMethods::label($p->method), 'amount' => $p->amount, 'reference' => $p->reference])->values(),
+            'fiscal_status' => $s->fiscal_status,
+            'fiscal_invoice_no' => $s->fiscal_invoice_no,
+            'lines' => $s->items->map(fn (SaleItem $i) => [
+                'id' => $i->id,
+                'product' => ['id' => $i->product->id, 'code' => $i->product->code, 'name' => $i->product->displayName()],
+                'unit' => ['id' => $i->unit->id, 'name' => $i->unit->name, 'multiplier' => $i->unit->multiplier],
+                'quantity' => $i->quantity,
+                'base_qty' => $i->base_qty,
+                'returned_qty' => $i->returned_qty,
+                'unit_price' => $i->unit_price,
+                'price_source' => $i->price_source,
+                'discount_percent' => (float) $i->discount_percent,
+                'discount_amount' => $i->discount_amount,
+                'tax_amount' => $i->tax_amount,
+                'total' => $i->total,
+                'cost' => $canCost ? $i->cost : null,
+                'above_mrp' => $i->above_mrp,
+                'batches' => $i->batches->map(fn ($b) => ['batch_no' => $b->batch->batch_no, 'expiry_date' => $b->batch->expiry_date?->toDateString(), 'qty' => $b->qty, 'returned_qty' => $b->returned_qty])->values(),
+            ])->values(),
+            'returns' => $s->returns->map(fn ($r) => ['id' => $r->id, 'number' => $r->number, 'total' => $r->total, 'refund_method' => $r->refund_method, 'reason' => $r->reason, 'user' => $r->user->name, 'created_at' => $r->created_at])->values(),
+            'void_request' => $pending ? ['id' => $pending->id, 'reason' => $pending->reason, 'requested_by' => $pending->requester->name, 'created_at' => $pending->created_at] : null,
+            'voided_by' => $s->voided_at ? $s->voidRequests->firstWhere('status', VoidRequest::APPROVED)?->reviewer?->name : null,
+        ];
+    }
+
+    /** Another branch's sale → 404; someone else's sale without `sales:view` → 403. */
+    private function own(Request $request, Sale $sale): void
+    {
+        abort_if($sale->branch_id !== $this->branch($request)->id, 404);
+        abort_if($sale->user_id !== $request->user()->id && ! $request->user()->can('sales:view') && ! $request->user()->can('sales:return'), 403);
+    }
+
+    private function branch(Request $request): Branch
+    {
+        return $request->attributes->get('branch');
+    }
+}

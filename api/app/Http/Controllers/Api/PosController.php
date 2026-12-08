@@ -1,0 +1,109 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Batch;
+use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\Product;
+use App\Models\ProductBarcode;
+use App\Services\PricingService;
+use App\Services\ProductFinder;
+use App\Support\Barcode;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * What the till needs to find products fast, in the active branch 🏬 (`sales:create`):
+ * lean rows with this branch's (or the customer's) price per pack and the sellable stock.
+ */
+class PosController extends Controller
+{
+    public function __construct(private readonly PricingService $pricing) {}
+
+    /** `?q=` name, generic, code or barcode; `?customer_id` for corporate prices. Up to 20 rows, in stock first. */
+    public function search(Request $request): array
+    {
+        $data = $request->validate(['q' => ['required', 'string', 'min:2', 'max:100'], 'customer_id' => ['nullable', 'integer']]);
+        $q = trim($data['q']);
+        $branch = $this->branch($request);
+        $products = Product::with(['units' => fn ($u) => $u->where('is_active', true), 'generic', 'manufacturer'])
+            ->where('is_active', true)
+            ->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('code', $q)
+                ->orWhereHas('generic', fn ($g) => $g->where('name', 'like', "%{$q}%"))
+                ->orWhereIn('id', ProductBarcode::whereIn('barcode', Barcode::candidates($q))->select('product_id')))
+            ->orderBy('name')->orderBy('strength')->limit(60)->get();
+
+        $rows = $this->rows($products, $branch, $this->customer($request), $request->user()->can('stock:view-cost'));
+
+        return ['items' => $rows->sortByDesc(fn ($r) => $r['sellable'] > 0)->take(20)->values()];
+    }
+
+    /**
+     * A scan: `?code=` barcode / GS1 / product code (`?customer_id`). → the row + `product_unit_id`
+     * (the pack scanned), `gs1`, and `batch` when the 2D code names a batch held here. 404 unknown.
+     */
+    public function lookup(Request $request, ProductFinder $finder): array
+    {
+        $data = $request->validate(['code' => ['required', 'string', 'max:120'], 'customer_id' => ['nullable', 'integer']]);
+        $branch = $this->branch($request);
+        $found = $finder->find($data['code']) ?? abort(response()->json(['message' => 'No product with this barcode or code.'], 404));
+        $product = $found['product']->load(['units' => fn ($u) => $u->where('is_active', true), 'generic', 'manufacturer']);
+        $row = $this->rows(collect([$product]), $branch, $this->customer($request), $request->user()->can('stock:view-cost'))->first();
+
+        $batch = null;
+        if ($found['gs1']['batch_no'] ?? null) {
+            $b = Batch::where('branch_id', $branch->id)->where('product_id', $product->id)->where('batch_no', $found['gs1']['batch_no'])
+                ->when($found['gs1']['expiry_date'], fn ($q, $e) => $q->whereDate('expiry_date', $e))->first();
+            $batch = $b ? ['id' => $b->id, 'batch_no' => $b->batch_no, 'expiry_date' => $b->expiry_date?->toDateString(), 'qty_on_hand' => $b->qty_on_hand, 'expired' => $b->isExpired()] : null;
+        }
+
+        return [...$row, 'product_unit_id' => $found['unit']?->id, 'gs1' => $found['gs1'], 'batch' => $batch];
+    }
+
+    /** @return Collection<int, array> */
+    private function rows(Collection $products, Branch $branch, ?Customer $customer, bool $canCost): Collection
+    {
+        if ($products->isEmpty()) {
+            return collect();
+        }
+        $today = today()->toDateString();
+        $stock = DB::table('batches')->where('branch_id', $branch->id)->whereIn('product_id', $products->pluck('id'))
+            ->where('qty_on_hand', '>', 0)->where(fn ($q) => $q->whereNull('expiry_date')->orWhere('expiry_date', '>=', $today))
+            ->groupBy('product_id')->select('product_id')
+            ->selectRaw('SUM(qty_on_hand) as sellable, MIN(expiry_date) as next_expiry, SUM(qty_on_hand * unit_cost) / SUM(qty_on_hand) as avg_cost')
+            ->get()->keyBy('product_id');
+        $racks = DB::table('branch_products')->where('branch_id', $branch->id)->whereIn('product_id', $products->pluck('id'))->pluck('rack', 'product_id');
+        $prices = $this->pricing->resolveMany($products->flatMap->units, $branch, $customer?->priceList);
+
+        return $products->map(fn (Product $p) => [
+            'product_id' => $p->id,
+            'code' => $p->code,
+            'name' => $p->displayName(),
+            'generic' => $p->generic?->name,
+            'manufacturer' => $p->manufacturer?->name,
+            'is_prescription' => $p->is_prescription,
+            'allow_loose_sale' => $p->allow_loose_sale,
+            'rack' => $racks[$p->id] ?? null,
+            'sellable' => (int) ($stock[$p->id]->sellable ?? 0),
+            'next_expiry' => $stock[$p->id]->next_expiry ?? null,
+            'cost' => $canCost && isset($stock[$p->id]) ? round((float) $stock[$p->id]->avg_cost, 4) : null,
+            'units' => $p->units->sortBy('multiplier')->map(fn ($u) => [
+                'id' => $u->id, 'name' => $u->name, 'multiplier' => $u->multiplier, 'is_sale_unit' => $u->is_sale_unit,
+                'price' => $prices[$u->id]['price'] ?? null,
+            ])->values(),
+        ]);
+    }
+
+    private function customer(Request $request): ?Customer
+    {
+        return $request->filled('customer_id') ? Customer::with('priceList')->find($request->integer('customer_id')) : null;
+    }
+
+    private function branch(Request $request): Branch
+    {
+        return $request->attributes->get('branch');
+    }
+}

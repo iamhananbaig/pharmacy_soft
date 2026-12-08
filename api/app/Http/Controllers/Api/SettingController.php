@@ -16,6 +16,12 @@ class SettingController extends Controller
         return Setting::allMerged();
     }
 
+    /** What the till needs (`sales:create`, no settings permission): `{ sales, receipt }`. */
+    public function till(): array
+    {
+        return ['sales' => Setting::get('sales'), 'receipt' => Setting::get('receipt')];
+    }
+
     /** Partial update. Unknown fields are ignored; each value must have its default's type. */
     public function update(Request $request, string $key): array
     {

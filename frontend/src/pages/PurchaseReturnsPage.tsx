@@ -25,6 +25,7 @@ import { ArrowLeft, Plus, Trash } from '@phosphor-icons/react';
 interface BatchPick {
   id: number; batch_no: string; expiry_date: string | null; expired: boolean; qty_on_hand: number; unit_cost: number | null;
   supplier: { id: number; name: string } | null;
+  rack: string | null;
   product: { id: number; code: string; name: string; units: UnitRef[] };
 }
 interface Line { batch: BatchPick; unitId: number; quantity: string; price: string }
@@ -205,7 +206,7 @@ function NewReturn({ onDone }: { onDone: (r: PurchaseReturn | null) => void }) {
           <ul className="divide-y text-sm">
             {batches.map((b) => (
               <li key={b.id} className="flex items-center justify-between gap-2 py-2">
-                <span>{b.product.name} <span className="text-xs text-muted-foreground">· batch {b.batch_no || '—'} · <ExpiryText date={b.expiry_date} /> · {packBreakdown(b.qty_on_hand, b.product.units)}{b.supplier && ` · from ${b.supplier.name}`}</span></span>
+                <span>{b.product.name} <span className="text-xs text-muted-foreground">· batch {b.batch_no || '—'} · <ExpiryText date={b.expiry_date} /> · {packBreakdown(b.qty_on_hand, b.product.units)}{b.supplier && ` · from ${b.supplier.name}`}{b.rack && ` · location ${b.rack}`}</span></span>
                 <Button variant="outline" size="sm" onClick={() => addBatch(b)} disabled={lines.some((l) => l.batch.id === b.id)}><Plus className="size-3.5 mr-1" />Add</Button>
               </li>
             ))}

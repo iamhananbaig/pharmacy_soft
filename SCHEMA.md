@@ -116,7 +116,7 @@ Named counters, bumped under `lockForUpdate` (`App\Support\Sequence`).
 
 | Column | Type | Notes |
 |---|---|---|
-| name | varchar(50) | primary key: `product_code`, `internal_barcode`, and per branch `po.{id}`, `grn.{id}`, `pr.{id}`, `pay.{id}` (→ `PO-BR1-00001`…) |
+| name | varchar(50) | primary key: `product_code`, `internal_barcode`, and per branch `po.{id}`, `grn.{id}`, `pr.{id}`, `pay.{id}`, `inv.{id}`, `ret.{id}`, `rcp.{id}` (→ `PO-BR1-00001`, `INV-BR1-00001`…), `customer_code` |
 | value | bigint unsigned | last number handed out |
 
 ## products
@@ -346,3 +346,66 @@ What each branch owes each supplier. Append-only; balance = `SUM(amount)`.
 | reference_type · reference_id | varchar(40) · bigint, null | `Grn`, `SupplierPayment`, `PurchaseReturn` |
 | created_by | → users, null | SET NULL |
 | created_at | timestamp | index `(branch_id, supplier_id, entry_date)` |
+
+## customers · customer_contacts
+`customers` (global): `id, code (unique, C00001), type (credit · corporate), name, phone,
+cnic, ntn, address, credit_limit (bigint paisa, null = no limit), payment_terms_days,
+price_list_id (→ price_lists, SET NULL — corporate rates), is_on_hold, notes, is_active,
+timestamps`. `customer_contacts`: people who may buy on an account — `customer_id
+(CASCADE), name, employee_no, phone, monthly_limit, is_active, timestamps`.
+
+## sales
+| Column | Type | Notes |
+|---|---|---|
+| id | bigint | |
+| branch_id | → branches | RESTRICT |
+| number | varchar(30) | unique, `INV-BR1-00001` |
+| client_ref | uuid | idempotency key from the till; unique per branch |
+| user_id | → users | the cashier (RESTRICT) |
+| customer_id · customer_contact_id | → …, null | |
+| price_list_id | → price_lists, null | customer's list used |
+| patient_name · doctor_name · reference · notes | varchar, null | |
+| subtotal · discount_total · tax_total | bigint | paisa; tax is inside the prices |
+| rounding | int | to the whole rupee |
+| total | bigint | |
+| credit_amount | bigint | part put on the customer's account |
+| amount_received · change | bigint | cash tendered / given back |
+| voided_at · voided_by | | voided sales stay |
+| fiscal_invoice_no · fiscal_status · fiscal_submitted_at | | FBR provision; `not_required` while Noop |
+| created_at, updated_at | timestamp | indexes `(branch_id, created_at)`, `(user_id, created_at)`, `(customer_id, created_at)` |
+
+## sale_items · sale_item_batches · sale_payments
+`sale_items`: `sale_id (CASCADE), product_id, product_unit_id, quantity (in the unit),
+base_qty, unit_price, price_list_id, price_source (customer · branch · main),
+discount_percent, discount_amount, tax_rate, tax_amount, total, cost (at batch cost),
+above_mrp, returned_qty (base units)`. `sale_item_batches`: which batches a line came
+from — `sale_item_id, batch_id (RESTRICT), qty, returned_qty, unit_cost (decimal 14,4)`.
+`sale_payments`: `sale_id, method (cash · card · jazzcash · easypaisa · bank_transfer ·
+credit), amount, reference`.
+
+## sale_returns · sale_return_items
+`sale_returns`: `branch_id, sale_id (RESTRICT), number (RET-…), client_ref (unique per
+branch), reason, refund_method, total, user_id, timestamps`. Items: `sale_return_id,
+sale_item_id, base_qty, amount`. Stock goes back with `sale-return` movements.
+
+## void_requests
+`sale_id, requested_by, reason, status (pending · approved · rejected), reviewed_by,
+review_note, reviewed_at, timestamps`. Approval puts stock back (`void` movements).
+
+## customer_ledger_entries · customer_payments
+Ledger (append-only, all branches): `customer_id, branch_id, customer_contact_id,
+entry_date, type (opening · sale · sale-void · return · payment · payment-void ·
+adjustment), amount (signed; + = owes more), description, reference_type/id, created_by,
+created_at`. Payments: `branch_id, customer_id, number (RCP-…), payment_date, amount,
+method, reference, notes, created_by, voided_at/by, void_reason, timestamps`.
+
+## cash_closings
+One row per branch × day × cashier (unique): `sales_count, gross_amount, voided_count,
+voided_amount, refunds (cash), receipts (cash on accounts), credit_amount,
+non_cash_amount, expected_cash (= cash sales − refunds + receipts), opening_float,
+counted_cash, variance (= counted − float − expected), note, closed_by, timestamps`.
+
+## fiscal_submissions
+Outbox for a future FBR provider: `sale_id, provider, status (pending · submitted ·
+failed), attempts, request, response (json), last_error, timestamps`. Unused while the
+provider is `NoopFiscalProvider`.

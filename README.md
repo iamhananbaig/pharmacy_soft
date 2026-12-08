@@ -15,8 +15,8 @@ Built in phases — see [PLAN.md](PLAN.md) for the full design and roadmap.
 | 1 | Catalogue & pricing (products, pack units, barcodes, price lists, distributor list import, labels) | **Done** |
 | 2 | Inventory (batches, opening-stock import, price & stock check, min levels, adjustments, expiry, stock ledger, alerts) | **Done** |
 | 3 | Purchasing (reorder list, POs, goods received, returns, supplier ledger) | **Done** |
-| 4 | POS (scanner-first billing, returns, voids, cash closing, credit & corporate customers) | Next |
-| 5 | Dashboard & reports | |
+| 4 | POS (scanner-first billing, returns, voids, cash closing, credit & corporate customers) | **Done** |
+| 5 | Dashboard & reports | Next |
 | 6 | Android POS | |
 
 ## Tech stack

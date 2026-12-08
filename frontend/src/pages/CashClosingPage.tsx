@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useState } from 'react';
+import api from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { showErrorToast, showToast } from '@/lib/toast';
+import { formatDateTime, formatPKR, toPaisa } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PageHeader } from '@/components/PageHeader';
+import { FormField } from '@/components/FormField';
+import { EmptyState } from '@/components/EmptyState';
+import { StatusBadge } from '@/components/StatusBadge';
+import { cn } from '@/lib/utils';
+
+interface Drawer {
+  user_id: number; name: string; sales_count: number; gross_amount: number; voided_count: number; voided_amount: number;
+  cash_sales: number; refunds: number; receipts: number; credit_amount: number; non_cash_amount: number;
+  non_cash: { method: string; label: string; amount: number }[]; expected_cash: number; pending_voids: number;
+  closing: { id: number; expected_cash: number; opening_float: number; counted_cash: number; variance: number; note: string | null; closed_by: string | null; closed_at: string } | null;
+  changed_since_close: boolean;
+}
+interface Day { date: string; cashiers: Drawer[]; totals: Record<string, number> }
+
+const today = () => new Date().toLocaleDateString('en-CA');
+const signed = (n: number) => (n === 0 ? 'Balanced' : n < 0 ? `Short ${formatPKR(-n)}` : `Over ${formatPKR(n)}`);
+
+/** Day end: count each cashier's drawer against cash sales − cash refunds + cash received on accounts. */
+export function CashClosingPage() {
+  const { branch } = useAuth();
+  const [date, setDate] = useState(today());
+  const [day, setDay] = useState<Day | null>(null);
+  const [closing, setClosing] = useState<Drawer | null>(null);
+
+  const load = useCallback(async () => {
+    try { setDay((await api.get<Day>('/cash-closing', { params: { date } })).data); } catch (err) { showErrorToast(err, 'Failed to load'); }
+  }, [date]);
+  useEffect(() => { load(); }, [load, branch?.id]);
+
+  return (
+    <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
+      <PageHeader title="Cash closing" description={`Drawers at ${branch?.name ?? 'this branch'}`} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-44" />
+        {day && <span className="text-sm text-muted-foreground">{day.totals.closed_count} of {day.totals.cashier_count} drawers closed · cash expected {formatPKR(day.totals.expected_cash)}</span>}
+      </div>
+      {day && day.cashiers.length === 0 ? <EmptyState title="No sales that day" /> : (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {day?.cashiers.map((d) => (
+            <div key={d.user_id} className="space-y-1 rounded-xl border bg-card p-4 text-sm">
+              <div className="flex items-center justify-between"><span className="font-semibold">{d.name}</span>{d.closing ? <StatusBadge status="Closed" /> : <StatusBadge status="Open" variant="outline" />}</div>
+              <R l={`Bills (${d.sales_count})`} r={formatPKR(d.gross_amount - d.voided_amount)} />
+              {d.voided_count > 0 && <R l={`Voided (${d.voided_count})`} r={`− ${formatPKR(d.voided_amount)}`} muted />}
+              {d.non_cash.map((m) => <R key={m.method} l={`${m.label} (not in drawer)`} r={formatPKR(m.amount)} muted />)}
+              {d.credit_amount > 0 && <R l="On account (not in drawer)" r={formatPKR(d.credit_amount)} muted />}
+              <R l="Cash sales" r={formatPKR(d.cash_sales)} />
+              {d.refunds > 0 && <R l="Cash refunds" r={`− ${formatPKR(d.refunds)}`} />}
+              {d.receipts > 0 && <R l="Cash received on accounts" r={`+ ${formatPKR(d.receipts)}`} />}
+              <div className="border-t pt-1"><R l={<b>Cash expected</b>} r={<b>{formatPKR(d.expected_cash)}</b>} /></div>
+              {d.pending_voids > 0 && <p className="text-xs text-destructive">{d.pending_voids} void request(s) waiting — settle them before closing.</p>}
+              {d.closing ? (
+                <div className="space-y-1 border-t pt-1">
+                  {d.closing.opening_float > 0 && <R l="Opening float" r={formatPKR(d.closing.opening_float)} muted />}
+                  <R l="Counted" r={formatPKR(d.closing.counted_cash)} />
+                  <R l={<b>Difference</b>} r={<b className={cn(d.closing.variance < 0 && 'text-destructive', d.closing.variance > 0 && 'text-amber-600')}>{signed(d.closing.variance)}</b>} />
+                  <p className="text-xs text-muted-foreground">Closed by {d.closing.closed_by} {formatDateTime(d.closing.closed_at)}{d.closing.note && ` · ${d.closing.note}`}</p>
+                  {d.changed_since_close && <p className="text-xs text-amber-600">A void or return after closing changed the expected cash.</p>}
+                </div>
+              ) : (
+                <Button className="mt-2 w-full" disabled={d.pending_voids > 0} onClick={() => setClosing(d)}>Count & close</Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <CloseDialog drawer={closing} date={date} onClose={() => setClosing(null)} onDone={() => { setClosing(null); load(); }} />
+    </div>
+  );
+}
+
+function R({ l, r, muted }: { l: React.ReactNode; r: React.ReactNode; muted?: boolean }) {
+  return <div className={cn('flex justify-between gap-2', muted && 'text-muted-foreground')}><span>{l}</span><span className="tabular-nums">{r}</span></div>;
+}
+
+function CloseDialog({ drawer, date, onClose, onDone }: { drawer: Drawer | null; date: string; onClose: () => void; onDone: () => void }) {
+  const [counted, setCounted] = useState('');
+  const [float, setFloat] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (drawer) { setCounted(''); setFloat(''); setNote(''); } }, [drawer]);
+  const variance = counted === '' || !drawer ? null : toPaisa(counted) - (float ? toPaisa(float) : 0) - drawer.expected_cash;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!drawer) return;
+    setBusy(true);
+    try {
+      await api.post('/cash-closing', { date, user_id: drawer.user_id, counted_cash: toPaisa(counted), opening_float: float ? toPaisa(float) : 0, note: note.trim() || null });
+      showToast('Drawer closed', 'success');
+      onDone();
+    } catch (err) {
+      showErrorToast(err, 'Failed to close');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={drawer !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Close {drawer?.name}’s drawer</DialogTitle><DialogDescription>Cash expected: {drawer && formatPKR(drawer.expected_cash)} (plus any opening float). Final once saved.</DialogDescription></DialogHeader>
+        <form onSubmit={save} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <FormField label="Counted cash (Rs)" required><Input type="number" min={0} step="0.01" value={counted} onChange={(e) => setCounted(e.target.value)} required autoFocus /></FormField>
+            <FormField label="Opening float (Rs)"><Input type="number" min={0} step="0.01" value={float} onChange={(e) => setFloat(e.target.value)} /></FormField>
+          </div>
+          <FormField label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} /></FormField>
+          {variance !== null && <p className={cn('text-sm font-medium', variance < 0 && 'text-destructive', variance > 0 && 'text-amber-600')}>{signed(variance)}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={busy || counted === ''} className="bg-accent hover:bg-accent/90 text-accent-foreground">Close drawer</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

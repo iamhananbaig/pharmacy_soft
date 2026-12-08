@@ -25,6 +25,26 @@ class Setting extends Model
             // Near-expiry warning windows in days (dashboard buckets, reports).
             'near_expiry_days' => [30, 60, 90],
         ],
+        'sales' => [
+            // Payment methods offered at the till besides credit (credit needs a customer).
+            'payment_methods' => ['cash', 'card', 'jazzcash', 'easypaisa', 'bank_transfer'],
+            // Highest discount % with `sales:discount`; more needs `sales:discount-override`.
+            'max_discount_percent' => 10,
+            // A price above the batch MRP: 'warn' (sold, flagged) or 'block'.
+            'above_mrp' => 'warn',
+            // Round each bill to the whole rupee (loose tablets give paisa).
+            'round_to_rupee' => true,
+        ],
+        'receipt' => [
+            'header_lines' => '',
+            'footer_text' => 'Medicines once sold are returnable within 7 days with this receipt.',
+            'paper_width' => '80',
+            'text_size' => 'large',
+            'print_width_mm' => 64,
+            'tear_feed_lines' => 4,
+            'show_batch' => true,
+            'auto_print' => true,
+        ],
         'inventory' => [
             // Branches where opening-stock import is closed (after go-live), so it can't slip stock in later.
             'opening_locked_branch_ids' => [],

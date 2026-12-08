@@ -8,11 +8,13 @@ use App\Models\Branch;
 use App\Models\Grn;
 use App\Models\GrnItem;
 use App\Models\Product;
+use App\Models\SaleItem;
 use App\Models\SupplierProduct;
 use App\Services\GrnService;
 use App\Services\StockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -164,8 +166,8 @@ class GrnController extends Controller
     }
 
     /**
-     * Item history (purchases) of a product in this branch: the last 20 received lines and
-     * every supplier's last price. Costs only with `stock:view-cost`.
+     * Item history of a product in this branch: the last 20 received lines, the last 20
+     * sales and every supplier's last price. Costs only with `stock:view-cost`.
      */
     public function productHistory(Request $request, Product $product): array
     {
@@ -192,6 +194,21 @@ class GrnController extends Controller
                 'batch_no' => $i->batch_no,
                 'expiry_date' => $i->expiry_date?->toDateString(),
             ])->values(),
+            'sales' => SaleItem::with(['sale:id,number,created_at,customer_id,patient_name,voided_at', 'sale.customer:id,name', 'unit:id,name'])
+                ->where('product_id', $product->id)
+                ->whereHas('sale', fn ($q) => $q->where('branch_id', $this->branch($request)->id)->whereNull('voided_at'))
+                ->orderByDesc('id')->limit(20)->get()
+                ->map(fn (SaleItem $i) => [
+                    'sale_id' => $i->sale_id,
+                    'number' => $i->sale->number,
+                    'date' => $i->sale->created_at,
+                    'customer' => $i->sale->customer?->name ?? $i->sale->patient_name,
+                    'quantity' => $i->quantity,
+                    'unit' => $i->unit->name,
+                    'unit_price' => $i->unit_price,
+                    'discount_percent' => (float) $i->discount_percent,
+                    'returned_qty' => $i->returned_qty,
+                ])->values(),
             'suppliers' => SupplierProduct::with('supplier:id,name,is_active')->where('product_id', $product->id)
                 ->orderByDesc('is_preferred')->orderByDesc('last_received_at')->get()
                 ->map(fn (SupplierProduct $sp) => [
@@ -230,6 +247,7 @@ class GrnController extends Controller
     {
         $g->load(['supplier', 'creator:id,name', 'poster:id,name', 'purchaseOrder:id,number', 'items.unit', 'items.product.units']);
         $issues = $g->status === 'draft' ? $this->grns->issues($g) : [];
+        $racks = DB::table('branch_products')->where('branch_id', $g->branch_id)->whereIn('product_id', $g->items->pluck('product_id'))->pluck('rack', 'product_id');
 
         return [
             ...$this->summary($g),
@@ -256,6 +274,7 @@ class GrnController extends Controller
                 'amount' => $i->amount(),
                 'base_cost' => $i->base_cost !== null ? (float) $i->base_cost : null,
                 'batch_id' => $i->batch_id,
+                'rack' => $racks[$i->product_id] ?? null,
                 'errors' => $issues[$i->id]['errors'] ?? [],
                 'warnings' => $issues[$i->id]['warnings'] ?? [],
             ])->values(),

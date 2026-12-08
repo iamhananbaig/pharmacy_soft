@@ -21,7 +21,7 @@ import { ProductDialog } from '@/components/ProductDialog';
 import { EditCell } from '@/components/purchasing/EditCell';
 import { expiryInput, rupeeText } from '@/lib/purchasing';
 import { cn } from '@/lib/utils';
-import { ArrowLeft, Barcode, CheckCircle, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
+import { ArrowLeft, Barcode, MapPin, CheckCircle, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
 
 /** Barcode digits, a GS1 string or a product code — looked up exactly; anything else is a name search. */
 const looksLikeCode = (q: string) => /^\d{6,}$/.test(q) || q.startsWith('(') || q.startsWith(']') || q.includes('\x1D') || /^P\d{3,}$/i.test(q);
@@ -36,6 +36,7 @@ export function GrnPage() {
   const { hasPermission, branch } = useAuth();
   const canReceive = hasPermission('purchases:receive');
   const canAddProduct = hasPermission('products:edit');
+  const canLocate = hasPermission('stock:levels');
   const [grn, setGrn] = useState<Grn | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [scan, setScan] = useState('');
@@ -73,6 +74,15 @@ export function GrnPage() {
   };
   const updateHeader = (patch: Record<string, unknown>) => save(api.put<Grn>(`/grns/${grn.id}`, patch));
   const updateLine = (line: GrnLine, patch: Record<string, unknown>) => save(api.put<Grn>(`/grns/${grn.id}/items/${line.id}`, patch));
+  /** Where this product is kept in the branch (shared with the stock pages). */
+  const setLocation = async (productId: number, rack: string) => {
+    try {
+      await api.put('/stock/levels', { items: [{ product_id: productId, rack: rack || null }] });
+      load();
+    } catch (err) {
+      showErrorToast(err, 'Could not save the location');
+    }
+  };
   const removeLine = (line: GrnLine) => save(api.delete<Grn>(`/grns/${grn.id}/items/${line.id}`));
 
   const add = async (body: Record<string, unknown>) => {
@@ -198,7 +208,11 @@ export function GrnPage() {
                 <TableRow key={l.id} className={cn(l.errors.length > 0 && 'bg-destructive/5', l.id === lastLine && 'outline outline-2 -outline-offset-2 outline-accent')}>
                   <TableCell className="text-sm align-top">
                     <div className="font-medium">{l.product.name}</div>
-                    <div className="text-xs text-muted-foreground">{l.product.code}</div>
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">{l.product.code} · <MapPin className="size-3" />
+                      {draft && canLocate ? (
+                        <EditCell value={l.rack ?? ''} onSave={(v) => setLocation(l.product.id, v)} className="h-6 w-24 text-xs" placeholder="Location" maxLength={30} />
+                      ) : <span>{l.rack ?? 'no location'}</span>}
+                    </div>
                     {l.errors.map((e) => <div key={e} className="flex items-start gap-1 text-xs text-destructive"><WarningCircle className="size-3.5 mt-0.5 shrink-0" />{e}</div>)}
                     {l.warnings.map((w) => <div key={w} className="text-xs text-amber-600 dark:text-amber-400">{w}</div>)}
                   </TableCell>
@@ -211,11 +225,11 @@ export function GrnPage() {
                       </TableCell>
                       <TableCell className="align-top"><EditCell value={l.batch_no} onSave={(v) => updateLine(l, { batch_no: v })} className="w-24" maxLength={50} /></TableCell>
                       <TableCell className="align-top"><EditCell value={expiryInput(l.expiry_date)} onSave={(v) => updateLine(l, { expiry: v })} className="w-24" placeholder="MM/YY" /></TableCell>
-                      <TableCell className="align-top"><EditCell value={String(l.quantity)} onSave={(v) => updateLine(l, { quantity: Number(v) || 0 })} className="w-16 text-right" inputMode="numeric" /></TableCell>
-                      <TableCell className="align-top"><EditCell value={String(l.bonus_qty)} onSave={(v) => updateLine(l, { bonus_qty: Number(v) || 0 })} className="w-14 text-right" inputMode="numeric" /></TableCell>
-                      <TableCell className="align-top"><EditCell value={rupeeText(l.unit_cost)} onSave={(v) => updateLine(l, { unit_cost: v === '' ? null : toPaisa(v) })} className="w-24 text-right" inputMode="decimal" /></TableCell>
-                      <TableCell className="align-top"><EditCell value={String(l.discount_percent)} onSave={(v) => updateLine(l, { discount_percent: Number(v) || 0 })} className="w-14 text-right" inputMode="decimal" /></TableCell>
-                      <TableCell className="align-top"><EditCell value={rupeeText(l.mrp)} onSave={(v) => updateLine(l, { mrp: v === '' ? null : toPaisa(v) })} className="w-24 text-right" inputMode="decimal" /></TableCell>
+                      <TableCell className="align-top text-right"><EditCell value={String(l.quantity)} onSave={(v) => updateLine(l, { quantity: Number(v) || 0 })} className="w-16 text-right" inputMode="numeric" /></TableCell>
+                      <TableCell className="align-top text-right"><EditCell value={String(l.bonus_qty)} onSave={(v) => updateLine(l, { bonus_qty: Number(v) || 0 })} className="w-14 text-right" inputMode="numeric" /></TableCell>
+                      <TableCell className="align-top text-right"><EditCell value={rupeeText(l.unit_cost)} onSave={(v) => updateLine(l, { unit_cost: v === '' ? null : toPaisa(v) })} className="w-24 text-right" inputMode="decimal" /></TableCell>
+                      <TableCell className="align-top text-right"><EditCell value={String(l.discount_percent)} onSave={(v) => updateLine(l, { discount_percent: Number(v) || 0 })} className="w-14 text-right" inputMode="decimal" /></TableCell>
+                      <TableCell className="align-top text-right"><EditCell value={rupeeText(l.mrp)} onSave={(v) => updateLine(l, { mrp: v === '' ? null : toPaisa(v) })} className="w-24 text-right" inputMode="decimal" /></TableCell>
                     </>
                   ) : (
                     <>

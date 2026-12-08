@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Batch;
 use App\Models\Branch;
+use App\Models\BranchProduct;
 use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
 use App\Services\PurchaseReturnService;
@@ -71,6 +72,8 @@ class PurchaseReturnController extends Controller
         $search = trim((string) $request->input('search'));
         $supplierId = $request->integer('supplier_id') ?: null;
 
+        $racks = BranchProduct::where('branch_id', $this->branch($request)->id)->whereNotNull('rack')->pluck('rack', 'product_id');
+
         return Batch::with(['product.units' => fn ($q) => $q->where('is_active', true), 'supplier:id,name'])
             ->where('branch_id', $this->branch($request)->id)->where('qty_on_hand', '>', 0)
             ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('batch_no', $search)
@@ -89,6 +92,7 @@ class PurchaseReturnController extends Controller
                 'qty_on_hand' => $b->qty_on_hand,
                 'unit_cost' => $canCost ? (float) $b->unit_cost : null,
                 'supplier' => $b->supplier ? ['id' => $b->supplier->id, 'name' => $b->supplier->name] : null,
+                'rack' => $racks[$b->product_id] ?? null,
                 'product' => [
                     'id' => $b->product->id, 'code' => $b->product->code, 'name' => $b->product->displayName(),
                     'units' => $b->product->units->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'multiplier' => $u->multiplier])->values(),

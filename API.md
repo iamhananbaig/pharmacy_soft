@@ -170,7 +170,7 @@ paisa. Costs and values are `null` without `stock:view-cost`.
 | GET | `/stock/products/{id}` | `stock:view` | The row + `product`, `batches` (with stock; `?all=1` for empty ones too), `other_branches: [{ id, code, name, sellable }]` |
 | GET | `/stock/movements` | `stock:view` | The ledger, newest first, paginated. `?product_id&batch_id&source&from&to`. Rows `{ id, created_at, product, batch, source, qty (signed), balance_after, unit_cost, reference_type, reference_id, note, user }` |
 | GET | `/stock/alerts` | `stock:view` | `{ out_of_stock, low_stock, expired: { batches, value }, near_expiry: [{ days, batches, value }] }` — windows from settings `general.near_expiry_days` |
-| GET | `/stock/expiry` | `stock:view` | Batches with stock expiring within `?within=` days (default largest window), expired ones too unless `?expired=0`; soonest first. Batch rows + `product: { id, code, name, units }` |
+| GET | `/stock/expiry` | `stock:view` | Batches with stock expiring within `?within=` days (default largest window), expired ones too unless `?expired=0`; soonest first. Batch rows + `rack` + `product: { id, code, name, units }` |
 | GET | `/stock/check` | `products:view` | Price & stock check: `?code=` (barcode / GS1 / product code) or `?product_id=` → the stock row (no costs) + `product`, `product_unit_id`, `gs1`, `prices: [{ product_unit_id, name, multiplier, price }]` (this branch), `batches`, `other_branches`. 404 unknown code. |
 | PUT | `/stock/levels` | `stock:levels` | `{ items: [{ product_id \| code, min_stock?, max_stock?, rack? }], in_purchase_units? }` (≤2000; `code` = product code or barcode; `in_purchase_units` multiplies by the purchase pack). → `{ changed, not_found: [] }`. 422 if max < min. |
 | GET | `/stock/adjustments` | `stock:view` | Paginated, newest first. `?reason&from&to`. `{ id, reason, note, value, user, created_at, lines: [{ product, batch, qty, value }] }` |
@@ -230,6 +230,59 @@ strips" — posting adds the rows together).
 | POST | `/suppliers` | `suppliers:manage` | `{ name (unique), contact_person?, phone?, email?, address?, ntn?, payment_terms_days? (0–365), notes?, is_active? }` → 201 |
 | PUT | `/suppliers/{id}` | `suppliers:manage` | Any of the above |
 
+## Till & sales 🏬
+
+Money in paisa. The till sends intent (unit, quantity, discount %, optionally a scanned
+batch); prices, batches (first expiry first), tax and totals are worked out on the server.
+Prices include tax. Bills round to the whole rupee (setting).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/pos/search` | `sales:create` | `?q` (name, generic, code, barcode) `&customer_id` → `{ items: [≤20 rows, in stock first] }`. Row `{ product_id, code, name, generic, manufacturer, is_prescription, allow_loose_sale, rack, sellable, next_expiry, cost (only stock:view-cost), units: [{ id, name, multiplier, is_sale_unit, price }] }` — prices for this branch / the customer. |
+| GET | `/pos/lookup` | `sales:create` | `?code` (barcode / GS1 / product code) `&customer_id` → the row + `product_unit_id` (pack scanned), `gs1`, `batch` (`{ id, batch_no, expiry_date, qty_on_hand, expired }` when the 2D code's batch is held here). 404 unknown. |
+| POST | `/sales/quote` | `sales:create` | `{ items, customer_id? }` → `{ lines: [{ …priced line, available, batch (first to be used), warnings[] }], subtotal, discount_total, tax_total, rounding, total }`. Sells nothing. |
+| POST | `/sales` | `sales:create` | `{ client_ref (uuid), items: [{ product_unit_id, quantity, discount_percent?, batch_id? }], customer_id?, customer_contact_id?, patient_name?, doctor_name?, reference?, notes?, payments?: [{ method, amount, reference? }] (default all cash), amount_received? (cash tendered), credit_override? }` → 201 sale detail (+ `replayed: false`); the same `client_ref` again → 200 the original (`replayed: true`). |
+| GET | `/sales` | `sales:create \| sales:view \| sales:return` | Paginated. `?search` (invoice, patient) `&date&from&to&user_id&customer_id&status=voided\|returned\|credit`. Without `sales:view`: own sales only. |
+| GET | `/sales/{id}` · `/sales/find?number=` | same | Detail: totals, `payments`, `lines` (with `batches`, `returned_qty`, `cost` with stock:view-cost, `above_mrp`), `returns`, `void_request`, `voided_by`. `find` = scanned receipt barcode. |
+| GET | `/sales/{id}/receipt` | same | Everything the receipt prints, plus `settings` (the `receipt` setting). |
+| POST | `/sales/{id}/returns` | `sales:return` | `{ client_ref?, reason?, refund_method? (default: account if sold on account, else cash), items: [{ sale_item_id, base_qty }] }` → 201 `{ id, number, total, refund_method, sale }`. |
+| POST | `/sales/{id}/void-requests` | `sales:create \| sales:void-approve` | `{ reason }` → 201 `{ id, status, sale }` — approved at once if the asker may approve. |
+| GET | `/void-requests` | `sales:create \| sales:void-approve` | Paginated; `?status`. Approvers see all, others their own. |
+| POST | `/void-requests/{id}/approve` · `/reject` | `sales:void-approve` | `{ note? }` |
+| GET | `/cash-closing` | `cash:close` | `?date` → `{ date, cashiers: [{ user_id, name, sales_count, gross_amount, voided_count, voided_amount, cash_sales, refunds, receipts, credit_amount, non_cash_amount, non_cash[], expected_cash, pending_voids, closing, changed_since_close }], totals }` |
+| POST | `/cash-closing` | `cash:close` | `{ date, user_id, counted_cash, opening_float?, note? }` → 201. Final; 422 while void requests are waiting. |
+| GET | `/settings/till` | `sales:create \| settings:view` | `{ sales, receipt }` settings for the till. |
+
+**Rules.** Stock comes from non-expired batches, earliest expiry first, or only from the
+scanned `batch_id` (an expired batch is refused). Not enough stock → 422 naming what is
+left. A product with `allow_loose_sale = false` can't be sold in its base unit. Discount
+needs `sales:discount`, above `sales.max_discount_percent` also `sales:discount-override`.
+A unit price above the batch MRP is flagged (`above_mrp`) or refused (`sales.above_mrp =
+block`). Payments must add up to the total; `credit` needs a customer and passes the
+credit check (on hold, over limit, anything overdue → 422 unless `credit_override` and
+`customers:credit-override`, logged). Returns put stock back into the batches it came
+from (last taken, first back); the refund is the line's share (the last return of a line
+gets exactly what is left). A sale with returns can't be voided. Voids put every batch
+back and reverse the amount put on account. After a sale commits the fiscal provider
+(Noop for now) is called; it never blocks a sale.
+
+## Customers
+
+Global accounts. Balance in paisa, + = the customer owes; ageing settles payments and
+credits against the oldest bills first.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/customers` | `customers:view \| customers:manage \| sales:create` | Paginated with `balance`, `overdue`. `?search` (name, code, phone, CNIC) `&type&status&only_due` |
+| GET | `/customers/{id}` | same | + `price_list`, `contacts`, `ageing: { balance, current, d31_60, d61_90, d90_plus, overdue }` |
+| POST · PUT | `/customers` · `/customers/{id}` | `customers:manage` | `{ type? (credit\|corporate), name, phone?, cnic?, ntn?, address?, credit_limit? (null = none), payment_terms_days?, price_list_id? (override list), is_on_hold?, notes?, is_active? }`. Code `C00001` is given. |
+| POST · PUT | `/customers/{id}/contacts[/{contact}]` | `customers:manage` | Authorised persons: `{ name, employee_no?, phone?, monthly_limit?, is_active? }` |
+| GET | `/customers/{id}/ledger` | `customers:view` | Statement: `?from&to` → `{ customer, opening_balance, entries (oldest first, balance_after, branch, contact, voided), closing_balance }` |
+| GET | `/customer-receivables` | `customers:view` | Everyone with a balance, with ageing, and totals. |
+| POST | `/customer-payments` 🏬 | `customers:payments` | `{ customer_id, amount, method (cash\|cheque\|bank_transfer\|card\|jazzcash\|easypaisa), payment_date?, reference?, notes? }` → 201 (`RCP-BR1-00001`, `balance`). Cash counts in the receiver's drawer. |
+| POST | `/customer-payments/{id}/void` 🏬 | `customers:payments` | `{ reason }` |
+| POST | `/customer-ledger` 🏬 | `customers:payments` | `{ customer_id, type: opening\|adjustment, amount (signed), entry_date?, description }`; one opening balance per customer. |
+
 ## Purchasing 🏬
 
 Per branch, money in paisa. Quantities on order / GRN / return lines are in the line's
@@ -256,7 +309,7 @@ per branch: `PO-BR1-00001`, `GRN-…`, `PR-…`, `PAY-…`.
 | DELETE | `/grns/{id}` | `purchases:receive` | 204, drafts only |
 | POST | `/grns/{id}/post` | `purchases:receive` | 422 with the first problem if any line or the header has errors. See below. → detail |
 | POST | `/grns/{id}/reverse` | `purchases:receive` | `{ reason }`. Only while nothing else has touched its batches (sold, returned, adjusted) → detail |
-| GET | `/stock/products/{id}/purchases` | `stock:view \| purchases:view` | Item history: `{ purchases: [last 20 posted lines here: { grn_id, number, date, supplier, unit, multiplier, quantity, bonus_qty, unit_cost, discount_percent, base_cost, mrp, batch_no, expiry_date }], suppliers: [{ supplier, supplier_sku, last_cost (per base unit), last_discount_percent, last_received_at, is_preferred }] }`. Costs only with `stock:view-cost`. |
+| GET | `/stock/products/{id}/purchases` | `stock:view \| purchases:view \| sales:create` | Item history: `{ sales: [last 20 sales here: { sale_id, number, date, customer, quantity, unit, unit_price, discount_percent, returned_qty }], purchases: [last 20 posted lines here: { grn_id, number, date, supplier, unit, multiplier, quantity, bonus_qty, unit_cost, discount_percent, base_cost, mrp, batch_no, expiry_date }], suppliers: [{ supplier, supplier_sku, last_cost (per base unit), last_discount_percent, last_received_at, is_preferred }] }`. Costs only with `stock:view-cost`. |
 | PUT | `/supplier-products` | `purchases:order \| suppliers:manage` | `{ supplier_id, product_id, supplier_sku?, is_preferred? }` — preferred moves away from any other supplier. Not branch-specific. |
 | GET | `/purchase-returns` | `purchases:view` | Paginated. `?supplier_id`. `{ id, number, supplier, reason, notes, items, total, created_by, created_at }` |
 | GET | `/purchase-returns/{id}` | `purchases:view` | + `lines: [{ product, batch, unit, quantity, unit_price, amount }]` |
@@ -266,7 +319,7 @@ per branch: `PO-BR1-00001`, `GRN-…`, `PR-…`, `PAY-…`.
 GRN detail = summary + `notes, posted_by, subtotal, discount, other_charges, total,
 base_qty, errors[], warnings[], lines: [{ id, product { units }, unit, purchase_order_item_id,
 batch_no, expiry_date, quantity, bonus_qty, unit_cost, discount_percent, mrp, amount,
-base_cost, batch_id, errors[], warnings[] }]`. Line `amount = quantity × unit_cost × (1 −
+base_cost, batch_id, rack (where the product is kept here), errors[], warnings[] }]`. Line `amount = quantity × unit_cost × (1 −
 discount%)`; `total = Σ amount − discount + other_charges`.
 
 **Errors** (block posting): no lines; quantity + bonus = 0; no rate on a paid line;
@@ -304,6 +357,8 @@ What each branch owes each supplier. Ledger `amount` is signed paisa: + = owed m
 | PUT | `/settings/{key}` | `settings:edit` | Partial object; unknown fields ignored, wrong types → 422. |
 
 Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[] }`;
+`sales` — `{ payment_methods: string[], max_discount_percent: int, above_mrp: 'warn'|'block', round_to_rupee: bool }`;
+`receipt` — `{ header_lines, footer_text, paper_width: '58'|'80', text_size: 'large'|'compact', print_width_mm, tear_feed_lines, show_batch, auto_print }`;
 `inventory` — `{ opening_locked_branch_ids: number[] }`. Text fields accept `""` or `null`
 (stored as `""`).
 
@@ -323,7 +378,10 @@ Actions so far: `auth.login`, `auth.failed`, `auth.password-changed`, `auth.refr
 `stock.opening-reversed`, `stock.opening-locked`, `stock.opening-unlocked`,
 `purchase-order.created`, `purchase-order.sent`, `purchase-order.closed`, `purchase-order.cancelled`,
 `grn.posted`, `grn.reversed`, `purchase-return.created`, `supplier.payment`,
-`supplier.payment-voided`, `supplier.ledger-opening`, `supplier.ledger-adjustment`, `supplier.preferred`.
+`supplier.payment-voided`, `supplier.ledger-opening`, `supplier.ledger-adjustment`, `supplier.preferred`,
+`sale.returned`, `void.requested`, `void.approved`, `void.rejected`, `cash.closed`, `customer.created`,
+`customer.updated`, `customer.contact-added`, `customer.payment`, `customer.payment-voided`,
+`customer.ledger-opening`, `customer.ledger-adjustment`, `customer.credit-override`.
 
 ## Health
 

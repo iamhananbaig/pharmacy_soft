@@ -1,0 +1,450 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\BusinessRuleException;
+use App\Models\Batch;
+use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\CustomerContact;
+use App\Models\ProductUnit;
+use App\Models\Sale;
+use App\Models\SaleItemBatch;
+use App\Models\Setting;
+use App\Models\User;
+use App\Services\Fiscal\FiscalProvider;
+use App\Support\Activity;
+use App\Support\CustomerLedger;
+use App\Support\PaymentMethods;
+use App\Support\Sequence;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Selling. The till sends intent — product unit, quantity, discount %, optionally the
+ * batch it scanned — never prices or batches of its own choosing; everything else is
+ * worked out here, so the web POS and the Android app can't disagree.
+ *
+ * Lines: `[{ product_unit_id, quantity, discount_percent?, batch_id? }]`.
+ * Prices include tax (`tax_amount` = the tax inside the line total). Stock comes out of
+ * non-expired batches, first expiry first (FEFO), or from the scanned batch only.
+ */
+class SaleService
+{
+    public function __construct(
+        private readonly PricingService $pricing,
+        private readonly StockService $stock,
+        private readonly FiscalProvider $fiscal,
+    ) {}
+
+    /**
+     * The cart as the server sees it, without selling: prices, totals, stock per line and
+     * warnings. `{ lines: [...], subtotal, discount_total, tax_total, rounding, total }`.
+     */
+    public function quote(Branch $branch, User $user, array $items, ?Customer $customer = null): array
+    {
+        $lines = $this->price($branch, $user, $items, $customer);
+        $productIds = $lines->pluck('unit.product_id')->unique()->all();
+        $today = today()->toDateString();
+        $batches = Batch::where('branch_id', $branch->id)->whereIn('product_id', $productIds)->where('qty_on_hand', '>', 0)->sellable()
+            ->orderByRaw('expiry_date IS NULL, expiry_date')->orderBy('id')->get()->groupBy('product_id');
+        $left = $batches->map(fn ($bs) => $bs->pluck('qty_on_hand', 'id')->all())->all();
+        $byId = $batches->flatten()->keyBy('id');
+
+        $out = $lines->map(function (array $l) use (&$left, $byId, $branch, $today) {
+            $unit = $l['unit'];
+            $need = $l['quantity'] * $unit->multiplier;
+            $pool = $left[$unit->product_id] ?? [];
+            $warnings = [];
+            if ($l['batch_id']) {
+                $batch = $byId[$l['batch_id']] ?? Batch::where('branch_id', $branch->id)->find($l['batch_id']);
+                $available = $pool[$l['batch_id']] ?? 0;
+                if (! $batch || $batch->product_id !== $unit->product_id) {
+                    $warnings[] = 'That batch is not in stock here.';
+                } elseif ($batch->expiry_date && $batch->expiry_date->toDateString() < $today) {
+                    $warnings[] = 'That batch has expired — it cannot be sold.';
+                }
+                $pool = [$l['batch_id'] => $available];
+            }
+            $available = array_sum($pool);
+            $take = $need;
+            $firstBatch = null;
+            foreach ($pool as $id => $qty) {
+                $n = min($qty, $take);
+                if ($n > 0) {
+                    $firstBatch ??= $byId[$id] ?? null;
+                    $left[$unit->product_id][$id] -= $n;
+                    $take -= $n;
+                }
+            }
+            if ($available < $need) {
+                $warnings[] = 'Only '.$this->qtyText($available, $unit).' in stock.';
+            }
+            if ($firstBatch && $this->aboveMrp($l['unit_price'], $unit, $firstBatch)) {
+                $warnings[] = 'Price is above the MRP of batch '.($firstBatch->batch_no ?: '—').'.';
+            }
+
+            return [
+                ...$this->lineOut($l),
+                'available' => $available,
+                'batch' => $firstBatch ? ['id' => $firstBatch->id, 'batch_no' => $firstBatch->batch_no, 'expiry_date' => $firstBatch->expiry_date?->toDateString()] : null,
+                'warnings' => $warnings,
+            ];
+        })->values();
+
+        return ['lines' => $out, ...$this->totals($lines)];
+    }
+
+    /**
+     * Sells. `$data`: client_ref, items, customer_id?, customer_contact_id?, patient_name?,
+     * doctor_name?, reference?, notes?, payments? ([{ method, amount, reference? }]; default all
+     * cash), amount_received? (cash tendered), credit_override?.
+     * A repeated `client_ref` returns the sale already made (`replayed: true`).
+     *
+     * @return array{sale: Sale, replayed: bool}
+     */
+    public function create(Branch $branch, User $user, array $data): array
+    {
+        if ($existing = Sale::where('branch_id', $branch->id)->where('client_ref', $data['client_ref'])->first()) {
+            return ['sale' => $existing, 'replayed' => true];
+        }
+        $customer = $this->customer($data);
+        $contactId = $data['customer_contact_id'] ?? null;
+        if ($contactId && ! CustomerContact::where('customer_id', $customer?->id)->where('is_active', true)->whereKey($contactId)->exists()) {
+            throw new BusinessRuleException('That person is not on this customer’s account.');
+        }
+
+        try {
+            $sale = DB::transaction(fn () => $this->sell($branch, $user, $data, $customer, $contactId));
+        } catch (QueryException $e) {
+            // Two taps of "Pay" racing each other: the second hits the unique client_ref.
+            if (($existing = Sale::where('branch_id', $branch->id)->where('client_ref', $data['client_ref'])->first()) !== null) {
+                return ['sale' => $existing, 'replayed' => true];
+            }
+            throw $e;
+        }
+
+        $this->submitFiscal($sale);
+
+        return ['sale' => $sale, 'replayed' => false];
+    }
+
+    private function sell(Branch $branch, User $user, array $data, ?Customer $customer, ?int $contactId): Sale
+    {
+        $lines = $this->price($branch, $user, $data['items'], $customer);
+        $settings = Setting::get('sales');
+
+        // Lock every batch these lines might take from, in id order, then allocate.
+        $productIds = $lines->pluck('unit.product_id')->unique()->all();
+        $candidateIds = Batch::where('branch_id', $branch->id)->whereIn('product_id', $productIds)->where('qty_on_hand', '>', 0)->sellable()->pluck('id')->all();
+        $picked = $lines->pluck('batch_id')->filter()->all();
+        $batches = $this->stock->lockBatches($branch, array_values(array_unique([...$candidateIds, ...$picked])));
+        $left = $batches->map(fn (Batch $b) => $b->qty_on_hand)->all();
+        $fefo = $batches->sortBy(fn (Batch $b) => [$b->expiry_date === null ? 1 : 0, $b->expiry_date?->toDateString() ?? '', $b->id])->groupBy('product_id');
+
+        $allocations = [];
+        foreach ($lines as $i => $l) {
+            $unit = $l['unit'];
+            $need = $l['quantity'] * $unit->multiplier;
+            if ($l['batch_id']) {
+                $batch = $batches[$l['batch_id']];
+                if ($batch->product_id !== $unit->product_id) {
+                    throw new BusinessRuleException("That batch is not {$unit->product->displayName()}.");
+                }
+                if ($batch->isExpired()) {
+                    throw new BusinessRuleException("Batch {$batch->batch_no} of {$unit->product->displayName()} has expired and cannot be sold.");
+                }
+                $pool = collect([$batch]);
+            } else {
+                $pool = $fefo[$unit->product_id] ?? collect();
+            }
+            $available = $pool->sum(fn (Batch $b) => $left[$b->id]);
+            if ($available < $need) {
+                throw new BusinessRuleException("{$unit->product->displayName()}: only ".$this->qtyText($available, $unit).' in stock.');
+            }
+            foreach ($pool as $b) {
+                $n = min($left[$b->id], $need);
+                if ($n <= 0) {
+                    continue;
+                }
+                $allocations[$i][] = [$b, $n];
+                $left[$b->id] -= $n;
+                $need -= $n;
+                if ($need === 0) {
+                    break;
+                }
+            }
+            $above = collect($allocations[$i])->contains(fn ($a) => $this->aboveMrp($l['unit_price'], $unit, $a[0]));
+            if ($above && $settings['above_mrp'] === 'block') {
+                throw new BusinessRuleException("{$unit->product->displayName()}: the price is above the batch MRP.");
+            }
+            $lines[$i] = [...$l, 'above_mrp' => $above];
+        }
+
+        $totals = $this->totals($lines);
+        [$payments, $credit, $received, $change] = $this->payments($data, $totals['total'], $settings);
+        if ($credit > 0) {
+            $this->checkCredit($customer, $credit, $user, (bool) ($data['credit_override'] ?? false));
+        }
+
+        $sale = Sale::create([
+            'branch_id' => $branch->id,
+            'number' => Sequence::document('INV', $branch),
+            'client_ref' => $data['client_ref'],
+            'user_id' => $user->id,
+            'customer_id' => $customer?->id,
+            'customer_contact_id' => $contactId,
+            'price_list_id' => $customer?->price_list_id,
+            'patient_name' => $data['patient_name'] ?? null,
+            'doctor_name' => $data['doctor_name'] ?? null,
+            'reference' => $data['reference'] ?? null,
+            'notes' => $data['notes'] ?? null,
+            ...$totals,
+            'credit_amount' => $credit,
+            'amount_received' => $received,
+            'change' => $change,
+        ]);
+
+        foreach ($lines as $i => $l) {
+            $item = $sale->items()->create([
+                'product_id' => $l['unit']->product_id,
+                'product_unit_id' => $l['unit']->id,
+                'quantity' => $l['quantity'],
+                'base_qty' => $l['quantity'] * $l['unit']->multiplier,
+                'unit_price' => $l['unit_price'],
+                'price_list_id' => $l['price_list_id'],
+                'price_source' => $l['price_source'],
+                'discount_percent' => $l['discount_percent'],
+                'discount_amount' => $l['discount_amount'],
+                'tax_rate' => $l['tax_rate'],
+                'tax_amount' => $l['tax_amount'],
+                'total' => $l['total'],
+                'cost' => 0,
+                'above_mrp' => $l['above_mrp'],
+            ]);
+            $cost = 0.0;
+            foreach ($allocations[$i] as [$batch, $n]) {
+                $this->stock->remove($batch, $n, 'sale', $sale);
+                SaleItemBatch::create(['sale_item_id' => $item->id, 'batch_id' => $batch->id, 'qty' => $n, 'unit_cost' => $batch->unit_cost]);
+                $cost += $n * (float) $batch->unit_cost;
+            }
+            $item->update(['cost' => (int) round($cost)]);
+        }
+        foreach ($payments as $p) {
+            $sale->payments()->create($p);
+        }
+        if ($credit > 0) {
+            CustomerLedger::post($customer, $branch, 'sale', $credit, "{$sale->number}".($sale->patient_name ? " ({$sale->patient_name})" : ''), $sale, $contactId);
+        }
+
+        return $sale;
+    }
+
+    /**
+     * Resolves units, prices, discounts and tax for each line (no stock).
+     *
+     * @return Collection<int, array>
+     */
+    private function price(Branch $branch, User $user, array $items, ?Customer $customer): Collection
+    {
+        if (! $items) {
+            throw new BusinessRuleException('The bill is empty.');
+        }
+        $units = ProductUnit::with('product')->whereIn('id', array_column($items, 'product_unit_id'))->get()->keyBy('id');
+        $prices = $this->pricing->resolveMany($units->values(), $branch, $customer?->priceList);
+        $max = (float) Setting::get('sales')['max_discount_percent'];
+
+        return collect($items)->map(function (array $in) use ($units, $prices, $user, $max) {
+            $unit = $units[$in['product_unit_id']] ?? null;
+            if (! $unit || ! $unit->is_active || ! $unit->product->is_active) {
+                throw new BusinessRuleException('A product on the bill is not available for sale.');
+            }
+            if ($unit->multiplier === 1 && ! $unit->product->allow_loose_sale && $unit->product->units()->where('is_active', true)->where('multiplier', '>', 1)->exists()) {
+                throw new BusinessRuleException("{$unit->product->displayName()} is not sold loose — sell a whole {$unit->product->units()->where('is_active', true)->where('multiplier', '>', 1)->orderBy('multiplier')->value('name')}.");
+            }
+            $price = $prices[$unit->id] ?? null;
+            if ($price === null) {
+                throw new BusinessRuleException("{$unit->product->displayName()} ({$unit->name}) has no price. Set it on the price list first.");
+            }
+            $qty = (int) $in['quantity'];
+            $pct = round((float) ($in['discount_percent'] ?? 0), 2);
+            if ($pct > 0 && ! $user->can('sales:discount')) {
+                throw new BusinessRuleException('You are not allowed to give discounts.');
+            }
+            if ($pct > $max && ! $user->can('sales:discount-override')) {
+                throw new BusinessRuleException("Discounts above {$max}% need a manager.");
+            }
+            $gross = $qty * $price['price'];
+            $discount = (int) round($gross * $pct / 100);
+            $total = $gross - $discount;
+            $rate = (float) $unit->product->tax_rate;
+
+            return [
+                'unit' => $unit,
+                'quantity' => $qty,
+                'batch_id' => isset($in['batch_id']) ? (int) $in['batch_id'] : null,
+                'unit_price' => $price['price'],
+                'price_list_id' => $price['price_list_id'],
+                'price_source' => $price['source'],
+                'gross' => $gross,
+                'discount_percent' => $pct,
+                'discount_amount' => $discount,
+                'tax_rate' => $rate,
+                'tax_amount' => $rate > 0 ? (int) round($total * $rate / (100 + $rate)) : 0,
+                'total' => $total,
+            ];
+        })->values();
+    }
+
+    /** @return array{subtotal: int, discount_total: int, tax_total: int, rounding: int, total: int} */
+    private function totals(Collection $lines): array
+    {
+        $net = $lines->sum('total');
+        $rounding = Setting::get('sales')['round_to_rupee'] ? (int) (round($net / 100) * 100 - $net) : 0;
+
+        return [
+            'subtotal' => $lines->sum('gross'),
+            'discount_total' => $lines->sum('discount_amount'),
+            'tax_total' => $lines->sum('tax_amount'),
+            'rounding' => $rounding,
+            'total' => $net + $rounding,
+        ];
+    }
+
+    /** @return array{0: list<array>, 1: int, 2: ?int, 3: int} payments, credit part, cash received, change */
+    private function payments(array $data, int $total, array $settings): array
+    {
+        $payments = $data['payments'] ?? null;
+        if (! $payments) {
+            $payments = $total > 0 ? [['method' => 'cash', 'amount' => $total]] : [];
+        }
+        $allowed = [...$settings['payment_methods'], 'credit'];
+        $seen = [];
+        foreach ($payments as $p) {
+            if (! in_array($p['method'], $allowed, true)) {
+                throw new BusinessRuleException(PaymentMethods::label($p['method']).' is not accepted at the till.');
+            }
+            if (isset($seen[$p['method']])) {
+                throw new BusinessRuleException(PaymentMethods::label($p['method']).' appears twice.');
+            }
+            $seen[$p['method']] = true;
+        }
+        $sum = array_sum(array_column($payments, 'amount'));
+        if ($sum !== $total) {
+            throw new BusinessRuleException('Payments add up to Rs '.number_format($sum / 100, 2).' but the bill is Rs '.number_format($total / 100, 2).'.');
+        }
+        $cash = (int) (collect($payments)->firstWhere('method', 'cash')['amount'] ?? 0);
+        $credit = (int) (collect($payments)->firstWhere('method', 'credit')['amount'] ?? 0);
+        $received = null;
+        $change = 0;
+        if ($cash > 0 && isset($data['amount_received'])) {
+            $received = (int) $data['amount_received'];
+            if ($received < $cash) {
+                throw new BusinessRuleException('Cash received is less than the cash to pay (Rs '.number_format($cash / 100, 2).').');
+            }
+            $change = $received - $cash;
+        }
+        $rows = array_map(fn ($p) => [
+            'method' => $p['method'],
+            'amount' => (int) $p['amount'],
+            'reference' => $p['method'] === 'cash' ? null : ($p['reference'] ?? null),
+        ], $payments);
+
+        return [$rows, $credit, $received, $change];
+    }
+
+    /** Credit limit, hold and overdue checks; a manager may override (logged). */
+    private function checkCredit(?Customer $customer, int $credit, User $user, bool $override): void
+    {
+        if (! $customer) {
+            throw new BusinessRuleException('Choose the customer to put this bill on account.');
+        }
+        $ageing = CustomerLedger::ageing([$customer->id])[$customer->id];
+        $problems = [];
+        if ($customer->is_on_hold) {
+            $problems[] = 'the account is on hold';
+        }
+        if ($customer->credit_limit !== null && $customer->credit_limit < $ageing['balance'] + $credit) {
+            $problems[] = 'this takes the balance to Rs '.number_format(($ageing['balance'] + $credit) / 100, 2).', over the limit of Rs '.number_format($customer->credit_limit / 100, 2);
+        }
+        if ($ageing['overdue'] > 0) {
+            $problems[] = 'Rs '.number_format($ageing['overdue'] / 100, 2).' is overdue';
+        }
+        if (! $problems) {
+            return;
+        }
+        $text = ucfirst(implode('; ', $problems)).'.';
+        if (! $override || ! $user->can('customers:credit-override')) {
+            throw new BusinessRuleException("{$customer->name}: {$text}".($user->can('customers:credit-override') ? ' Override to sell anyway.' : ' A manager can allow it.'));
+        }
+        Activity::log('customer.credit-override', "Credit sale for {$customer->name} allowed: {$text}", $customer);
+    }
+
+    private function customer(array $data): ?Customer
+    {
+        if (empty($data['customer_id'])) {
+            return null;
+        }
+        $customer = Customer::with('priceList')->find($data['customer_id']);
+        if (! $customer || ! $customer->is_active) {
+            throw new BusinessRuleException('Customer not found or inactive.');
+        }
+
+        return $customer;
+    }
+
+    /** Unit price per base unit above the batch's MRP (half a paisa of slack for rounding). */
+    private function aboveMrp(int $unitPrice, ProductUnit $unit, Batch $batch): bool
+    {
+        return $batch->mrp !== null && (float) $batch->mrp > 0 && $unitPrice / $unit->multiplier > (float) $batch->mrp + 0.5;
+    }
+
+    /** 23 tablets as a Strip ×10 line → "2 Strip 3 Tablet"-ish: whole units of the line, then loose. */
+    private function qtyText(int $base, ProductUnit $unit): string
+    {
+        if ($unit->multiplier === 1) {
+            return "{$base} {$unit->name}";
+        }
+        $whole = intdiv($base, $unit->multiplier);
+        $rest = $base % $unit->multiplier;
+
+        if ($whole === 0) {
+            return "{$rest} loose";
+        }
+
+        return "{$whole} {$unit->name}".($rest ? " + {$rest} loose" : '');
+    }
+
+    private function lineOut(array $l): array
+    {
+        return [
+            'product_unit_id' => $l['unit']->id,
+            'product_id' => $l['unit']->product_id,
+            'name' => $l['unit']->product->displayName(),
+            'unit' => $l['unit']->name,
+            'multiplier' => $l['unit']->multiplier,
+            'quantity' => $l['quantity'],
+            'batch_id' => $l['batch_id'],
+            'unit_price' => $l['unit_price'],
+            'price_source' => $l['price_source'],
+            'discount_percent' => $l['discount_percent'],
+            'discount_amount' => $l['discount_amount'],
+            'tax_amount' => $l['tax_amount'],
+            'total' => $l['total'],
+        ];
+    }
+
+    private function submitFiscal(Sale $sale): void
+    {
+        try {
+            $status = $this->fiscal->submit($sale);
+        } catch (\Throwable $e) {
+            report($e);
+            $status = 'failed';
+        }
+        if ($status !== $sale->fiscal_status) {
+            $sale->update(['fiscal_status' => $status]);
+        }
+    }
+}

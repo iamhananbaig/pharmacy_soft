@@ -47,7 +47,7 @@ const FIELDS = [
   { key: 'expiry', label: 'Expiry', guess: /exp/i },
   { key: 'unit_cost', label: 'Cost per unit (Rs)', guess: /cost|purchase|t\.?p|trade/i },
   { key: 'mrp', label: 'MRP per unit (Rs)', guess: /mrp|retail|price/i },
-  { key: 'rack', label: 'Rack / shelf', guess: /rack|shelf|location/i },
+  { key: 'rack', label: 'Location (rack / shelf)', guess: /rack|shelf|location/i },
 ] as const;
 type FieldKey = (typeof FIELDS)[number]['key'];
 const STATUS_VARIANT = { draft: 'outline', posted: 'default', reversed: 'secondary' } as const;
@@ -194,7 +194,7 @@ function NewImport({ onCancel, onCreated }: { onCancel: () => void; onCreated: (
           <label className={cn('flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center cursor-pointer hover:bg-muted/40', busy && 'opacity-60')}>
             <FileArrowUp className="size-9 text-muted-foreground" />
             <span className="font-medium">From a spreadsheet (.xlsx / .csv)</span>
-            <span className="text-xs text-muted-foreground">Product (barcode, code or name + strength), unit, quantity, batch, expiry, cost, MRP, rack</span>
+            <span className="text-xs text-muted-foreground">Product (barcode, code or name + strength), unit, quantity, batch, expiry, cost, MRP, location</span>
             <input type="file" accept=".xlsx,.csv" className="hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
           </label>
           <button type="button" onClick={() => create(false)} disabled={busy || name.trim().length < 2} className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center hover:bg-muted/40">

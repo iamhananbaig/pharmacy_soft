@@ -3,15 +3,19 @@
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BranchController;
+use App\Http\Controllers\Api\CashClosingController;
 use App\Http\Controllers\Api\CatalogImportController;
+use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\GrnController;
 use App\Http\Controllers\Api\LabelController;
 use App\Http\Controllers\Api\LookupController;
+use App\Http\Controllers\Api\PosController;
 use App\Http\Controllers\Api\PriceListController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\PurchaseReturnController;
 use App\Http\Controllers\Api\RoleController;
+use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\StockAdjustmentController;
 use App\Http\Controllers\Api\StockController;
@@ -19,6 +23,7 @@ use App\Http\Controllers\Api\StockImportController;
 use App\Http\Controllers\Api\SupplierAccountController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\VoidRequestController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -125,7 +130,7 @@ Route::middleware('auth:api')->group(function () {
         });
 
         // Purchasing
-        Route::get('/stock/products/{product}/purchases', [GrnController::class, 'productHistory'])->middleware('permission:stock:view|purchases:view');
+        Route::get('/stock/products/{product}/purchases', [GrnController::class, 'productHistory'])->middleware('permission:stock:view|purchases:view|sales:create');
 
         Route::get('/purchasing/suggestions', [PurchaseOrderController::class, 'suggestions'])->middleware('permission:purchases:view');
         Route::post('/purchasing/suggestions/orders', [PurchaseOrderController::class, 'fromSuggestions'])->middleware('permission:purchases:order');
@@ -156,6 +161,30 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/purchase-returns/{purchaseReturn}', [PurchaseReturnController::class, 'show'])->middleware('permission:purchases:view');
         Route::post('/purchase-returns', [PurchaseReturnController::class, 'store'])->middleware('permission:purchases:return');
 
+        // Till & sales
+        Route::middleware('permission:sales:create')->group(function () {
+            Route::get('/pos/search', [PosController::class, 'search']);
+            Route::get('/pos/lookup', [PosController::class, 'lookup']);
+            Route::post('/sales/quote', [SaleController::class, 'quote']);
+            Route::post('/sales', [SaleController::class, 'store']);
+        });
+        Route::get('/sales', [SaleController::class, 'index'])->middleware('permission:sales:create|sales:view|sales:return');
+        Route::get('/sales/find', [SaleController::class, 'find'])->middleware('permission:sales:create|sales:view|sales:return');
+        Route::get('/sales/{sale}', [SaleController::class, 'show'])->middleware('permission:sales:create|sales:view|sales:return');
+        Route::get('/sales/{sale}/receipt', [SaleController::class, 'receipt'])->middleware('permission:sales:create|sales:view|sales:return');
+        Route::post('/sales/{sale}/returns', [SaleController::class, 'storeReturn'])->middleware('permission:sales:return');
+        Route::post('/sales/{sale}/void-requests', [SaleController::class, 'requestVoid'])->middleware('permission:sales:create|sales:void-approve');
+        Route::get('/void-requests', [VoidRequestController::class, 'index'])->middleware('permission:sales:create|sales:void-approve');
+        Route::post('/void-requests/{voidRequest}/approve', [VoidRequestController::class, 'approve'])->middleware('permission:sales:void-approve');
+        Route::post('/void-requests/{voidRequest}/reject', [VoidRequestController::class, 'reject'])->middleware('permission:sales:void-approve');
+        Route::get('/cash-closing', [CashClosingController::class, 'show'])->middleware('permission:cash:close');
+        Route::post('/cash-closing', [CashClosingController::class, 'store'])->middleware('permission:cash:close');
+
+        // Customer money taken at this branch
+        Route::post('/customer-payments', [CustomerController::class, 'storePayment'])->middleware('permission:customers:payments');
+        Route::post('/customer-payments/{payment}/void', [CustomerController::class, 'voidPayment'])->middleware('permission:customers:payments');
+        Route::post('/customer-ledger', [CustomerController::class, 'storeEntry'])->middleware('permission:customers:payments');
+
         // Supplier accounts (per branch)
         Route::get('/supplier-balances', [SupplierAccountController::class, 'balances'])->middleware('permission:suppliers:ledger');
         Route::get('/suppliers/{supplier}/ledger', [SupplierAccountController::class, 'ledger'])->middleware('permission:suppliers:ledger');
@@ -163,6 +192,16 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/supplier-payments/{payment}/void', [SupplierAccountController::class, 'voidPayment'])->middleware('permission:suppliers:payments');
         Route::post('/supplier-ledger', [SupplierAccountController::class, 'storeEntry'])->middleware('permission:suppliers:payments');
     });
+
+    // Customers (global accounts)
+    Route::get('/customers', [CustomerController::class, 'index'])->middleware('permission:customers:view|customers:manage|sales:create');
+    Route::get('/customer-receivables', [CustomerController::class, 'receivables'])->middleware('permission:customers:view');
+    Route::get('/customers/{customer}', [CustomerController::class, 'show'])->middleware('permission:customers:view|customers:manage|sales:create');
+    Route::get('/customers/{customer}/ledger', [CustomerController::class, 'ledger'])->middleware('permission:customers:view');
+    Route::post('/customers', [CustomerController::class, 'store'])->middleware('permission:customers:manage');
+    Route::put('/customers/{customer}', [CustomerController::class, 'update'])->middleware('permission:customers:manage');
+    Route::post('/customers/{customer}/contacts', [CustomerController::class, 'storeContact'])->middleware('permission:customers:manage');
+    Route::put('/customers/{customer}/contacts/{contact}', [CustomerController::class, 'updateContact'])->middleware('permission:customers:manage');
 
     Route::put('/supplier-products', [SupplierAccountController::class, 'updateSupplierProduct'])->middleware('permission:purchases:order|suppliers:manage');
 
@@ -173,6 +212,7 @@ Route::middleware('auth:api')->group(function () {
     Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:suppliers:manage');
 
     // Settings
+    Route::get('/settings/till', [SettingController::class, 'till'])->middleware('permission:sales:create|settings:view');
     Route::get('/settings', [SettingController::class, 'index'])->middleware('permission:settings:view|settings:edit');
     Route::put('/settings/{key}', [SettingController::class, 'update'])->middleware('permission:settings:edit');
 

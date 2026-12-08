@@ -39,6 +39,21 @@ final class Permissions
             'stock:adjust' => 'Adjust stock and write off expired stock',
             'stock:opening-import' => 'Enter opening stock',
         ],
+        'Sales' => [
+            'sales:create' => 'Sell at the POS and ask for a sale to be voided',
+            'sales:view' => 'See every sale of the branch (otherwise only your own)',
+            'sales:discount' => 'Give discounts, up to the limit in settings',
+            'sales:discount-override' => 'Give discounts above the limit',
+            'sales:return' => 'Take back sold items and refund',
+            'sales:void-approve' => 'Approve or reject void requests',
+            'cash:close' => 'Count and close cash drawers',
+        ],
+        'Customers' => [
+            'customers:view' => 'See customers and their balances',
+            'customers:manage' => 'Add and edit credit / corporate customers and their limits',
+            'customers:payments' => 'Receive customer payments, enter opening balances and adjustments',
+            'customers:credit-override' => 'Allow a credit sale over the limit, on hold or overdue',
+        ],
         'Purchasing' => [
             'purchases:view' => 'See purchase orders, goods received and purchase returns (with costs)',
             'purchases:order' => 'Create and send purchase orders',
@@ -69,9 +84,14 @@ final class Permissions
             'stock:view', 'stock:view-cost', 'stock:levels', 'stock:adjust', 'stock:opening-import',
             'purchases:view', 'purchases:order', 'purchases:receive', 'purchases:return',
             'suppliers:ledger', 'suppliers:payments',
+            'sales:create', 'sales:view', 'sales:discount', 'sales:discount-override', 'sales:return', 'sales:void-approve', 'cash:close',
+            'customers:view', 'customers:manage', 'customers:payments', 'customers:credit-override',
         ],
-        'pharmacist' => ['products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels', 'purchases:view', 'purchases:receive'],
-        'cashier' => ['products:view'],
+        'pharmacist' => [
+            'products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels', 'purchases:view', 'purchases:receive',
+            'sales:create', 'sales:discount', 'sales:return', 'customers:view',
+        ],
+        'cashier' => ['products:view', 'sales:create', 'customers:view'],
         'store-keeper' => [
             'products:view', 'products:edit', 'suppliers:view',
             'stock:view', 'stock:levels', 'stock:adjust', 'stock:opening-import',

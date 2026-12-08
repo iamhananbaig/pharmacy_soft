@@ -100,7 +100,7 @@ export function StockCheckPage() {
         <div className="space-y-4">
           <div>
             <div className="text-xl font-semibold">{result.name} {result.product.is_prescription && <StatusBadge status="Rx" variant="outline" />}</div>
-            <div className="text-sm text-muted-foreground">{[result.code, result.generic, result.manufacturer, result.rack && `Rack ${result.rack}`].filter(Boolean).join(' · ')}</div>
+            <div className="text-sm text-muted-foreground">{[result.code, result.generic, result.manufacturer, result.rack && `Location ${result.rack}`].filter(Boolean).join(' · ')}</div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">

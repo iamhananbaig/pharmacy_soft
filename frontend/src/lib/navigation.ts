@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -20,8 +20,14 @@ export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'Pu
 /** Single source of truth for pages: drives the sidebar, the phone tab bar and route guards. */
 export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Home', permission: [], icon: House, mobileTab: true, group: 'Home' },
+  { path: '/pos', label: 'POS', permission: ['sales:create'], icon: CashRegister, mobileTab: true, group: 'Sell' },
   { path: '/stock-check', label: 'Price & stock check', permission: ['products:view'], icon: Scan, mobileTab: true, group: 'Sell' },
-  { path: '/products', label: 'Products', permission: ['products:view'], icon: Pill, mobileTab: true, group: 'Catalogue' },
+  { path: '/sales', label: 'Sales', permission: ['sales:create', 'sales:view', 'sales:return'], icon: Receipt, group: 'Sell' },
+  { path: '/voids', label: 'Void requests', permission: ['sales:create', 'sales:void-approve'], icon: Prohibit, group: 'Sell' },
+  { path: '/cash-closing', label: 'Cash closing', permission: ['cash:close'], icon: Coins, group: 'Sell' },
+  { path: '/customers', label: 'Customers', permission: ['customers:view', 'customers:manage'], icon: AddressBook, group: 'Sell' },
+  { path: '/receivables', label: 'Receivables', permission: ['customers:view'], icon: Storefront, group: 'Sell' },
+  { path: '/products', label: 'Products', permission: ['products:view'], icon: Pill, group: 'Catalogue' },
   { path: '/price-lists', label: 'Price lists', permission: ['products:view'], icon: Tag, group: 'Catalogue' },
   { path: '/labels', label: 'Labels', permission: ['products:view'], icon: Barcode, group: 'Catalogue' },
   { path: '/import', label: 'Import product list', permission: ['catalog:import'], icon: FileArrowUp, group: 'Catalogue' },
@@ -41,6 +47,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/staff', label: 'Staff', permission: ['users:view'], icon: Users, group: 'Admin' },
   { path: '/roles', label: 'Roles & Permissions', permission: ['roles:manage'], icon: Shield, group: 'Admin' },
   { path: '/branches', label: 'Branches', permission: ['branches:manage'], icon: Buildings, group: 'Admin' },
+  { path: '/till-settings', label: 'Till & receipt', permission: ['settings:view', 'settings:edit'], icon: Receipt, group: 'Admin' },
   { path: '/settings', label: 'Settings', permission: ['settings:view', 'settings:edit'], icon: GearSix, group: 'Admin' },
   { path: '/activity', label: 'Activity Log', permission: ['activity:view'], icon: ClockCounterClockwise, group: 'Admin' },
 ];

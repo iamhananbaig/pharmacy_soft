@@ -26,7 +26,7 @@ const IMPORT_FIELDS = [
   { key: 'code', label: 'Barcode or product code', guess: /barcode|code|ean/i },
   { key: 'min', label: 'Minimum', guess: /min|reorder/i },
   { key: 'max', label: 'Maximum', guess: /max/i },
-  { key: 'rack', label: 'Rack', guess: /rack|shelf|location/i },
+  { key: 'rack', label: 'Location (rack / shelf)', guess: /rack|shelf|location/i },
 ] as const;
 type ImportKey = (typeof IMPORT_FIELDS)[number]['key'];
 
@@ -133,7 +133,7 @@ export function StockLevelsPage() {
         <>
           <Table>
             <TableHeader>
-              <TableRow><TableHead>Product</TableHead><TableHead>On hand</TableHead><TableHead className="w-32">Minimum</TableHead><TableHead className="w-32">Maximum</TableHead><TableHead className="w-28">Rack</TableHead></TableRow>
+              <TableRow><TableHead>Product</TableHead><TableHead>On hand</TableHead><TableHead className="w-32">Minimum</TableHead><TableHead className="w-32">Maximum</TableHead><TableHead className="w-28">Location</TableHead></TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((r) => {

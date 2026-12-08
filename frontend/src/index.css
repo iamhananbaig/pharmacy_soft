@@ -155,3 +155,13 @@ button,
   --series-revenue: #3987e5;
   --series-profit: #d95926;
 }
+
+/* Inputs in right-aligned table cells (quantities, prices) line up under their right-aligned
+   headers: an <input> is inline, so `ml-auto` alone doesn't move it. */
+td.text-right > input,
+td.text-right > select,
+td.text-right > [data-slot="native-select-wrapper"] {
+    display: block;
+    margin-left: auto;
+}
+td.text-right > .flex { justify-content: flex-end; }

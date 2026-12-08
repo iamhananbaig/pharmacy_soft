@@ -37,6 +37,14 @@ const PurchaseOrderPage = lazy(() => import('@/pages/PurchaseOrderPage').then((m
 const PurchaseReturnsPage = lazy(() => import('@/pages/PurchaseReturnsPage').then((m) => ({ default: m.PurchaseReturnsPage })));
 const SupplierBalancesPage = lazy(() => import('@/pages/SupplierBalancesPage').then((m) => ({ default: m.SupplierBalancesPage })));
 const SupplierLedgerPage = lazy(() => import('@/pages/SupplierLedgerPage').then((m) => ({ default: m.SupplierLedgerPage })));
+const PosPage = lazy(() => import('@/pages/PosPage').then((m) => ({ default: m.PosPage })));
+const SalesPage = lazy(() => import('@/pages/SalesPage').then((m) => ({ default: m.SalesPage })));
+const VoidsPage = lazy(() => import('@/pages/VoidsPage').then((m) => ({ default: m.VoidsPage })));
+const CashClosingPage = lazy(() => import('@/pages/CashClosingPage').then((m) => ({ default: m.CashClosingPage })));
+const CustomersPage = lazy(() => import('@/pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
+const CustomerAccountPage = lazy(() => import('@/pages/CustomerAccountPage').then((m) => ({ default: m.CustomerAccountPage })));
+const ReceivablesPage = lazy(() => import('@/pages/ReceivablesPage').then((m) => ({ default: m.ReceivablesPage })));
+const TillSettingsPage = lazy(() => import('@/pages/TillSettingsPage').then((m) => ({ default: m.TillSettingsPage })));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 /** Lazy page behind its permission (from `lib/navigation.ts`). */
@@ -56,6 +64,14 @@ export default function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
                 <Route index element={page('/', <HomePage />)} />
+                <Route path="pos" element={page('/pos', <PosPage />)} />
+                <Route path="sales" element={page('/sales', <SalesPage />)} />
+                <Route path="voids" element={page('/voids', <VoidsPage />)} />
+                <Route path="cash-closing" element={page('/cash-closing', <CashClosingPage />)} />
+                <Route path="customers" element={page('/customers', <CustomersPage />)} />
+                <Route path="customers/:id" element={page('/customers', <CustomerAccountPage />)} />
+                <Route path="receivables" element={page('/receivables', <ReceivablesPage />)} />
+                <Route path="till-settings" element={page('/till-settings', <TillSettingsPage />)} />
                 <Route path="products" element={page('/products', <ProductsPage />)} />
                 <Route path="price-lists" element={page('/price-lists', <PriceListsPage />)} />
                 <Route path="labels" element={page('/labels', <LabelsPage />)} />
