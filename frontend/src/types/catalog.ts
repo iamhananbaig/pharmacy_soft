@@ -86,6 +86,8 @@ export interface StockRow {
   units: { id: number; name: string; multiplier: number; is_purchase_unit: boolean }[];
   /** Base units in batches that haven't expired. */
   sellable: number;
+  /** Of the sellable stock, base units in the back store (0 without one). */
+  in_reserve: number;
   expired_qty: number;
   next_expiry: string | null;
   /** Paisa at cost; null without stock:view-cost. */
@@ -93,6 +95,8 @@ export interface StockRow {
   min_stock: number;
   max_stock: number | null;
   rack: string | null;
+  /** Base units the shelf should hold before the back store refills it (branches with a back store). */
+  shelf_min: number | null;
   /** none = not carried here */
   status: 'ok' | 'low' | 'out' | 'none';
 }
@@ -105,6 +109,8 @@ export interface BatchRow {
   days_left: number | null;
   expired: boolean;
   qty_on_hand: number;
+  /** Of it, in the back store. */
+  reserve_qty: number;
   /** Paisa per base unit (may have decimals); null without stock:view-cost. */
   unit_cost: number | null;
   mrp: number | null;

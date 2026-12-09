@@ -49,37 +49,32 @@ class SaleService
         $today = today()->toDateString();
         $batches = Batch::where('branch_id', $branch->id)->whereIn('product_id', $productIds)->where('qty_on_hand', '>', 0)->sellable()
             ->orderByRaw('expiry_date IS NULL, expiry_date')->orderBy('id')->get()->groupBy('product_id');
-        $left = $batches->map(fn ($bs) => $bs->pluck('qty_on_hand', 'id')->all())->all();
+        $order = $batches->map(fn ($bs) => $bs->pluck('id')->all())->all();
         $byId = $batches->flatten()->keyBy('id');
+        $shelf = $byId->map(fn (Batch $b) => $b->qty_on_hand - $b->reserve_qty)->all();
+        $reserve = $byId->map(fn (Batch $b) => $b->reserve_qty)->all();
 
-        $out = $lines->map(function (array $l) use (&$left, $byId, $branch, $today) {
+        $out = $lines->map(function (array $l) use (&$shelf, &$reserve, $order, $byId, $branch, $today) {
             $unit = $l['unit'];
             $need = $l['quantity'] * $unit->multiplier;
-            $pool = $left[$unit->product_id] ?? [];
+            $pool = $order[$unit->product_id] ?? [];
             $warnings = [];
             if ($l['batch_id']) {
                 $batch = $byId[$l['batch_id']] ?? Batch::where('branch_id', $branch->id)->find($l['batch_id']);
-                $available = $pool[$l['batch_id']] ?? 0;
                 if (! $batch || $batch->product_id !== $unit->product_id) {
                     $warnings[] = 'That batch is not in stock here.';
                 } elseif ($batch->expiry_date && $batch->expiry_date->toDateString() < $today) {
                     $warnings[] = 'That batch has expired — it cannot be sold.';
                 }
-                $pool = [$l['batch_id'] => $available];
+                $pool = isset($byId[$l['batch_id']]) ? [$l['batch_id']] : [];
             }
-            $available = array_sum($pool);
-            $take = $need;
-            $firstBatch = null;
-            foreach ($pool as $id => $qty) {
-                $n = min($qty, $take);
-                if ($n > 0) {
-                    $firstBatch ??= $byId[$id] ?? null;
-                    $left[$unit->product_id][$id] -= $n;
-                    $take -= $n;
-                }
-            }
+            $available = array_sum(array_map(fn ($id) => $shelf[$id] + $reserve[$id], $pool));
+            [$taken, $fromReserve] = $this->take($pool, $shelf, $reserve, $need);
+            $firstBatch = $taken ? $byId[array_key_first($taken)] : null;
             if ($available < $need) {
                 $warnings[] = 'Only '.$this->qtyText($available, $unit).' in stock.';
+            } elseif ($fromReserve > 0) {
+                $warnings[] = $this->qtyText($fromReserve, $unit).' from the back store — bring it to the shelf.';
             }
             if ($firstBatch && $this->aboveMrp($l['unit_price'], $unit, $firstBatch)) {
                 $warnings[] = 'Price is above the MRP of batch '.($firstBatch->batch_no ?: '—').'.';
@@ -140,8 +135,10 @@ class SaleService
         $candidateIds = Batch::where('branch_id', $branch->id)->whereIn('product_id', $productIds)->where('qty_on_hand', '>', 0)->sellable()->pluck('id')->all();
         $picked = $lines->pluck('batch_id')->filter()->all();
         $batches = $this->stock->lockBatches($branch, array_values(array_unique([...$candidateIds, ...$picked])));
-        $left = $batches->map(fn (Batch $b) => $b->qty_on_hand)->all();
-        $fefo = $batches->sortBy(fn (Batch $b) => [$b->expiry_date === null ? 1 : 0, $b->expiry_date?->toDateString() ?? '', $b->id])->groupBy('product_id');
+        $shelf = $batches->map(fn (Batch $b) => $b->qty_on_hand - $b->reserve_qty)->all();
+        $reserve = $batches->map(fn (Batch $b) => $b->reserve_qty)->all();
+        $fefo = $batches->sortBy(fn (Batch $b) => [$b->expiry_date === null ? 1 : 0, $b->expiry_date?->toDateString() ?? '', $b->id])
+            ->groupBy('product_id')->map(fn ($bs) => $bs->pluck('id')->all());
 
         $allocations = [];
         foreach ($lines as $i => $l) {
@@ -155,26 +152,17 @@ class SaleService
                 if ($batch->isExpired()) {
                     throw new BusinessRuleException("Batch {$batch->batch_no} of {$unit->product->displayName()} has expired and cannot be sold.");
                 }
-                $pool = collect([$batch]);
+                $pool = [$batch->id];
             } else {
-                $pool = $fefo[$unit->product_id] ?? collect();
+                $pool = $fefo[$unit->product_id] ?? [];
             }
-            $available = $pool->sum(fn (Batch $b) => $left[$b->id]);
+            $available = array_sum(array_map(fn ($id) => $shelf[$id] + $reserve[$id], $pool));
             if ($available < $need) {
                 throw new BusinessRuleException("{$unit->product->displayName()}: only ".$this->qtyText($available, $unit).' in stock.');
             }
-            foreach ($pool as $b) {
-                $n = min($left[$b->id], $need);
-                if ($n <= 0) {
-                    continue;
-                }
-                $allocations[$i][] = [$b, $n];
-                $left[$b->id] -= $n;
-                $need -= $n;
-                if ($need === 0) {
-                    break;
-                }
-            }
+            // The shelf first (earliest expiry first), then the back store.
+            [$taken] = $this->take($pool, $shelf, $reserve, $need);
+            $allocations[$i] = array_map(fn ($id, $n) => [$batches[$id], $n], array_keys($taken), $taken);
             $above = collect($allocations[$i])->contains(fn ($a) => $this->aboveMrp($l['unit_price'], $unit, $a[0]));
             if ($above && $settings['above_mrp'] === 'block') {
                 throw new BusinessRuleException("{$unit->product->displayName()}: the price is above the batch MRP.");
@@ -394,6 +382,41 @@ class SaleService
         }
 
         return $customer;
+    }
+
+    /**
+     * Takes `$need` base units from these batches (earliest expiry first): what is on their
+     * shelves first, then from the back store. `$shelf` / `$reserve` (batch id → left) are
+     * updated. → [batch id → qty taken (in taking order), qty that came from the back store].
+     *
+     * @param  int[]  $order
+     * @return array{0: array<int, int>, 1: int}
+     */
+    private function take(array $order, array &$shelf, array &$reserve, int $need): array
+    {
+        $taken = [];
+        $fromReserve = 0;
+        foreach ([false, true] as $back) {
+            foreach ($order as $id) {
+                if ($need === 0) {
+                    break 2;
+                }
+                $n = min($back ? $reserve[$id] : $shelf[$id], $need);
+                if ($n <= 0) {
+                    continue;
+                }
+                if ($back) {
+                    $reserve[$id] -= $n;
+                    $fromReserve += $n;
+                } else {
+                    $shelf[$id] -= $n;
+                }
+                $taken[$id] = ($taken[$id] ?? 0) + $n;
+                $need -= $n;
+            }
+        }
+
+        return [$taken, $fromReserve];
     }
 
     /**

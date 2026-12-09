@@ -132,7 +132,7 @@ export function StockCheckPage() {
               {result.batches.map((b) => (
                 <li key={b.id} className="flex justify-between gap-2 px-3 py-2">
                   <span>{b.batch_no || 'No batch no.'} · <ExpiryText date={b.expiry_date} days={b.days_left} /></span>
-                  <span className="tabular-nums">{packBreakdown(b.qty_on_hand, result.units)}</span>
+                  <span className="tabular-nums">{packBreakdown(b.qty_on_hand, result.units)}{b.reserve_qty > 0 && <span className="text-xs text-muted-foreground"> ({packBreakdown(b.reserve_qty, result.units)} in back store)</span>}</span>
                 </li>
               ))}
             </ul>

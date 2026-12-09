@@ -11,13 +11,13 @@ class StockMovement extends Model
     public const UPDATED_AT = null;
 
     protected $fillable = [
-        'branch_id', 'batch_id', 'product_id', 'source', 'qty', 'balance_after', 'unit_cost',
+        'branch_id', 'batch_id', 'product_id', 'source', 'qty', 'reserve_change', 'balance_after', 'reserve_after', 'unit_cost',
         'reference_type', 'reference_id', 'note', 'user_id',
     ];
 
     protected function casts(): array
     {
-        return ['qty' => 'integer', 'balance_after' => 'integer', 'unit_cost' => 'decimal:4'];
+        return ['qty' => 'integer', 'reserve_change' => 'integer', 'balance_after' => 'integer', 'reserve_after' => 'integer', 'unit_cost' => 'decimal:4'];
     }
 
     public function batch(): BelongsTo

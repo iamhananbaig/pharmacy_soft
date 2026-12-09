@@ -50,7 +50,7 @@ export interface GrnLine {
   errors: string[]; warnings: string[];
 }
 export interface Grn extends GrnSummary {
-  notes: string | null; posted_by: string | null;
+  notes: string | null; posted_by: string | null; to_shelf: boolean;
   subtotal: number; discount: number; other_charges: number; base_qty: number;
   errors: string[]; warnings: string[];
   lines: GrnLine[];

@@ -26,7 +26,8 @@ use Illuminate\Support\Str;
  *
  * Row input: { row?, code? (barcode / GS1 / product code), name?, strength?, product_id?,
  * unit? (name), product_unit_id?, batch_no?, expiry? (text), quantity, unit_cost? and mrp?
- * (paisa per unit), rack? }. Blank unit = the barcode's pack, else the purchase pack.
+ * (paisa per unit), rack?, location? ("store" / "godown" / "back" = the back store) }. Blank unit
+ * = the barcode's pack, else the purchase pack.
  */
 class StockImportService
 {
@@ -121,7 +122,7 @@ class StockImportService
                     'expiry_date' => $row->expiry_date?->toDateString(),
                     'unit_cost' => round(($row->unit_cost ?? 0) / $multiplier, 4),
                     'mrp' => $row->mrp !== null ? round($row->mrp / $multiplier, 4) : null,
-                ], $row->quantity * $multiplier, 'opening', $import);
+                ], $row->quantity * $multiplier, 'opening', $import, toReserve: (bool) $row->in_reserve);
                 $row->update(['batch_id' => $movement->batch_id]);
                 if ($row->rack) {
                     BranchProduct::updateOrCreate(['branch_id' => $branch->id, 'product_id' => $row->product_id], ['rack' => $row->rack]);
@@ -149,12 +150,13 @@ class StockImportService
             $later = StockMovement::whereIn('batch_id', $batches->keys())
                 ->where('id', '>', $movements->min('id'))
                 ->where(fn ($q) => $q->where('reference_type', '!=', 'StockImport')->orWhere('reference_id', '!=', $import->id)->orWhereNull('reference_type'))
+                ->where('source', '!=', 'move')
                 ->exists();
             if ($later) {
                 throw new BusinessRuleException('Stock from this import has been sold, adjusted or added to since — it can no longer be reversed. Use a stock adjustment instead.');
             }
             foreach ($movements as $m) {
-                $stock->remove($batches[$m->batch_id], $m->qty, 'opening', $import, 'Opening stock reversed');
+                $stock->remove($batches[$m->batch_id], $m->qty, 'opening', $import, 'Opening stock reversed', $m->reserve_change > 0 ? StockService::FROM_RESERVE_FIRST : StockService::FROM_SHELF_FIRST);
             }
             $import->update(['status' => 'reversed', 'reversed_by' => auth()->id(), 'reversed_at' => now()]);
             Activity::log('stock.opening-reversed', "Reversed opening stock “{$import->name}”", $import);
@@ -268,7 +270,7 @@ class StockImportService
 
         return [
             'row_no' => (int) ($in['row'] ?? $defaultRowNo),
-            'raw' => [...array_intersect_key($in, array_flip(['code', 'name', 'strength', 'unit', 'batch_no', 'expiry', 'quantity', 'unit_cost', 'mrp', 'rack'])), '_problems' => $problems],
+            'raw' => [...array_intersect_key($in, array_flip(['code', 'name', 'strength', 'unit', 'batch_no', 'expiry', 'quantity', 'unit_cost', 'mrp', 'rack', 'location'])), '_problems' => $problems],
             'product_id' => $product?->id,
             'product_unit_id' => $unit?->id,
             'batch_no' => $text('batch_no', 50) ?? ($gs1['batch_no'] ?? ''),
@@ -277,6 +279,8 @@ class StockImportService
             'unit_cost' => $money('unit_cost'),
             'mrp' => $money('mrp'),
             'rack' => $text('rack', 30),
+            // "Store" / "Godown" / "Back" in a location column: the back store; anything else the shelf.
+            'in_reserve' => (bool) preg_match('/^(back|store|godown|reserve)/i', (string) $text('location', 30)),
             'errors' => null,
             'warnings' => null,
         ];

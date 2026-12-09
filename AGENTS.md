@@ -16,7 +16,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    ClientInfo, IssuedTokens
   app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog, Product, Lookup (generics /
                                    manufacturers / categories), PriceList, CatalogImport, Label, Supplier, Stock,
-                                   StockAdjustment, StockCount (near-expiry shelf counts), StockImport (opening stock), PurchaseOrder (+ short list), Grn,
+                                   StockAdjustment, StockCount (near-expiry shelf counts), StockMove (back store ↔ shelf), StockImport (opening stock), PurchaseOrder (+ short list), Grn,
                                    PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
                                    Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports),
                                    DayEnd (day-end summary), Device
@@ -51,7 +51,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/services/api.ts              Axios: in-memory access token, refresh on 401 (Web Locks), X-Branch-Id
   src/contexts/AuthContext.tsx     session restore from refresh cookie, user, active branch
   src/lib/navigation.ts            single list of pages → sidebar, phone tab bar, route guards
-  src/pages/                       Home (stock alerts), StockCheck, Stock, Expiry, ShelfCount, StockLevels, Adjustments,
+  src/pages/                       Home (stock alerts), StockCheck, Stock, Expiry, ShelfCount, BackStore, StockLevels, Adjustments,
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
@@ -118,6 +118,11 @@ OpenAPI docs: http://localhost:8000/api/docs.
   PO received qty, supplier's last price, supplier ledger — one transaction). Cost per base
   unit spreads the paid amount over paid + **bonus** units. What a branch owes a supplier
   is only ever written through `SupplierLedger::post` (append-only, signed).
+- **Back store** (`branches.has_back_store`): a batch's `reserve_qty` of its `qty_on_hand` is in the
+  back store, the rest on the shelf. GRNs receive into the back store (unless `to_shelf`); the till
+  sells the shelf first (FEFO), then the back store with a warning; `StockService::move()` moves
+  between them (movement `source = move`, qty 0). `remove()` takes `$from` (shelf-first for sales,
+  reserve-first for supplier returns / GRN reversal). Refill list + moves: `StockMoveController`.
 - **Batch control**: packs here carry plain EAN-13s (no batch), so posted GRNs print **batch
   stickers** (`Barcode::batch()`, `29…`; products' in-store codes are `20…`). Scanning one sells
   that batch; if the system already sold it out, the till sells FEFO and the line keeps

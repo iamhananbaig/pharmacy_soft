@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Batch;
 use App\Models\Branch;
@@ -79,6 +80,8 @@ class StockCountController extends Controller
                     'days_left' => $b->expiry_date ? (int) today()->diffInDays($b->expiry_date, false) : null,
                     'expired' => $b->isExpired(),
                     'expected' => $b->qty_on_hand,
+                    'expected_shelf' => $b->qty_on_hand - $b->reserve_qty,
+                    'expected_reserve' => $b->reserve_qty,
                 ])->values(),
             ])
             // Unlocated products last, then by location and name: the order staff walk the shelves.
@@ -87,8 +90,10 @@ class StockCountController extends Controller
     }
 
     /**
-     * Posts a count: `{ note?, lines: [{ batch_id, expected, counted }] }` (base units; `expected`
-     * is what the sheet showed, so sales made while counting don't count as differences).
+     * Posts a count: `{ note?, lines: [{ batch_id, location?, expected, counted }] }` (base units;
+     * `expected` is what the sheet showed, so sales made while counting don't count as
+     * differences). With a back store, `location` = `shelf` (default) or `store` counts that
+     * place only; without one the whole batch is counted.
      * → `{ checked, differences, adjustment_id, value_short, value_over, lines: [...], swapped: [...] }`;
      * `swapped` lists products whose batches differ but whose total matches (wrong batch sold).
      */
@@ -97,12 +102,20 @@ class StockCountController extends Controller
         $data = $request->validate([
             'note' => ['nullable', 'string', 'max:300'],
             'lines' => ['required', 'array', 'min:1', 'max:2000'],
-            'lines.*.batch_id' => ['required', 'integer', 'distinct'],
+            'lines.*.batch_id' => ['required', 'integer'],
+            'lines.*.location' => ['nullable', 'in:shelf,store'],
             'lines.*.expected' => ['required', 'integer', 'min:0'],
             'lines.*.counted' => ['required', 'integer', 'min:0', 'max:10000000'],
         ]);
         $branch = $this->branch($request);
         $canCost = $request->user()->can('stock:view-cost');
+        foreach ($data['lines'] as $i => $l) {
+            $data['lines'][$i]['location'] = $branch->has_back_store ? ($l['location'] ?? 'shelf') : 'all';
+        }
+        $keys = array_map(fn ($l) => $l['batch_id'].'|'.$l['location'], $data['lines']);
+        if (count($keys) !== count(array_unique($keys))) {
+            throw new BusinessRuleException('The same batch is on the count twice.');
+        }
 
         $result = DB::transaction(function () use ($data, $branch) {
             $batches = $this->stock->lockBatches($branch, array_column($data['lines'], 'batch_id'));
@@ -119,14 +132,21 @@ class StockCountController extends Controller
                 $adjustment = StockAdjustment::create(['branch_id' => $branch->id, 'reason' => 'count', 'note' => mb_substr($note, 0, 500), 'value' => 0, 'user_id' => auth()->id()]);
                 foreach ($changed as $l) {
                     $batch = $batches[$l['batch_id']];
+                    $inStore = $l['location'] === 'store';
+                    $here = match ($l['location']) {
+                        'store' => $batch->reserve_qty, 'shelf' => $batch->qty_on_hand - $batch->reserve_qty, default => $batch->qty_on_hand
+                    };
                     // Sold meanwhile below what the sheet showed: take out only what is left.
-                    $qty = $l['diff'] > 0 ? $l['diff'] : min(-$l['diff'], $batch->qty_on_hand);
+                    $qty = $l['diff'] > 0 ? $l['diff'] : min(-$l['diff'], $here);
                     if ($qty <= 0) {
                         continue;
                     }
+                    $note = $inStore ? 'Back store count' : 'Shelf count';
                     $movement = $l['diff'] > 0
-                        ? $this->stock->add($batch, $qty, 'adjustment', $adjustment, 'Shelf count')
-                        : $this->stock->remove($batch, $qty, 'adjustment', $adjustment, 'Shelf count');
+                        ? $this->stock->add($batch, $qty, 'adjustment', $adjustment, $note, toReserve: $inStore)
+                        : $this->stock->remove($batch, $qty, 'adjustment', $adjustment, $note, match ($l['location']) {
+                            'store' => StockService::FROM_RESERVE, 'shelf' => StockService::FROM_SHELF, default => StockService::FROM_SHELF_FIRST,
+                        });
                     $value = (int) round($movement->qty * (float) $movement->unit_cost);
                     $value < 0 ? $short += -$value : $over += $value;
                 }
@@ -135,9 +155,9 @@ class StockCountController extends Controller
 
             foreach ($changed as $l) {
                 $b = $batches[$l['batch_id']];
-                $out[] = ['batch_id' => $b->id, 'product_id' => $b->product_id, 'product' => $b->product->displayName(), 'batch_no' => $b->batch_no, 'expected' => $l['expected'], 'counted' => $l['counted'], 'diff' => $l['diff']];
+                $out[] = ['batch_id' => $b->id, 'product_id' => $b->product_id, 'product' => $b->product->displayName(), 'batch_no' => $b->batch_no, 'location' => $l['location'], 'expected' => $l['expected'], 'counted' => $l['counted'], 'diff' => $l['diff']];
             }
-            $swapped = collect($out)->groupBy('product_id')
+            $swapped = collect($out)->groupBy(fn ($r) => $r['product_id'].'|'.$r['location'])
                 ->filter(fn ($rows) => $rows->count() > 1 && $rows->sum('diff') === 0)
                 ->map(fn ($rows) => ['product_id' => $rows[0]['product_id'], 'product' => $rows[0]['product'], 'qty' => $rows->where('diff', '>', 0)->sum('diff')])
                 ->values()->all();

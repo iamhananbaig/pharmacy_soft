@@ -10,7 +10,7 @@ class StockImportRow extends Model
 {
     protected $fillable = [
         'stock_import_id', 'row_no', 'raw', 'product_id', 'product_unit_id', 'batch_no', 'expiry_date',
-        'quantity', 'unit_cost', 'mrp', 'rack', 'errors', 'warnings', 'batch_id',
+        'quantity', 'unit_cost', 'mrp', 'rack', 'in_reserve', 'errors', 'warnings', 'batch_id',
     ];
 
     protected $attributes = ['batch_no' => '', 'quantity' => 0];
@@ -22,6 +22,7 @@ class StockImportRow extends Model
             'errors' => 'array',
             'warnings' => 'array',
             'expiry_date' => 'date:Y-m-d',
+            'in_reserve' => 'boolean',
             'quantity' => 'integer',
             'unit_cost' => 'integer',
             'mrp' => 'integer',

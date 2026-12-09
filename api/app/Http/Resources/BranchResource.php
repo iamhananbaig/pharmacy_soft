@@ -16,6 +16,7 @@ class BranchResource extends JsonResource
             'code' => $this->code,
             'name' => $this->name,
             'type' => $this->type,
+            'has_back_store' => (bool) $this->has_back_store,
             'address' => $this->address,
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,

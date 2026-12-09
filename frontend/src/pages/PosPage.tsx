@@ -308,7 +308,7 @@ export function PosPage() {
                     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => addLine(r, chosen)}>
                       <span className="font-medium">{r.name}</span> {r.is_prescription && <StatusBadge status="Rx" variant="outline" />}
                       <span className="block truncate text-xs text-muted-foreground">{[r.generic, r.manufacturer].filter(Boolean).join(' · ')}{r.rack && <b className="text-foreground"> · <MapPin className="inline size-3" /> {r.rack}</b>}</span>
-                      <span className={cn('block text-xs', r.sellable ? 'text-muted-foreground' : 'text-destructive')}>{r.sellable ? `In stock: ${packBreakdown(r.sellable, r.units)}` : 'Out of stock'}</span>
+                      <span className={cn('block text-xs', r.sellable ? 'text-muted-foreground' : 'text-destructive')}>{r.sellable ? `In stock: ${packBreakdown(r.sellable, r.units)}${r.in_reserve ? ` (${packBreakdown(r.in_reserve, r.units)} in back store)` : ''}` : 'Out of stock'}</span>
                     </button>
                     {/* Every pack with its price: click one (or ← → then Enter) to sell a whole box, a strip or loose. */}
                     <span className="flex shrink-0 flex-wrap justify-end gap-1">

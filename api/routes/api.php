@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\StockAdjustmentController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\StockImportController;
+use App\Http\Controllers\Api\StockMoveController;
 use App\Http\Controllers\Api\SupplierAccountController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\UserController;
@@ -121,6 +122,8 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/stock/expiry', [StockController::class, 'expiry'])->middleware('permission:stock:view');
         Route::get('/stock/count-sheet', [StockCountController::class, 'sheet'])->middleware('permission:stock:view');
         Route::post('/stock/counts', [StockCountController::class, 'store'])->middleware('permission:stock:adjust');
+        Route::get('/stock/refill', [StockMoveController::class, 'refill'])->middleware('permission:stock:view');
+        Route::post('/stock/moves', [StockMoveController::class, 'store'])->middleware('permission:stock:adjust');
         Route::get('/stock/movements', [StockController::class, 'movements'])->middleware('permission:stock:view');
         Route::get('/stock/check', [StockController::class, 'check'])->middleware('permission:products:view');
         Route::put('/stock/levels', [StockController::class, 'updateLevels'])->middleware('permission:stock:levels');

@@ -78,6 +78,7 @@ class GrnController extends Controller
             'invoice_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'discount' => ['sometimes', 'integer', 'min:0'],
             'other_charges' => ['sometimes', 'integer', 'min:0'],
+            'to_shelf' => ['sometimes', 'boolean'], // straight onto the shelf, not the back store
             'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
         if (array_key_exists('supplier_invoice_no', $data)) {
@@ -230,6 +231,7 @@ class GrnController extends Controller
             'id' => $g->id,
             'number' => $g->number,
             'status' => $g->status,
+            'to_shelf' => (bool) $g->to_shelf,
             'supplier' => ['id' => $g->supplier->id, 'name' => $g->supplier->name],
             'purchase_order' => $g->purchaseOrder ? ['id' => $g->purchaseOrder->id, 'number' => $g->purchaseOrder->number] : null,
             'supplier_invoice_no' => $g->supplier_invoice_no,

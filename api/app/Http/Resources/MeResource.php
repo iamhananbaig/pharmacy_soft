@@ -22,7 +22,7 @@ class MeResource extends JsonResource
             'all_branches' => $this->hasAllBranches(),
             // Branches the user can switch to.
             'branches' => $this->availableBranches()
-                ->map(fn ($b) => ['id' => $b->id, 'code' => $b->code, 'name' => $b->name, 'type' => $b->type])
+                ->map(fn ($b) => ['id' => $b->id, 'code' => $b->code, 'name' => $b->name, 'type' => $b->type, 'has_back_store' => (bool) $b->has_back_store])
                 ->values(),
         ];
     }

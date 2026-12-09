@@ -335,7 +335,7 @@ class GrnService
                     'unit_cost' => $baseCost,
                     'mrp' => $item->mrp !== null ? round($item->mrp / $mult, 4) : null,
                     'supplier_id' => $grn->supplier_id,
-                ], $units, 'grn', $grn, $item->bonus_qty ? "{$item->bonus_qty} {$item->unit->name} free" : null);
+                ], $units, 'grn', $grn, $item->bonus_qty ? "{$item->bonus_qty} {$item->unit->name} free" : null, toReserve: ! $grn->to_shelf);
                 $item->update(['base_cost' => $baseCost, 'batch_id' => $movement->batch_id]);
 
                 if ($item->purchase_order_item_id && $item->quantity > 0) {
@@ -372,12 +372,13 @@ class GrnService
             $later = StockMovement::whereIn('batch_id', $batches->keys())
                 ->where('id', '>', $movements->min('id'))
                 ->where(fn ($q) => $q->where('reference_type', '!=', 'Grn')->orWhere('reference_id', '!=', $grn->id)->orWhereNull('reference_type'))
+                ->where('source', '!=', 'move') // moved to the shelf: still all there
                 ->exists();
             if ($later) {
                 throw new BusinessRuleException('Stock from this GRN has been sold, returned or adjusted since — it can no longer be reversed. Use a purchase return instead.');
             }
             foreach ($movements as $m) {
-                $stock->remove($batches[$m->batch_id], $m->qty, 'grn', $grn, 'GRN reversed: '.$reason);
+                $stock->remove($batches[$m->batch_id], $m->qty, 'grn', $grn, 'GRN reversed: '.$reason, StockService::FROM_RESERVE_FIRST);
             }
             foreach ($grn->items()->with('unit')->whereNotNull('purchase_order_item_id')->get() as $item) {
                 if ($item->quantity > 0) {

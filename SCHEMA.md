@@ -199,6 +199,7 @@ through `StockService` (it writes the movement).
 | expiry_date | date, null | null = doesn't expire; expired = before today |
 | mfg_date | date, null | |
 | qty_on_hand | int unsigned | base units; never negative |
+| reserve_qty | int unsigned | of it, in the back store (branches with `has_back_store`); the rest is on the shelf |
 | unit_cost | decimal(14,4) | **paisa per base unit** (fractions kept); weighted average when stock is added |
 | mrp | decimal(14,4), null | paisa per base unit |
 | supplier_id | → suppliers, null | RESTRICT |

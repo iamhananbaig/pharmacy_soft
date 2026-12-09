@@ -157,6 +157,12 @@ export function GrnPage() {
           <>
             <FormField label="Supplier invoice no."><HeaderInput value={grn.supplier_invoice_no ?? ''} onSave={(v) => updateHeader({ supplier_invoice_no: v || null })} className="w-40" /></FormField>
             <FormField label="Invoice date"><Input type="date" value={grn.invoice_date ?? ''} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => updateHeader({ invoice_date: e.target.value || null })} className="w-40" /></FormField>
+            {branch?.has_back_store && (
+              <label className="flex items-center gap-2 text-sm h-9" title="Unticked: the goods go to the back store">
+                <input type="checkbox" className="size-4" checked={grn.to_shelf} onChange={(e) => updateHeader({ to_shelf: e.target.checked })} />
+                Straight onto the shelf
+              </label>
+            )}
             <div className="min-w-48 flex-1"><FormField label="Notes"><HeaderInput value={grn.notes ?? ''} onSave={(v) => updateHeader({ notes: v || null })} /></FormField></div>
           </>
         ) : (

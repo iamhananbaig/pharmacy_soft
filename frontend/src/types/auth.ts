@@ -1,4 +1,4 @@
-export interface BranchRef { id: number; code: string; name: string; type?: string }
+export interface BranchRef { id: number; code: string; name: string; type?: string; has_back_store?: boolean }
 
 /** `/auth/me` — the signed-in user. */
 export interface Me {

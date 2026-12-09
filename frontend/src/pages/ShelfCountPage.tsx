@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExpiryText } from '@/components/ExpiryText';
 import { CheckCircle, MapPin, Printer, WarningCircle } from '@phosphor-icons/react';
 
-interface SheetBatch { id: number; batch_no: string; expiry_date: string | null; days_left: number | null; expired: boolean; expected: number }
+interface SheetBatch { id: number; batch_no: string; expiry_date: string | null; days_left: number | null; expired: boolean; expected: number; expected_shelf: number; expected_reserve: number }
 interface SheetRow {
   product: { id: number; code: string; name: string; units: UnitLike[] };
   rack: string | null;
@@ -25,7 +25,7 @@ interface SheetRow {
 }
 interface CountResult {
   checked: number; differences: number; adjustment_id: number | null; value_short: number | null; value_over: number | null;
-  lines: { batch_id: number; product_id: number; product: string; batch_no: string; expected: number; counted: number; diff: number }[];
+  lines: { batch_id: number; product_id: number; product: string; batch_no: string; location: 'shelf' | 'store' | 'all'; expected: number; counted: number; diff: number }[];
   swapped: { product_id: number; product: string; qty: number }[];
 }
 /** What was typed for a batch, per pack size (multiplier → text, so empty ≠ 0): "2 Box 3 Strip 4 Tablet". */
@@ -45,6 +45,10 @@ export function ShelfCountPage() {
   const [note, setNote] = useState('');
   const [result, setResult] = useState<CountResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const twoPlaces = !!branch?.has_back_store;
+  const [place, setPlace] = useState<'shelf' | 'store'>('shelf');
+  /** What the system has where we count: the whole batch, or the shelf / back store part. */
+  const expectedHere = (b: SheetBatch) => (!twoPlaces ? b.expected : place === 'store' ? b.expected_reserve : b.expected_shelf);
 
   const load = useCallback(async () => {
     try {
@@ -54,7 +58,7 @@ export function ShelfCountPage() {
     }
   }, [within, search, branch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
-  useEffect(() => { setEntries({}); setResult(null); }, [within, branch?.id]);
+  useEffect(() => { setEntries({}); setResult(null); }, [within, place, branch?.id]);
 
   const packs = (units: UnitLike[]) => [...units].sort((a, b) => b.multiplier - a.multiplier);
   /** Base units typed for a batch, or null when nothing was typed (not counted yet). */
@@ -69,7 +73,7 @@ export function ShelfCountPage() {
   const set = (id: number, multiplier: number, value: string) => setEntries((e) => ({ ...e, [id]: { ...e[id], [multiplier]: value } }));
 
   const post = async () => {
-    const lines = done.map(({ b }) => ({ batch_id: b.id, expected: b.expected, counted: counted(b)! }));
+    const lines = done.map(({ b }) => ({ batch_id: b.id, location: twoPlaces ? place : undefined, expected: expectedHere(b), counted: counted(b)! }));
     const missing = all.length - lines.length;
     if (!window.confirm(`Post the count of ${lines.length} batch${lines.length === 1 ? '' : 'es'}?${missing ? `\n${missing} not counted will be left as they are.` : ''}\nDifferences become a stock adjustment in your name.`)) return;
     setBusy(true);
@@ -98,6 +102,12 @@ export function ShelfCountPage() {
         <NativeSelect value={within} onChange={(e) => setWithin(e.target.value)} aria-label="Expiring within">
           {['30', '60', '90', '180', '365'].map((d) => <NativeSelectOption key={d} value={d}>Expiring in {d} days</NativeSelectOption>)}
         </NativeSelect>
+        {twoPlaces && (
+          <NativeSelect value={place} onChange={(e) => setPlace(e.target.value as 'shelf' | 'store')} aria-label="Where you are counting">
+            <NativeSelectOption value="shelf">Counting the shelf</NativeSelectOption>
+            <NativeSelectOption value="store">Counting the back store</NativeSelectOption>
+          </NativeSelect>
+        )}
         <Button variant="outline" onClick={() => window.print()}><Printer className="size-4 mr-1" />Print sheet</Button>
       </div>
 
@@ -120,7 +130,7 @@ export function ShelfCountPage() {
             <ul className="divide-y text-sm">
               {result.lines.map((l) => (
                 <li key={l.batch_id} className="flex flex-wrap justify-between gap-2 py-1">
-                  <span>{l.product} · batch {l.batch_no || '—'}</span>
+                  <span>{l.product} · batch {l.batch_no || '—'}{l.location === 'store' ? ' · back store' : l.location === 'shelf' ? ' · shelf' : ''}</span>
                   <span>system {packBreakdown(l.expected, unitsOf(l.product_id))} · shelf {packBreakdown(l.counted, unitsOf(l.product_id))} ·{' '}
                     <b className={l.diff < 0 ? 'text-destructive' : 'text-accent'}>{l.diff > 0 ? '+' : ''}{packBreakdown(l.diff, unitsOf(l.product_id))}</b></span>
                 </li>

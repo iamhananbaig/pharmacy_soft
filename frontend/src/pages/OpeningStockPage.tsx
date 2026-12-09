@@ -49,6 +49,7 @@ const FIELDS = [
   { key: 'unit_cost', label: 'Cost per unit (Rs)', guess: /cost|purchase|t\.?p|trade/i },
   { key: 'mrp', label: 'MRP per unit (Rs)', guess: /m\.?\s*r\.?\s*p|retail|price/i },
   { key: 'rack', label: 'Location (rack / shelf)', guess: /rack|shelf|location/i },
+  { key: 'location', label: 'Back store or shelf (“store” = back store)', guess: /godown|^store|place|kept/i },
 ] as const;
 type FieldKey = (typeof FIELDS)[number]['key'];
 const STATUS_VARIANT = { draft: 'outline', posted: 'default', reversed: 'secondary' } as const;

@@ -95,7 +95,7 @@ class PosController extends Controller
         $stock = DB::table('batches')->where('branch_id', $branch->id)->whereIn('product_id', $products->pluck('id'))
             ->where('qty_on_hand', '>', 0)->where(fn ($q) => $q->whereNull('expiry_date')->orWhere('expiry_date', '>=', $today))
             ->groupBy('product_id')->select('product_id')
-            ->selectRaw('SUM(qty_on_hand) as sellable, MIN(expiry_date) as next_expiry, SUM(qty_on_hand * unit_cost) / SUM(qty_on_hand) as avg_cost')
+            ->selectRaw('SUM(qty_on_hand) as sellable, SUM(reserve_qty) as in_reserve, MIN(expiry_date) as next_expiry, SUM(qty_on_hand * unit_cost) / SUM(qty_on_hand) as avg_cost')
             ->get()->keyBy('product_id');
         $racks = DB::table('branch_products')->where('branch_id', $branch->id)->whereIn('product_id', $products->pluck('id'))->pluck('rack', 'product_id');
         $prices = $this->pricing->resolveMany($products->flatMap->units, $branch, $customer?->priceList);
@@ -110,6 +110,7 @@ class PosController extends Controller
             'allow_loose_sale' => $p->allow_loose_sale,
             'rack' => $racks[$p->id] ?? null,
             'sellable' => (int) ($stock[$p->id]->sellable ?? 0),
+            'in_reserve' => (int) ($stock[$p->id]->in_reserve ?? 0), // of it, in the back store
             'next_expiry' => $stock[$p->id]->next_expiry ?? null,
             'cost' => $canCost && isset($stock[$p->id]) ? round((float) $stock[$p->id]->avg_cost, 4) : null,
             'units' => $p->units->sortBy('multiplier')->map(fn ($u) => [

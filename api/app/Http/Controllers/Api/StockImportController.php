@@ -73,6 +73,7 @@ class StockImportController extends Controller
                     'unit_cost' => $canCost ? $r->unit_cost : null,
                     'mrp' => $r->mrp,
                     'rack' => $r->rack,
+                    'in_reserve' => $r->in_reserve,
                     'errors' => $r->errors ?? [],
                     'warnings' => $r->warnings ?? [],
                 ]),
@@ -94,6 +95,7 @@ class StockImportController extends Controller
             'unit_cost' => ['nullable'],
             'mrp' => ['nullable'],
             'rack' => ['nullable', 'string', 'max:30'],
+            'location' => ['nullable', 'string', 'max:30'],
         ]));
 
         return response()->json(['id' => $row->id, 'errors' => $row->errors ?? [], 'warnings' => $row->warnings ?? []], 201);
@@ -112,6 +114,7 @@ class StockImportController extends Controller
             'unit_cost' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'mrp' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'rack' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'in_reserve' => ['sometimes', 'boolean'],
         ]);
         if (array_key_exists('batch_no', $data)) {
             $data['batch_no'] = trim((string) $data['batch_no']);

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\BranchResource;
+use App\Models\Batch;
 use App\Models\Branch;
 use App\Support\Activity;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +48,9 @@ class BranchController extends Controller
     public function update(Request $request, Branch $branch): BranchResource
     {
         $data = $request->validate($this->rules($branch));
+        if (array_key_exists('has_back_store', $data) && ! $data['has_back_store'] && Batch::where('branch_id', $branch->id)->where('reserve_qty', '>', 0)->exists()) {
+            throw new BusinessRuleException('There is still stock in the back store. Move it all to the shelf first.');
+        }
         $before = $branch->only(array_keys($data));
         $branch->update($data);
         if ($changes = Activity::diff($before, $branch->only(array_keys($data)))) {
@@ -63,6 +68,7 @@ class BranchController extends Controller
             'code' => [$required, 'string', 'max:10', 'regex:/^[A-Z0-9-]+$/', Rule::unique('branches', 'code')->ignore($branch?->id)],
             'name' => [$required, 'string', 'min:2', 'max:100'],
             'type' => ['sometimes', Rule::in(['store', 'warehouse'])],
+            'has_back_store' => ['sometimes', 'boolean'],
             'address' => ['sometimes', 'nullable', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'licence_no' => ['sometimes', 'nullable', 'string', 'max:50'],

@@ -102,6 +102,7 @@ class StockController extends Controller
                 'created_at' => $m->created_at,
                 'product' => ['id' => $m->product->id, 'code' => $m->product->code, 'name' => $m->product->displayName()],
                 'batch' => ['id' => $m->batch->id, 'batch_no' => $m->batch->batch_no, 'expiry_date' => $m->batch->expiry_date?->toDateString()],
+                'reserve_change' => $m->reserve_change, // of the change, in the back store (a move: −n = to the shelf)
                 'source' => $m->source,
                 'qty' => $m->qty,
                 'balance_after' => $m->balance_after,
@@ -129,6 +130,7 @@ class StockController extends Controller
             'items.*.min_stock' => ['sometimes', 'integer', 'min:0', 'max:10000000'],
             'items.*.max_stock' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:10000000'],
             'items.*.rack' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'items.*.shelf_min' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:10000000'],
         ]);
         $items = $data['items'];
         $packs = (bool) ($data['in_purchase_units'] ?? false);
@@ -145,10 +147,10 @@ class StockController extends Controller
 
                     continue;
                 }
-                $fields = array_intersect_key($item, array_flip(['min_stock', 'max_stock', 'rack']));
+                $fields = array_intersect_key($item, array_flip(['min_stock', 'max_stock', 'rack', 'shelf_min']));
                 if ($packs) {
                     $per = (int) ($product->units()->where('is_active', true)->where('is_purchase_unit', true)->value('multiplier') ?? 1);
-                    foreach (['min_stock', 'max_stock'] as $k) {
+                    foreach (['min_stock', 'max_stock', 'shelf_min'] as $k) {
                         if (isset($fields[$k])) {
                             $fields[$k] *= $per;
                         }
@@ -281,6 +283,7 @@ class StockController extends Controller
             ->groupBy('product_id')
             ->select('product_id')
             ->selectRaw('SUM(CASE WHEN expiry_date IS NULL OR expiry_date >= ? THEN qty_on_hand ELSE 0 END) as sellable', [$today])
+            ->selectRaw('SUM(CASE WHEN expiry_date IS NULL OR expiry_date >= ? THEN reserve_qty ELSE 0 END) as in_reserve', [$today])
             ->selectRaw('SUM(CASE WHEN expiry_date < ? THEN qty_on_hand ELSE 0 END) as expired', [$today])
             ->selectRaw('MIN(CASE WHEN qty_on_hand > 0 AND expiry_date >= ? THEN expiry_date END) as next_expiry', [$today])
             ->selectRaw('SUM(qty_on_hand * unit_cost) as value')
@@ -291,8 +294,8 @@ class StockController extends Controller
             ->leftJoin('branch_products as bp', fn ($j) => $j->on('bp.product_id', '=', 'products.id')->where('bp.branch_id', $branch->id))
             ->where('products.is_active', true)
             ->select('products.*')
-            ->selectRaw('COALESCE(s.sellable, 0) as sellable, COALESCE(s.expired, 0) as expired_qty, s.next_expiry, COALESCE(s.value, 0) as stock_value, COALESCE(s.batch_count, 0) as batch_count')
-            ->selectRaw('COALESCE(bp.min_stock, 0) as min_stock, bp.max_stock, bp.rack');
+            ->selectRaw('COALESCE(s.sellable, 0) as sellable, COALESCE(s.in_reserve, 0) as in_reserve, COALESCE(s.expired, 0) as expired_qty, s.next_expiry, COALESCE(s.value, 0) as stock_value, COALESCE(s.batch_count, 0) as batch_count')
+            ->selectRaw('COALESCE(bp.min_stock, 0) as min_stock, bp.max_stock, bp.rack, bp.shelf_min');
     }
 
     /** "Carried" = has a min level here or has had stock here. */
@@ -322,12 +325,14 @@ class StockController extends Controller
             'manufacturer' => $p->manufacturer?->name,
             'units' => $p->units->where('is_active', true)->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'multiplier' => $u->multiplier, 'is_purchase_unit' => $u->is_purchase_unit])->values(),
             'sellable' => $sellable,
+            'in_reserve' => (int) $p->in_reserve, // of the sellable stock, how much is in the back store
             'expired_qty' => (int) $p->expired_qty,
             'next_expiry' => $p->next_expiry,
             'value' => $canCost ? (int) round((float) $p->stock_value) : null,
             'min_stock' => $min,
             'max_stock' => $p->max_stock !== null ? (int) $p->max_stock : null,
             'rack' => $p->rack,
+            'shelf_min' => $p->shelf_min !== null ? (int) $p->shelf_min : null,
             'status' => $sellable === 0 ? ((int) $p->batch_count > 0 || $min > 0 ? 'out' : 'none') : ($min > 0 && $sellable <= $min ? 'low' : 'ok'),
         ];
     }
@@ -344,6 +349,7 @@ class StockController extends Controller
             'days_left' => $days,
             'expired' => $b->isExpired(),
             'qty_on_hand' => $b->qty_on_hand,
+            'reserve_qty' => $b->reserve_qty,
             'unit_cost' => $canCost ? (float) $b->unit_cost : null,
             'mrp' => $b->mrp !== null ? (float) $b->mrp : null,
             'value' => $canCost ? (int) round($b->qty_on_hand * (float) $b->unit_cost) : null,

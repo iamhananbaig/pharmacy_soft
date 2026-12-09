@@ -81,7 +81,7 @@ export function StockPage() {
                     <div className="font-medium">{r.name}</div>
                     <StatusBadge status={STOCK_STATUS[r.status].label} variant={STOCK_STATUS[r.status].variant} />
                   </div>
-                  <div className="text-sm">{qtyText(r.sellable, r.units)}</div>
+                  <div className="text-sm">{qtyText(r.sellable, r.units)}{r.in_reserve > 0 && <span className="text-xs text-muted-foreground"> · {packBreakdown(r.in_reserve, r.units)} in back store</span>}</div>
                   <div className="text-xs text-muted-foreground">{r.next_expiry && <>Next expiry <ExpiryText date={r.next_expiry} /> · </>}{r.rack && `Location ${r.rack}`}</div>
                 </button>
               </li>
@@ -109,6 +109,7 @@ export function StockPage() {
                     </TableCell>
                     <TableCell className="text-sm">
                       {qtyText(r.sellable, r.units)}
+                      {r.in_reserve > 0 && <div className="text-xs text-muted-foreground">{packBreakdown(r.in_reserve, r.units)} in back store</div>}
                       {r.expired_qty > 0 && <div className="text-xs text-destructive">+ {r.expired_qty.toLocaleString()} expired</div>}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">{r.min_stock ? packBreakdown(r.min_stock, r.units) : '—'}</TableCell>
@@ -195,7 +196,7 @@ function StockDetailSheet({ productId, onClose, canLevels, canCost, onChanged }:
                       <TableRow key={b.id}>
                         <TableCell>{b.batch_no || '—'}</TableCell>
                         <TableCell><ExpiryText date={b.expiry_date} days={b.days_left} /></TableCell>
-                        <TableCell className="text-right">{packBreakdown(b.qty_on_hand, detail.units)}</TableCell>
+                        <TableCell className="text-right">{packBreakdown(b.qty_on_hand, detail.units)}{b.reserve_qty > 0 && <div className="text-xs text-muted-foreground">{packBreakdown(b.reserve_qty, detail.units)} in back store</div>}</TableCell>
                         {canCost && <TableCell className="text-right">{b.unit_cost !== null ? formatPKR(Math.round(b.unit_cost)) : '—'}</TableCell>}
                       </TableRow>
                     ))}

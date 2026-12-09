@@ -50,7 +50,7 @@ class PurchaseReturnService
                 }
                 $price = $line['unit_price'] ?? (int) round((float) $batch->unit_cost * $unit->multiplier);
                 $amount = $line['quantity'] * $price;
-                $this->stock->remove($batch, $line['quantity'] * $unit->multiplier, 'purchase-return', $return, "Returned to {$supplier->name}");
+                $this->stock->remove($batch, $line['quantity'] * $unit->multiplier, 'purchase-return', $return, "Returned to {$supplier->name}", StockService::FROM_RESERVE_FIRST);
                 $return->items()->create([
                     'batch_id' => $batch->id,
                     'product_id' => $batch->product_id,

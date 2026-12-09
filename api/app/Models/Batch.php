@@ -14,9 +14,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Batch extends Model
 {
-    protected $fillable = ['branch_id', 'product_id', 'batch_no', 'expiry_date', 'mfg_date', 'qty_on_hand', 'unit_cost', 'mrp', 'supplier_id'];
+    protected $fillable = ['branch_id', 'product_id', 'batch_no', 'expiry_date', 'mfg_date', 'qty_on_hand', 'reserve_qty', 'unit_cost', 'mrp', 'supplier_id'];
 
-    protected $attributes = ['batch_no' => '', 'qty_on_hand' => 0, 'unit_cost' => 0];
+    protected $attributes = ['batch_no' => '', 'qty_on_hand' => 0, 'reserve_qty' => 0, 'unit_cost' => 0];
 
     protected function casts(): array
     {
@@ -24,6 +24,7 @@ class Batch extends Model
             'expiry_date' => 'date:Y-m-d',
             'mfg_date' => 'date:Y-m-d',
             'qty_on_hand' => 'integer',
+            'reserve_qty' => 'integer',
             'unit_cost' => 'decimal:4',
             'mrp' => 'decimal:4',
         ];

@@ -4,7 +4,7 @@ export interface PosUnit { id: number; name: string; multiplier: number; is_sale
 export interface PosProduct {
   product_id: number; code: string; name: string; generic: string | null; manufacturer: string | null;
   is_prescription: boolean; allow_loose_sale: boolean; rack: string | null;
-  sellable: number; next_expiry: string | null; cost: number | null; units: PosUnit[];
+  sellable: number; in_reserve?: number; next_expiry: string | null; cost: number | null; units: PosUnit[];
 }
 export interface PosLookup extends PosProduct {
   product_unit_id: number | null;

@@ -18,11 +18,11 @@ import { cn } from '@/lib/utils';
 import { X } from '@phosphor-icons/react';
 
 interface Movement {
-  id: number; created_at: string; source: string; qty: number; balance_after: number; unit_cost: number | null;
+  id: number; created_at: string; source: string; qty: number; reserve_change: number; balance_after: number; unit_cost: number | null;
   product: { id: number; code: string; name: string }; batch: { batch_no: string; expiry_date: string | null };
   reference_type: string | null; reference_id: number | null; note: string | null; user: string | null;
 }
-const SOURCES = ['opening', 'grn', 'sale', 'sale-return', 'void', 'adjustment', 'expiry', 'purchase-return', 'count', 'transfer-out', 'transfer-in'];
+const SOURCES = ['opening', 'grn', 'sale', 'sale-return', 'void', 'adjustment', 'expiry', 'purchase-return', 'count', 'transfer-out', 'transfer-in', 'move'];
 const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace('-', ' ');
 
 /** Every stock change in this branch, newest first. Base units; balance is the batch's after the change. */
@@ -81,7 +81,11 @@ export function StockLedgerPage() {
                   <TableCell className="text-sm">{m.product.name}<div className="text-xs text-muted-foreground">{m.product.code}</div></TableCell>
                   <TableCell className="text-sm">{m.batch.batch_no || '—'}</TableCell>
                   <TableCell className="text-sm">{label(m.source)}{m.reference_id && <span className="text-xs text-muted-foreground"> #{m.reference_id}</span>}{m.note && <div className="text-xs text-muted-foreground">{m.note}</div>}</TableCell>
-                  <TableCell className={cn('text-right tabular-nums', m.qty < 0 ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400')}>{m.qty > 0 ? '+' : ''}{m.qty}</TableCell>
+                  <TableCell className={cn('text-right tabular-nums', m.qty < 0 ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400')}>
+                    {m.source === 'move'
+                      ? <span className="text-muted-foreground">{Math.abs(m.reserve_change)} {m.reserve_change < 0 ? '→ shelf' : '→ back store'}</span>
+                      : <>{m.qty > 0 ? '+' : ''}{m.qty}</>}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">{m.balance_after}</TableCell>
                   {canCost && <TableCell className="text-right text-sm">{m.unit_cost !== null ? formatPKR(Math.round(m.unit_cost)) : '—'}</TableCell>}
                   <TableCell className="text-sm text-muted-foreground">{m.user ?? '—'}</TableCell>
