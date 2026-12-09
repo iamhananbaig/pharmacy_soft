@@ -26,6 +26,16 @@ const EMPTY: FormState = {
   allow_loose_sale: true, is_prescription: false, tax_rate: '0', pct_code: '', notes: '', is_active: true,
   units: [unitRow('Tablet', 1), unitRow('Strip', 10), unitRow('Box', 100)], purchase: 2,
 };
+/** Common pack shapes, one tap to fill the unit rows (then type the counts). */
+const PRESETS: { label: string; form: string; units: [string, number][] }[] = [
+  { label: 'Tablets: Tablet · Strip · Box', form: 'tablet', units: [['Tablet', 1], ['Strip', 10], ['Box', 100]] },
+  { label: 'Capsules: Capsule · Strip · Box', form: 'capsule', units: [['Capsule', 1], ['Strip', 10], ['Box', 100]] },
+  { label: 'Bottle (+ box of bottles)', form: 'solution', units: [['Bottle', 1], ['Box', 12]] },
+  { label: 'Tube (+ box)', form: 'cream', units: [['Tube', 1], ['Box', 12]] },
+  { label: 'Jar of tablets / gummies', form: 'other', units: [['Tablet', 1], ['Jar', 30]] },
+  { label: 'Single item', form: 'other', units: [['Piece', 1]] },
+];
+
 const rupees = (paisa: number | null) => (paisa === null ? '' : String(paisa / 100));
 const splitCodes = (s: string) => s.split(/[\s,]+/).map((c) => c.trim()).filter(Boolean);
 
@@ -146,6 +156,20 @@ export function ProductDialog({ editing, preset, onClose, onSaved }: {
           </div>
 
           <div className="space-y-2">
+            {editing === 'new' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-muted-foreground">Quick start:</span>
+                {PRESETS.map((p) => (
+                  <Button key={p.label} type="button" variant="outline" size="sm" className="h-7 text-xs"
+                    onClick={() => {
+                      // A scanned barcode (quick add on a GRN) stays on the pack you buy in.
+                      const code = f.units[f.purchase]?.barcodes ?? '';
+                      setF({ ...f, dosage_form: p.form, purchase: p.units.length - 1,
+                        units: p.units.map(([n, m], i) => ({ ...unitRow(n, m), barcodes: i === p.units.length - 1 ? code : '' })) });
+                    }}>{p.label}</Button>
+                ))}
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">Pack units</span>
               {f.units.length < 5 && <Button type="button" variant="outline" size="sm" onClick={() => setF({ ...f, units: [...f.units, unitRow('', 0)] })}><Plus className="size-3.5 mr-1" />Unit</Button>}

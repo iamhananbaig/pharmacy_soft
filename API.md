@@ -100,6 +100,7 @@ belong to a unit, so scanning a box finds the box.
 | PUT | `/products/{id}` | `products:edit` | Any field; `units`, if sent, is the full set. |
 | POST | `/barcodes/generate` | `products:edit` | `{ product_unit_ids: [] }` (≤500) — units without a barcode get an in-store EAN-13 (`20…`). → `[{ product_unit_id, barcode }]` |
 | GET | `/labels` | `products:view` 🏬 | `?product_unit_ids[]=` → `[{ product_unit_id, code, name, unit_name, barcode, barcode_is_ean13, price }]` with this branch's price. |
+| GET | `/setup/status` | `settings:view\|settings:edit` | Getting started, read from the data: `{ dismissed, shop: {done}, branches: {done, count, missing_details}, catalogue: {done, products, priced, no_barcode}, opening_stock: [{ branch_id, code, name, posted, drafts, has_stock, locked, done }], staff: {done, users} }`. Hide with `PUT /settings/setup {dismissed: true}`; the shop guide sets `shop_done`. The till step is per device (browser storage). |
 | GET | `/labels/batches` | `products:view` 🏬 | Batch stickers: `?grn_id=` (posted GRN — one per pack received, bonus included) or `?batch_ids[]=` (one per pack in stock) → `[{ batch_id, product_id, code, name, unit_name, barcode, batch_no, expiry_date, price, count }]`. `barcode` is the batch's own EAN-13 (`29` + batch id); stickers go on the purchase pack. Scanning one at `/pos/lookup` gives `batch` + `sticker: { batch_id, batch_no, expiry_date, problem: null\|other_branch\|none_left }`; with `none_left` the till sells FEFO and sends `scanned_batch_id` on the line. |
 
 ```jsonc

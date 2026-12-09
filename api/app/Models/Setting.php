@@ -59,6 +59,12 @@ class Setting extends Model
             // Branches where opening-stock import is closed (after go-live), so it can't slip stock in later.
             'opening_locked_branch_ids' => [],
         ],
+        'setup' => [
+            // The Getting started checklist on Home, hidden once someone dismisses it.
+            'dismissed' => false,
+            // Shop setup guide finished (its fields have defaults, so they can't tell).
+            'shop_done' => false,
+        ],
     ];
 
     protected function casts(): array

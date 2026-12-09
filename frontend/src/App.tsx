@@ -27,6 +27,11 @@ const CatalogSetupPage = lazy(() => import('@/pages/CatalogSetupPage').then((m) 
 const StockPage = lazy(() => import('@/pages/StockPage').then((m) => ({ default: m.StockPage })));
 const StockCheckPage = lazy(() => import('@/pages/StockCheckPage').then((m) => ({ default: m.StockCheckPage })));
 const ExpiryPage = lazy(() => import('@/pages/ExpiryPage').then((m) => ({ default: m.ExpiryPage })));
+const SetupPage = lazy(() => import('@/pages/SetupPage').then((m) => ({ default: m.SetupPage })));
+const SetupShopPage = lazy(() => import('@/pages/SetupShopPage').then((m) => ({ default: m.SetupShopPage })));
+const SetupCataloguePage = lazy(() => import('@/pages/SetupCataloguePage').then((m) => ({ default: m.SetupCataloguePage })));
+const SetupOpeningStockPage = lazy(() => import('@/pages/SetupOpeningStockPage').then((m) => ({ default: m.SetupOpeningStockPage })));
+const SetupTillPage = lazy(() => import('@/pages/SetupTillPage').then((m) => ({ default: m.SetupTillPage })));
 const BackStorePage = lazy(() => import('@/pages/BackStorePage').then((m) => ({ default: m.BackStorePage })));
 const ShelfCountPage = lazy(() => import('@/pages/ShelfCountPage').then((m) => ({ default: m.ShelfCountPage })));
 const StockLevelsPage = lazy(() => import('@/pages/StockLevelsPage').then((m) => ({ default: m.StockLevelsPage })));
@@ -90,6 +95,11 @@ export default function App() {
                 <Route path="expiry" element={page('/expiry', <ExpiryPage />)} />
                 <Route path="shelf-count" element={page('/shelf-count', <ShelfCountPage />)} />
                 <Route path="back-store" element={page('/back-store', <BackStorePage />)} />
+                <Route path="setup" element={page('/setup', <SetupPage />)} />
+                <Route path="setup/shop" element={page('/setup/shop', <SetupShopPage />)} />
+                <Route path="setup/catalogue" element={page('/setup/catalogue', <SetupCataloguePage />)} />
+                <Route path="setup/opening-stock" element={page('/setup/opening-stock', <SetupOpeningStockPage />)} />
+                <Route path="setup/till" element={page('/setup/till', <SetupTillPage />)} />
                 <Route path="stock-levels" element={page('/stock-levels', <StockLevelsPage />)} />
                 <Route path="adjustments" element={page('/adjustments', <AdjustmentsPage />)} />
                 <Route path="opening-stock" element={page('/opening-stock', <OpeningStockPage />)} />

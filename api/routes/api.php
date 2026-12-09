@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\Api\SetupController;
 use App\Http\Controllers\Api\StockAdjustmentController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\StockCountController;
@@ -244,6 +245,7 @@ Route::middleware('auth:api')->group(function () {
 
     // Settings
     Route::get('/settings/till', [SettingController::class, 'till'])->middleware('permission:sales:create|settings:view');
+    Route::get('/setup/status', [SetupController::class, 'status'])->middleware('permission:settings:view|settings:edit');
     Route::get('/settings', [SettingController::class, 'index'])->middleware('permission:settings:view|settings:edit');
     Route::put('/settings/{key}', [SettingController::class, 'update'])->middleware('permission:settings:edit');
 

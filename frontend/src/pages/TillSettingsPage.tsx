@@ -4,7 +4,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
 import { encodeReceipt, PRINT_WIDTHS_80MM } from '@/lib/escpos';
 import { printReceipt } from '@/lib/receiptPrint';
-import type { ReceiptData, ReceiptSettings } from '@/types/receipt';
+import type { ReceiptSettings } from '@/types/receipt';
+import { sampleReceipt as sample } from '@/lib/sampleReceipt';
 import { METHOD_LABELS } from '@/types/sales';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,17 +18,6 @@ import { PrinterConnectPanel } from '@/components/PrinterConnectPanel';
 
 interface SalesSettings { payment_methods: string[]; max_discount_percent: number; above_mrp: string; round_to_rupee: boolean; invoice_prefix: string }
 const METHODS = ['cash', 'card', 'jazzcash', 'easypaisa', 'bank_transfer'];
-
-const sample = (s: ReceiptSettings, name: string): ReceiptData => ({
-  pharmacy_name: name || 'Pharmacy', branch: { name: 'Main Branch', address: 'Shop 4, Main Boulevard', phone: '042-1234567', licence_no: 'DSL-0001' },
-  number: 'IW-BR1-2612-42', date: '08-Dec-2026', time: '10:15 AM', cashier: 'Ali', customer: null, patient_name: 'Ayesha', doctor_name: null,
-  items: [
-    { name: 'Panadol 500mg', quantity: 2, unit: 'Strip', rate: 3300, discount_percent: 0, amount: 6600, batch: 'A12 exp 06/27' },
-    { name: 'Augmentin 625mg', quantity: 1, unit: 'Box', rate: 64500, discount_percent: 5, amount: 61275, batch: 'K88 exp 01/28' },
-  ],
-  subtotal: 71100, discount_total: 3225, tax_total: 0, rounding: 25, total: 67900,
-  payments: [{ label: 'Cash', amount: 67900, reference: null }], amount_received: 70000, change: 2100, voided: false, fiscal_invoice_no: null, settings: s,
-});
 
 /** Settings → Till & receipt: payment methods, discount limit, MRP rule, receipt layout and the thermal printer. */
 export function TillSettingsPage() {

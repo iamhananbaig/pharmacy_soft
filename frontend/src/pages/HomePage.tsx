@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatPKR, parseLocal } from '@/lib/format';
 import type { Dashboard, SalesSummary } from '@/types/reports';
 import { PageHeader } from '@/components/PageHeader';
+import { SetupCard } from '@/components/setup/SetupCard';
 import { BranchFilter } from '@/components/BranchFilter';
 import { useBranchChoice } from '@/hooks/useBranchChoice';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -54,6 +55,8 @@ export function HomePage() {
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title={`Welcome, ${user?.name.split(' ')[0] ?? ''}`} description={branch ? `${branch.name} (${branch.code}) · ${format(new Date(), 'EEEE d MMMM')}` : 'Pharmacy management'}
         action={canReports && <BranchFilter {...branches} />} />
+
+      <SetupCard />
 
       {!branch && (
         <Card className="max-w-md">

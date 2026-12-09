@@ -1,0 +1,6 @@
+Barcode,Product,Strength,Unit,Qty,Batch,Expiry,Cost,MRP,Rack,Place
+,Panadol,500mg,Box,12,PN2401,12/2027,280,330,A-1,Shelf
+,Panadol,500mg,Strip,4,PN2401,12/2027,28,33,A-1,Shelf
+,Panadol,500mg,Box,30,PN2405,05/2028,280,330,A-1,Store
+,Calpol,120mg/5ml,Bottle,24,CL553,Jun-27,98,125,B-2,Shelf
+,Brufen,400mg,Box,6,BF118,31/03/2027,130,155,A-2,Shelf
