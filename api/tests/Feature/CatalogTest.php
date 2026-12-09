@@ -80,6 +80,30 @@ class CatalogTest extends TestCase
         $this->assertSame('Tablet×1, Strip×10 [4006381333931], Box×200*', $log->changes['units']['from']);
     }
 
+    public function test_a_unit_can_take_the_multiplier_of_one_removed_in_the_same_save(): void
+    {
+        $product = $this->postJson('/api/v1/products', $this->panadol(), $this->admin())->json();
+        [$tablet, $strip, $box] = $product['units'];
+
+        // Remove the strip (×10) and change the box from ×200 to ×10: the ×10 row is reused.
+        $res = $this->putJson("/api/v1/products/{$product['id']}", ['units' => [
+            ['id' => $tablet['id'], 'name' => 'Bottle', 'multiplier' => 1],
+            ['id' => $box['id'], 'name' => 'Box', 'multiplier' => 10, 'is_purchase_unit' => true],
+        ]], $this->admin())->assertOk();
+        $active = collect($res->json('units'))->where('is_active', true)->values();
+        $this->assertSame([[1, 'Bottle'], [10, 'Box']], $active->map(fn ($u) => [$u['multiplier'], $u['name']])->all());
+        $this->assertSame($strip['id'], $active[1]['id']);
+        $this->assertTrue($active[1]['is_purchase_unit']);
+        $this->assertFalse(ProductUnit::find($box['id'])->is_active);
+        $this->assertSame(200, ProductUnit::find($box['id'])->multiplier);
+
+        // Two kept units trading multipliers is still refused.
+        $this->putJson("/api/v1/products/{$product['id']}", ['units' => [
+            ['id' => $tablet['id'], 'name' => 'Bottle', 'multiplier' => 10],
+            ['id' => $strip['id'], 'name' => 'Box', 'multiplier' => 1],
+        ]], $this->admin())->assertStatus(422);
+    }
+
     public function test_lookup_by_barcode_in_any_gtin_form_or_by_code(): void
     {
         $product = $this->postJson('/api/v1/products', $this->panadol(), $this->admin())->json();

@@ -109,6 +109,7 @@ class ProductService
     private function syncUnits(Product $product, array $units): void
     {
         $existing = $product->units()->get();
+        $claimed = array_map('intval', array_filter(array_column($units, 'id')));
         $kept = [];
 
         foreach ($units as $input) {
@@ -118,10 +119,16 @@ class ProductService
                 $unit = $existing->firstWhere('id', (int) $input['id'])
                     ?? throw new BusinessRuleException('That unit belongs to another product.', ['units' => ['Unknown unit id.']]);
                 if ($holder && $holder->id !== $unit->id) {
-                    throw new BusinessRuleException(
-                        "Another unit ({$holder->name}) already has multiplier {$multiplier}.",
-                        ['units' => ['Change one unit at a time, or remove the other unit first.']],
-                    );
+                    // Two kept units trading multipliers: ambiguous, do it in two saves.
+                    if (in_array($holder->id, $claimed, true)) {
+                        throw new BusinessRuleException(
+                            "Another unit ({$holder->name}) already has multiplier {$multiplier}.",
+                            ['units' => ['Change one unit at a time, or remove the other unit first.']],
+                        );
+                    }
+                    // The row holding this multiplier is being removed (or already was): reuse
+                    // it. This unit's old row is left out below and deactivated.
+                    $unit = $holder;
                 }
             } else {
                 // Same multiplier as an existing (possibly deactivated) unit: reuse that row.
