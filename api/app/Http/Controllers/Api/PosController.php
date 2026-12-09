@@ -54,6 +54,9 @@ class PosController extends Controller
     /**
      * A scan: `?code=` barcode / GS1 / product code (`?customer_id`). → the row + `product_unit_id`
      * (the pack scanned), `gs1`, and `batch` when the 2D code names a batch held here. 404 unknown.
+     * A batch sticker gives its `batch` too; `sticker: { batch_id, batch_no, expiry_date, problem }`
+     * says what was scanned, with `problem` = `other_branch` or `none_left` (the system sold that
+     * batch out already — another batch went in its place) when the till can't sell from it.
      */
     public function lookup(Request $request, ProductFinder $finder): array
     {
@@ -70,7 +73,16 @@ class PosController extends Controller
             $batch = $b ? ['id' => $b->id, 'batch_no' => $b->batch_no, 'expiry_date' => $b->expiry_date?->toDateString(), 'qty_on_hand' => $b->qty_on_hand, 'expired' => $b->isExpired()] : null;
         }
 
-        return [...$row, 'product_unit_id' => $found['unit']?->id, 'gs1' => $found['gs1'], 'batch' => $batch];
+        $sticker = null;
+        if ($b = $found['batch']) {
+            $problem = $b->branch_id !== $branch->id ? 'other_branch' : ($b->qty_on_hand <= 0 && ! $b->isExpired() ? 'none_left' : null);
+            $sticker = ['batch_id' => $b->id, 'batch_no' => $b->batch_no, 'expiry_date' => $b->expiry_date?->toDateString(), 'problem' => $problem];
+            if (! $problem) {
+                $batch = ['id' => $b->id, 'batch_no' => $b->batch_no, 'expiry_date' => $b->expiry_date?->toDateString(), 'qty_on_hand' => $b->qty_on_hand, 'expired' => $b->isExpired()];
+            }
+        }
+
+        return [...$row, 'product_unit_id' => $found['unit']?->id, 'gs1' => $found['gs1'], 'batch' => $batch, 'sticker' => $sticker];
     }
 
     /** @return Collection<int, array> */

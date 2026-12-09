@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\StockAdjustmentController;
 use App\Http\Controllers\Api\StockController;
+use App\Http\Controllers\Api\StockCountController;
 use App\Http\Controllers\Api\StockImportController;
 use App\Http\Controllers\Api\SupplierAccountController;
 use App\Http\Controllers\Api\SupplierController;
@@ -99,6 +100,7 @@ Route::middleware('auth:api')->group(function () {
     Route::put('/products/{product}', [ProductController::class, 'update'])->middleware('permission:products:edit');
     Route::post('/barcodes/generate', [ProductController::class, 'generateBarcodes'])->middleware('permission:products:edit');
     Route::get('/labels', [LabelController::class, 'index'])->middleware(['permission:products:view', 'branch']);
+    Route::get('/labels/batches', [LabelController::class, 'batches'])->middleware(['permission:products:view', 'branch']);
 
     // Distributor list import
     Route::post('/catalog-import/preview', [CatalogImportController::class, 'preview'])->middleware('permission:catalog:import');
@@ -117,6 +119,8 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/stock', [StockController::class, 'index'])->middleware('permission:stock:view');
         Route::get('/stock/alerts', [StockController::class, 'alerts'])->middleware('permission:stock:view');
         Route::get('/stock/expiry', [StockController::class, 'expiry'])->middleware('permission:stock:view');
+        Route::get('/stock/count-sheet', [StockCountController::class, 'sheet'])->middleware('permission:stock:view');
+        Route::post('/stock/counts', [StockCountController::class, 'store'])->middleware('permission:stock:adjust');
         Route::get('/stock/movements', [StockController::class, 'movements'])->middleware('permission:stock:view');
         Route::get('/stock/check', [StockController::class, 'check'])->middleware('permission:products:view');
         Route::put('/stock/levels', [StockController::class, 'updateLevels'])->middleware('permission:stock:levels');

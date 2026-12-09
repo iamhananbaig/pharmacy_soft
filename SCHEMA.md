@@ -240,7 +240,7 @@ The header of a manual change or expiry write-off; its lines are the movements w
 |---|---|---|
 | id | bigint | |
 | branch_id | → branches | RESTRICT |
-| reason | enum damaged · lost · found · correction · expired · other | `expired` = write-off |
+| reason | enum damaged · lost · found · correction · expired · count · other | `expired` = write-off; `count` = shelf count differences |
 | note | varchar(500), null | |
 | value | bigint | signed paisa at cost |
 | user_id | → users, null | SET NULL |
@@ -380,7 +380,7 @@ timestamps`. `customer_contacts`: people who may buy on an account — `customer
 `sale_items`: `sale_id (CASCADE), product_id, product_unit_id, quantity (in the unit),
 base_qty, unit_price, price_list_id, price_source (customer · branch · main),
 discount_percent, discount_amount, tax_rate, tax_amount, total, cost (at batch cost),
-above_mrp, returned_qty (base units)`. `sale_item_batches`: which batches a line came
+above_mrp, scanned_batch_id (a batch sticker scanned when the system had none of that batch left), returned_qty (base units)`. `sale_item_batches`: which batches a line came
 from — `sale_item_id, batch_id (RESTRICT), qty, returned_qty, unit_cost (decimal 14,4)`.
 `sale_payments`: `sale_id, method (cash · card · jazzcash · easypaisa · bank_transfer ·
 credit), amount, reference`.

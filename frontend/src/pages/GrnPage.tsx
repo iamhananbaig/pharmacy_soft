@@ -130,7 +130,7 @@ export function GrnPage() {
         return;
       }
       setGrn((await api.post<Grn>(`/grns/${grn.id}/${action}`, action === 'reverse' ? { reason } : {})).data);
-      showToast(action === 'post' ? 'Received into stock' : 'GRN reversed', 'success');
+      showToast(action === 'post' ? 'Received into stock — print the batch stickers next' : 'GRN reversed', 'success');
     } catch (err) {
       showErrorToast(err, 'Failed');
     } finally {
@@ -279,6 +279,11 @@ export function GrnPage() {
             </div>
           )}
           {draft && errorCount > 0 && <p className="text-xs text-destructive">{errorCount} problem{errorCount === 1 ? '' : 's'} to fix before posting.</p>}
+          {grn.status === 'posted' && (
+            <Button className="w-full bg-accent hover:bg-accent/90 text-accent-foreground" onClick={() => navigate(`/labels?grn=${grn.id}`)}>
+              <Barcode className="size-4 mr-1" />Print batch stickers
+            </Button>
+          )}
           {grn.status === 'posted' && canReceive && <Button variant="outline" className="w-full" onClick={() => act('reverse')} disabled={busy}>Reverse GRN</Button>}
         </div>
       </div>

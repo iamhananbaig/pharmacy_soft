@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -36,6 +36,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/catalogue-setup', label: 'Generics & makers', permission: ['products:view'], icon: ListBullets, group: 'Catalogue' },
   { path: '/stock', label: 'Stock', permission: ['stock:view'], icon: Package, mobileTab: true, group: 'Stock' },
   { path: '/expiry', label: 'Expiry', permission: ['stock:view'], icon: CalendarX, group: 'Stock' },
+  { path: '/shelf-count', label: 'Shelf count', permission: ['stock:adjust'], icon: CheckSquareOffset, group: 'Stock' },
   { path: '/stock-levels', label: 'Stock levels', permission: ['stock:levels'], icon: ChartBar, group: 'Stock' },
   { path: '/adjustments', label: 'Adjustments', permission: ['stock:view'], icon: SlidersHorizontal, group: 'Stock' },
   { path: '/opening-stock', label: 'Opening stock', permission: ['stock:opening-import'], icon: Stack, group: 'Stock' },

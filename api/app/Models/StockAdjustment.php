@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** A manual stock change (damage, loss, found, correction) or an expiry write-off. Its lines are its movements. */
 class StockAdjustment extends Model
 {
-    public const REASONS = ['damaged', 'lost', 'found', 'correction', 'expired', 'other'];
+    public const REASONS = ['damaged', 'lost', 'found', 'correction', 'expired', 'count', 'other'];
 
     protected $fillable = ['branch_id', 'reason', 'note', 'value', 'user_id'];
 

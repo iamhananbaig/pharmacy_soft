@@ -27,6 +27,7 @@ const CatalogSetupPage = lazy(() => import('@/pages/CatalogSetupPage').then((m) 
 const StockPage = lazy(() => import('@/pages/StockPage').then((m) => ({ default: m.StockPage })));
 const StockCheckPage = lazy(() => import('@/pages/StockCheckPage').then((m) => ({ default: m.StockCheckPage })));
 const ExpiryPage = lazy(() => import('@/pages/ExpiryPage').then((m) => ({ default: m.ExpiryPage })));
+const ShelfCountPage = lazy(() => import('@/pages/ShelfCountPage').then((m) => ({ default: m.ShelfCountPage })));
 const StockLevelsPage = lazy(() => import('@/pages/StockLevelsPage').then((m) => ({ default: m.StockLevelsPage })));
 const AdjustmentsPage = lazy(() => import('@/pages/AdjustmentsPage').then((m) => ({ default: m.AdjustmentsPage })));
 const OpeningStockPage = lazy(() => import('@/pages/OpeningStockPage').then((m) => ({ default: m.OpeningStockPage })));
@@ -86,6 +87,7 @@ export default function App() {
                 <Route path="stock" element={page('/stock', <StockPage />)} />
                 <Route path="stock-check" element={page('/stock-check', <StockCheckPage />)} />
                 <Route path="expiry" element={page('/expiry', <ExpiryPage />)} />
+                <Route path="shelf-count" element={page('/shelf-count', <ShelfCountPage />)} />
                 <Route path="stock-levels" element={page('/stock-levels', <StockLevelsPage />)} />
                 <Route path="adjustments" element={page('/adjustments', <AdjustmentsPage />)} />
                 <Route path="opening-stock" element={page('/opening-stock', <OpeningStockPage />)} />

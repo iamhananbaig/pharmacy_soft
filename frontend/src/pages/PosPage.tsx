@@ -20,7 +20,7 @@ import { ItemHistorySheet } from '@/components/sales/ItemHistorySheet';
 import { cn } from '@/lib/utils';
 import { Barcode, Keyboard, MapPin, Printer, Trash, User, WarningCircle, X } from '@phosphor-icons/react';
 
-interface Line { key: string; product: PosProduct; unitId: number; quantity: number; discount: string; batch: { id: number; label: string } | null }
+interface Line { key: string; product: PosProduct; unitId: number; quantity: number; discount: string; batch: { id: number; label: string } | null; scannedBatchId?: number | null }
 interface Draft { ref: string; lines: Line[]; customerId: number | null; contactId: number | null; patient: string; doctor: string }
 interface SplitRow { method: string; amount: string; reference: string }
 
@@ -107,7 +107,7 @@ export function PosPage() {
     const t = setTimeout(() => {
       api.post<Quote>('/sales/quote', {
         customer_id: draft.customerId,
-        items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0, batch_id: l.batch?.id ?? null })),
+        items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0, batch_id: l.batch?.id ?? null, scanned_batch_id: l.scannedBatchId ?? null })),
       }).then((r) => { setQuote(r.data); setQuoteError(''); }).catch((err) => setQuoteError(getErrorMessage(err, 'Could not price the bill')));
     }, 180);
     return () => clearTimeout(t);
@@ -124,16 +124,16 @@ export function PosPage() {
     return () => clearTimeout(t);
   }, [q, draft.customerId]);
 
-  const addLine = useCallback((product: PosProduct, unitId?: number | null, batch?: { id: number; label: string } | null) => {
+  const addLine = useCallback((product: PosProduct, unitId?: number | null, batch?: { id: number; label: string } | null, scannedBatchId?: number | null) => {
     const unit = product.units.find((u) => u.id === unitId) ?? defaultUnit(product);
     setLines((ls) => {
       const i = ls.findIndex((l) => l.unitId === unit.id && (l.batch?.id ?? null) === (batch?.id ?? null));
       if (i >= 0) {
         setSelected(i);
-        return ls.map((l, j) => (j === i ? { ...l, quantity: l.quantity + 1 } : l));
+        return ls.map((l, j) => (j === i ? { ...l, quantity: l.quantity + 1, scannedBatchId: l.scannedBatchId ?? scannedBatchId ?? null } : l));
       }
       setSelected(ls.length);
-      return [...ls, { key: newRef(), product, unitId: unit.id, quantity: 1, discount: '', batch: batch ?? null }];
+      return [...ls, { key: newRef(), product, unitId: unit.id, quantity: 1, discount: '', batch: batch ?? null, scannedBatchId: scannedBatchId ?? null }];
     });
     setQ('');
     setResults([]);
@@ -146,7 +146,11 @@ export function PosPage() {
       const r = (await api.get<PosLookup>('/pos/lookup', { params: { code, customer_id: draft.customerId ?? undefined } })).data;
       if (r.batch?.expired) { setScanError(`Batch ${r.batch.batch_no} of ${r.name} has EXPIRED — do not sell it.`); return; }
       if (r.gs1?.batch_no && !r.batch) showToast(`Batch ${r.gs1.batch_no} isn't in this branch's stock — selling the first-expiring batch instead`, 'info');
-      addLine(r, r.product_unit_id, r.batch ? { id: r.batch.id, label: r.batch.batch_no } : null);
+      if (r.sticker?.problem === 'other_branch') showToast(`This sticker is from another branch's batch ${r.sticker.batch_no} — selling the first-expiring batch instead`, 'info');
+      // The system already sold this batch out: the box in hand went out as another batch earlier.
+      // Sell from what the system has, and keep the sticker on the line for the shelf count.
+      if (r.sticker?.problem === 'none_left') showToast(`System shows no stock left of batch ${r.sticker.batch_no} — selling it as the first-expiring batch. Tell the manager: a shelf count is due.`, 'error');
+      addLine(r, r.product_unit_id, r.batch ? { id: r.batch.id, label: r.batch.batch_no } : null, r.sticker?.problem === 'none_left' ? r.sticker.batch_id : null);
     } catch (err) {
       setScanError(getErrorMessage(err, `Nothing found for “${code}”`));
     } finally {
@@ -199,7 +203,7 @@ export function PosPage() {
     try {
       const r = await api.post<{ id: number; number: string; total: number; change: number; replayed: boolean }>('/sales', {
         client_ref: draft.ref,
-        items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0, batch_id: l.batch?.id ?? null })),
+        items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0, batch_id: l.batch?.id ?? null, scanned_batch_id: l.scannedBatchId ?? null })),
         customer_id: draft.customerId, customer_contact_id: draft.contactId,
         patient_name: draft.patient.trim() || null, doctor_name: draft.doctor.trim() || null,
         payments: payments(), amount_received: cashDue > 0 ? got : null, credit_override: override,

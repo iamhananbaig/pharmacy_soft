@@ -11,7 +11,7 @@ class SaleItem extends Model
 {
     protected $fillable = [
         'sale_id', 'product_id', 'product_unit_id', 'quantity', 'base_qty', 'unit_price', 'price_list_id', 'price_source',
-        'discount_percent', 'discount_amount', 'tax_rate', 'tax_amount', 'total', 'cost', 'above_mrp', 'returned_qty',
+        'discount_percent', 'discount_amount', 'tax_rate', 'tax_amount', 'total', 'cost', 'above_mrp', 'scanned_batch_id', 'returned_qty',
     ];
 
     protected function casts(): array

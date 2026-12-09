@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Batch;
+use App\Models\Grn;
 use App\Models\ProductUnit;
 use App\Services\PricingService;
 use App\Support\Barcode;
@@ -38,6 +40,58 @@ class LabelController extends Controller
                 'barcode' => $barcode,
                 'barcode_is_ean13' => $barcode !== null && Barcode::isEan13($barcode),
                 'price' => $prices[$u->id]['price'] ?? null,
+            ];
+        })->values()->all();
+    }
+
+    /**
+     * Batch stickers for the active branch 🏬: `?grn_id=` (a posted GRN: one sticker per pack
+     * received, bonus included) or `?batch_ids[]=` (stock already on the shelf: one per pack in
+     * stock). → `[{ batch_id, product_id, code, name, unit_name, barcode, batch_no, expiry_date,
+     * price, count }]`. Stickers go on the purchase pack; `barcode` is the batch's own EAN-13.
+     */
+    public function batches(Request $request, PricingService $pricing): array
+    {
+        $data = $request->validate([
+            'grn_id' => ['required_without:batch_ids', 'nullable', 'integer'],
+            'batch_ids' => ['required_without:grn_id', 'nullable', 'array', 'max:500'],
+            'batch_ids.*' => ['integer'],
+        ]);
+        $branch = $request->attributes->get('branch');
+
+        $counts = []; // batch id → base units to cover
+        if (! empty($data['grn_id'])) {
+            $grn = Grn::with('items.unit')->where('branch_id', $branch->id)->findOrFail($data['grn_id']);
+            abort_if($grn->status !== 'posted', response()->json(['message' => 'Only a posted GRN has batches to label.'], 422));
+            foreach ($grn->items as $item) {
+                if ($item->batch_id) {
+                    $counts[$item->batch_id] = ($counts[$item->batch_id] ?? 0) + ($item->quantity + $item->bonus_qty) * $item->unit->multiplier;
+                }
+            }
+        }
+        $batches = Batch::with(['product.units' => fn ($q) => $q->where('is_active', true)])
+            ->where('branch_id', $branch->id)
+            ->whereIn('id', $counts ? array_keys($counts) : $data['batch_ids'])
+            ->orderBy('id')->get();
+
+        $packs = $batches->mapWithKeys(fn (Batch $b) => [$b->id => $b->product->units->firstWhere('is_purchase_unit', true) ?? $b->product->units->sortByDesc('multiplier')->first()]);
+        $prices = $pricing->resolveMany($packs->filter()->values(), $branch);
+
+        return $batches->map(function (Batch $b) use ($packs, $prices, $counts) {
+            $unit = $packs[$b->id];
+            $base = $counts[$b->id] ?? $b->qty_on_hand;
+
+            return [
+                'batch_id' => $b->id,
+                'product_id' => $b->product_id,
+                'code' => $b->product->code,
+                'name' => $b->product->displayName(),
+                'unit_name' => $unit?->name,
+                'barcode' => Barcode::batch($b->id),
+                'batch_no' => $b->batch_no,
+                'expiry_date' => $b->expiry_date?->toDateString(),
+                'price' => $unit ? ($prices[$unit->id]['price'] ?? null) : null,
+                'count' => $unit ? max(1, (int) ceil($base / $unit->multiplier)) : 1,
             ];
         })->values()->all();
     }

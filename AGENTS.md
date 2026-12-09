@@ -16,7 +16,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    ClientInfo, IssuedTokens
   app/Http/Controllers/Api/        Auth, User, Role, Branch, Setting, ActivityLog, Product, Lookup (generics /
                                    manufacturers / categories), PriceList, CatalogImport, Label, Supplier, Stock,
-                                   StockAdjustment, StockImport (opening stock), PurchaseOrder (+ short list), Grn,
+                                   StockAdjustment, StockCount (near-expiry shelf counts), StockImport (opening stock), PurchaseOrder (+ short list), Grn,
                                    PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
                                    Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports),
                                    DayEnd (day-end summary), Device
@@ -51,13 +51,13 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/services/api.ts              Axios: in-memory access token, refresh on 401 (Web Locks), X-Branch-Id
   src/contexts/AuthContext.tsx     session restore from refresh cookie, user, active branch
   src/lib/navigation.ts            single list of pages → sidebar, phone tab bar, route guards
-  src/pages/                       Home (stock alerts), StockCheck, Stock, Expiry, StockLevels, Adjustments,
+  src/pages/                       Home (stock alerts), StockCheck, Stock, Expiry, ShelfCount, StockLevels, Adjustments,
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard), DayEnd,
                                    Staff, Roles, Branches, Settings, Activity, Login, NotFound
-  src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF)
+  src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF); lib/batchSticker.ts batch stickers
   src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
   src/components/ProductDialog.tsx add / edit a product (Products page; quick-add of an unknown barcode on a GRN)
   src/components/BranchFilter.tsx  + hooks/useBranchChoice.ts: one branch or several combined, for reports
@@ -118,6 +118,11 @@ OpenAPI docs: http://localhost:8000/api/docs.
   PO received qty, supplier's last price, supplier ledger — one transaction). Cost per base
   unit spreads the paid amount over paid + **bonus** units. What a branch owes a supplier
   is only ever written through `SupplierLedger::post` (append-only, signed).
+- **Batch control**: packs here carry plain EAN-13s (no batch), so posted GRNs print **batch
+  stickers** (`Barcode::batch()`, `29…`; products' in-store codes are `20…`). Scanning one sells
+  that batch; if the system already sold it out, the till sells FEFO and the line keeps
+  `scanned_batch_id`, which puts the product on the **shelf count** (`StockCountController`:
+  blind count of every batch of near-expiry products, differences → adjustment reason `count`).
 - **Sales**: only `SaleService` sells. The till sends unit + qty (+ discount %, scanned
   batch); the server prices (PricingService), picks batches FEFO, checks credit and writes
   stock, payments and the customer ledger in one transaction. `client_ref` makes `POST

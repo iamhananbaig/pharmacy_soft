@@ -100,6 +100,7 @@ belong to a unit, so scanning a box finds the box.
 | PUT | `/products/{id}` | `products:edit` | Any field; `units`, if sent, is the full set. |
 | POST | `/barcodes/generate` | `products:edit` | `{ product_unit_ids: [] }` (≤500) — units without a barcode get an in-store EAN-13 (`20…`). → `[{ product_unit_id, barcode }]` |
 | GET | `/labels` | `products:view` 🏬 | `?product_unit_ids[]=` → `[{ product_unit_id, code, name, unit_name, barcode, barcode_is_ean13, price }]` with this branch's price. |
+| GET | `/labels/batches` | `products:view` 🏬 | Batch stickers: `?grn_id=` (posted GRN — one per pack received, bonus included) or `?batch_ids[]=` (one per pack in stock) → `[{ batch_id, product_id, code, name, unit_name, barcode, batch_no, expiry_date, price, count }]`. `barcode` is the batch's own EAN-13 (`29` + batch id); stickers go on the purchase pack. Scanning one at `/pos/lookup` gives `batch` + `sticker: { batch_id, batch_no, expiry_date, problem: null\|other_branch\|none_left }`; with `none_left` the till sells FEFO and sends `scanned_batch_id` on the line. |
 
 ```jsonc
 // product (request: send *_id instead of the objects)
@@ -175,6 +176,8 @@ paisa. Costs and values are `null` without `stock:view-cost`.
 | PUT | `/stock/levels` | `stock:levels` | `{ items: [{ product_id \| code, min_stock?, max_stock?, rack? }], in_purchase_units? }` (≤2000; `code` = product code or barcode; `in_purchase_units` multiplies by the purchase pack). → `{ changed, not_found: [] }`. 422 if max < min. |
 | GET | `/stock/adjustments` | `stock:view` | Paginated, newest first. `?reason&from&to`. `{ id, reason, note, value, user, created_at, lines: [{ product, batch, qty, value }] }` |
 | POST | `/stock/adjustments` | `stock:adjust` | `{ reason: damaged\|lost\|found\|correction\|other, note?, items: [{ batch_id, qty (signed) } \| { product_id, qty > 0, batch_no?, expiry_date?, unit_cost (paisa per base unit) }] }` → 201. Damaged/lost only remove; nothing is added to an expired batch; stock never goes below 0. |
+| GET | `/stock/count-sheet` | `stock:view` | Shelf count: `?within=90&search=` → products (by location) with a batch expiring in the window or a sticker scan of a sold-out batch in the last 30 days, each with **all** its batches in stock: `[{ product, rack, reason: expiry\|sticker, sticker_mismatches, batches: [{ id, batch_no, expiry_date, days_left, expired, expected }] }]` |
+| POST | `/stock/counts` | `stock:adjust` | `{ note?, lines: [{ batch_id, expected, counted }] }` (base units; diff = counted − expected) → `{ checked, differences, adjustment_id, value_short, value_over, lines, swapped }`. Differences post as one adjustment, reason `count`; `swapped` = products whose batches differ but total matches (wrong batch sold). |
 | POST | `/stock/write-offs` | `stock:adjust` | `{ batch_ids: [], note? }` → 201. Removes the whole remaining stock of batches that are expired or inside the largest near-expiry window (movement `expiry`, adjustment reason `expired`). |
 
 ```jsonc

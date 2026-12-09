@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast, showErrorToast } from '@/lib/toast';
@@ -15,7 +16,7 @@ import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { ExpiryText } from '@/components/ExpiryText';
 import { Pager } from '@/components/Pager';
-import { Trash } from '@phosphor-icons/react';
+import { Barcode, CheckSquareOffset, Trash } from '@phosphor-icons/react';
 
 interface ExpiryRow extends BatchRow { rack: string | null; product: { id: number; code: string; name: string; units: { name: string; multiplier: number }[] } }
 
@@ -24,6 +25,8 @@ export function ExpiryPage() {
   const { hasPermission, branch } = useAuth();
   const canWriteOff = hasPermission('stock:adjust');
   const canCost = hasPermission('stock:view-cost');
+  const canCount = hasPermission('stock:adjust');
+  const navigate = useNavigate();
   const [within, setWithin] = useState('90');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -72,7 +75,9 @@ export function ExpiryPage() {
         <NativeSelect value={within} onChange={(e) => setWithin(e.target.value)} aria-label="Expiring within">
           {['0', '30', '60', '90', '180', '365'].map((d) => <NativeSelectOption key={d} value={d}>{d === '0' ? 'Expired only' : `Expired + next ${d} days`}</NativeSelectOption>)}
         </NativeSelect>
+        {selected.length > 0 && <Button variant="outline" onClick={() => navigate(`/labels?batches=${selected.join(',')}`)}><Barcode className="size-4 mr-1" />Stickers for {selected.length}</Button>}
         {canWriteOff && selected.length > 0 && <Button variant="destructive" onClick={writeOff} disabled={busy}><Trash className="size-4 mr-1" />Write off {selected.length}</Button>}
+        {canCount && <Button variant="outline" onClick={() => navigate('/shelf-count')}><CheckSquareOffset className="size-4 mr-1" />Shelf count</Button>}
       </div>
 
       {loading && !data ? <TableSkeleton columns={5} /> : rows.length === 0 ? <EmptyState title="Nothing expiring" description="No stock expires in this window" /> : (
@@ -80,7 +85,7 @@ export function ExpiryPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                {canWriteOff && <TableHead className="w-8" />}
+                <TableHead className="w-8" />
                 <TableHead>Product</TableHead><TableHead>Location</TableHead><TableHead>Batch</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead>
                 {canCost && <TableHead className="text-right">Value</TableHead>}
               </TableRow>
@@ -88,7 +93,7 @@ export function ExpiryPage() {
             <TableBody>
               {rows.map((b) => (
                 <TableRow key={b.id} className={b.expired ? 'bg-destructive/5' : ''}>
-                  {canWriteOff && <TableCell><input type="checkbox" className="size-4" checked={selected.includes(b.id)} onChange={() => toggle(b.id)} aria-label="Select" /></TableCell>}
+                  <TableCell><input type="checkbox" className="size-4" checked={selected.includes(b.id)} onChange={() => toggle(b.id)} aria-label="Select" /></TableCell>
                   <TableCell><div className="font-medium text-sm">{b.product.name}</div><div className="text-xs text-muted-foreground">{b.product.code}</div></TableCell>
                   <TableCell className="text-sm">{b.rack ?? '—'}</TableCell>
                   <TableCell className="text-sm">{b.batch_no || '—'}</TableCell>

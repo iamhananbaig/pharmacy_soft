@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast, showErrorToast } from '@/lib/toast';
 import { formatPKR } from '@/lib/format';
 import { ean13Modules, isEan13 } from '@/lib/ean13';
+import { drawSticker, expiryLabel, type Sticker } from '@/lib/batchSticker';
 import type { Paginated } from '@/types/auth';
 import type { Product } from '@/types/catalog';
+import type { GrnSummary } from '@/types/purchasing';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -35,6 +38,22 @@ export function LabelsPage() {
   const [layout, setLayout] = useState<LayoutKey>('roll-38x25');
   const [showPrice, setShowPrice] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const [grns, setGrns] = useState<GrnSummary[]>([]);
+  const [stickers, setStickers] = useState<Sticker[]>([]);
+  const grnId = params.get('grn') ?? '';
+  const batchIds = params.get('batches') ?? '';
+
+  useEffect(() => {
+    api.get<Paginated<GrnSummary>>('/grns', { params: { status: 'posted', per_page: 30 } }).then((r) => setGrns(r.data.data)).catch(() => setGrns([]));
+  }, [branch?.id]);
+
+  useEffect(() => {
+    if (!grnId && !batchIds) { setStickers([]); return; }
+    const query = grnId ? { grn_id: grnId } : { batch_ids: batchIds.split(',').map(Number).filter(Boolean) };
+    api.get<Sticker[]>('/labels/batches', { params: query }).then((r) => setStickers(r.data))
+      .catch((err) => { setStickers([]); showErrorToast(err, 'Could not load the batches'); });
+  }, [grnId, batchIds, branch?.id]);
 
   useEffect(() => {
     if (search.trim().length < 2) { setResults([]); return; }
@@ -84,11 +103,71 @@ export function LabelsPage() {
     }
   };
 
+  const printStickers = async () => {
+    setBusy(true);
+    try {
+      const L = LAYOUTS[layout];
+      const { jsPDF } = await import('jspdf');
+      const orientation = L.page[0] > L.page[1] ? 'landscape' : 'portrait';
+      const doc = new jsPDF({ unit: 'mm', format: [...L.page], orientation });
+      const perPage = L.cols * L.rows;
+      const offsetX = (L.page[0] - L.cols * L.w) / 2;
+      const offsetY = (L.page[1] - L.rows * L.h) / 2;
+      let n = 0;
+      for (const st of stickers) {
+        for (let k = 0; k < st.count; k++) {
+          if (n > 0 && n % perPage === 0) doc.addPage([...L.page], orientation);
+          const slot = n % perPage;
+          drawSticker(doc, st, offsetX + (slot % L.cols) * L.w, offsetY + Math.floor(slot / L.cols) * L.h, L.w, L.h, showPrice);
+          n++;
+        }
+      }
+      window.open(doc.output('bloburl'), '_blank');
+    } catch (err) {
+      showErrorToast(err, 'Could not make stickers');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const total = queue.reduce((s, q) => s + q.qty, 0);
+  const stickerTotal = stickers.reduce((s, x) => s + x.count, 0);
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Labels" description={`Shelf and item labels with barcode and ${branch ? `${branch.name}'s` : 'the'} price. Items without a barcode get an in-store one.`} />
+
+      <section className="space-y-3 rounded-xl border bg-card p-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex-1 min-w-56">
+            <div className="text-sm font-medium">Batch stickers</div>
+            <p className="text-xs text-muted-foreground">One per pack, with the batch's own barcode: scanning it at the till sells that exact batch. Stick them on when you shelve the goods.</p>
+          </div>
+          <FormField label="Goods received">
+            <NativeSelect value={grnId} onChange={(e) => setParams(e.target.value ? { grn: e.target.value } : {})} aria-label="Goods received note">
+              <NativeSelectOption value="">{batchIds ? 'Chosen batches' : 'Pick a GRN…'}</NativeSelectOption>
+              {grns.map((g) => <NativeSelectOption key={g.id} value={String(g.id)}>{g.number} · {g.supplier.name}{g.supplier_invoice_no ? ` · ${g.supplier_invoice_no}` : ''}</NativeSelectOption>)}
+            </NativeSelect>
+          </FormField>
+        </div>
+        {stickers.length > 0 && (
+          <>
+            <ul className="divide-y rounded-lg border">
+              {stickers.map((st) => (
+                <li key={st.batch_id} className="flex items-center gap-2 px-3 py-2">
+                  <span className="flex-1 text-sm">{st.name} — {st.unit_name} <span className="text-muted-foreground">· batch {st.batch_no || '—'} · exp {expiryLabel(st.expiry_date)}</span></span>
+                  <Input type="number" min={0} max={1000} value={st.count} className="w-20" aria-label="Number of stickers"
+                    onChange={(e) => setStickers(stickers.map((x) => x === st ? { ...x, count: Math.max(0, Number(e.target.value) || 0) } : x))} />
+                </li>
+              ))}
+            </ul>
+            <Button onClick={printStickers} disabled={busy || stickerTotal === 0} className="bg-accent hover:bg-accent/90 text-accent-foreground">
+              <Printer className="size-4 mr-1" />Make {stickerTotal} sticker{stickerTotal === 1 ? '' : 's'} (PDF)
+            </Button>
+            <span className="ml-3 text-xs text-muted-foreground">Uses the label stock chosen below.</span>
+          </>
+        )}
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-2">

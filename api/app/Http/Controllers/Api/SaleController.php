@@ -70,7 +70,7 @@ class SaleController extends Controller
     }
 
     /**
-     * Sell. `{ client_ref (uuid), items: [{ product_unit_id, quantity, discount_percent?, batch_id? }],
+     * Sell. `{ client_ref (uuid), items: [{ product_unit_id, quantity, discount_percent?, batch_id?, scanned_batch_id? }],
      * customer_id?, customer_contact_id?, patient_name?, doctor_name?, reference?, notes?,
      * payments?: [{ method, amount, reference? }] (default: all cash), amount_received?, credit_override? }`
      * → 201 the sale (200 with the original if `client_ref` was already used).
@@ -194,6 +194,8 @@ class SaleController extends Controller
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'items.*.discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'items.*.batch_id' => ['nullable', 'integer'],
+            // A batch sticker scanned while the system had none of that batch left.
+            'items.*.scanned_batch_id' => ['nullable', 'integer'],
         ];
     }
 

@@ -27,6 +27,25 @@ final class Barcode
             && self::ean13CheckDigit(substr($code, 0, 12)) === (int) $code[12];
     }
 
+    /** A batch sticker's EAN-13: `29` + batch id, e.g. 2900000000127 for batch 12 (products use `20…`). */
+    public static function batch(int $batchId): string
+    {
+        $body = '29'.str_pad((string) $batchId, 10, '0', STR_PAD_LEFT);
+
+        return $body.self::ean13CheckDigit($body);
+    }
+
+    /** The batch id in a batch sticker's code (as scanned, with or without a leading 0), else null. */
+    public static function batchId(string $code): ?int
+    {
+        $code = self::clean($code);
+        if (strlen($code) === 14 && $code[0] === '0') {
+            $code = substr($code, 1);
+        }
+
+        return str_starts_with($code, '29') && self::isEan13($code) && (int) substr($code, 2, 10) > 0 ? (int) substr($code, 2, 10) : null;
+    }
+
     /** In-store EAN-13 in the `20…` range (GS1 restricted circulation), e.g. 2000000000015 for 1. */
     public static function internal(int $number): string
     {

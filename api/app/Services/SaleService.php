@@ -222,6 +222,7 @@ class SaleService
                 'total' => $l['total'],
                 'cost' => 0,
                 'above_mrp' => $l['above_mrp'],
+                'scanned_batch_id' => $this->mismatchedSticker($l, $branch, $allocations[$i]),
             ]);
             $cost = 0.0;
             foreach ($allocations[$i] as [$batch, $n]) {
@@ -284,6 +285,7 @@ class SaleService
                 'unit' => $unit,
                 'quantity' => $qty,
                 'batch_id' => isset($in['batch_id']) ? (int) $in['batch_id'] : null,
+                'scanned_batch_id' => isset($in['scanned_batch_id']) ? (int) $in['scanned_batch_id'] : null,
                 'unit_price' => $price['price'],
                 'price_list_id' => $price['price_list_id'],
                 'price_source' => $price['source'],
@@ -392,6 +394,20 @@ class SaleService
         }
 
         return $customer;
+    }
+
+    /**
+     * The sticker's batch, kept on the line only when it is a batch of this product here that
+     * the line did not sell from (the system had sold it out: another batch went instead).
+     */
+    private function mismatchedSticker(array $l, Branch $branch, array $allocations): ?int
+    {
+        $id = $l['scanned_batch_id'] ?? null;
+        if (! $id || collect($allocations)->contains(fn ($a) => $a[0]->id === $id)) {
+            return null;
+        }
+
+        return Batch::where('id', $id)->where('branch_id', $branch->id)->where('product_id', $l['unit']->product_id)->exists() ? $id : null;
     }
 
     /** Unit price per base unit above the batch's MRP (half a paisa of slack for rounding). */

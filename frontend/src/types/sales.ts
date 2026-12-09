@@ -10,6 +10,8 @@ export interface PosLookup extends PosProduct {
   product_unit_id: number | null;
   gs1: { batch_no: string | null; expiry_date: string | null } | null;
   batch: { id: number; batch_no: string; expiry_date: string | null; qty_on_hand: number; expired: boolean } | null;
+  /** One of our batch stickers was scanned; `problem` when the till can't sell from that batch. */
+  sticker: { batch_id: number; batch_no: string; expiry_date: string | null; problem: 'other_branch' | 'none_left' | null } | null;
 }
 
 export interface QuoteLine {
