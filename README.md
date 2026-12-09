@@ -11,13 +11,14 @@ Built in phases — see [PLAN.md](PLAN.md) for the full design and roadmap.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Foundation: auth (JWT + refresh tokens), staff, roles & permissions, branches, settings, activity log, web shell | **Done** (Laravel) |
+| 0 | Foundation: auth (JWT + refresh tokens), staff, roles & permissions, branches, settings, activity log, web shell, Docker deployment, CI | **Done** |
 | 1 | Catalogue & pricing (products, pack units, barcodes, price lists, distributor list import, labels) | **Done** |
 | 2 | Inventory (batches, opening-stock import, price & stock check, min levels, adjustments, expiry, stock ledger, alerts) | **Done** |
 | 3 | Purchasing (reorder list, POs, goods received, returns, supplier ledger) | **Done** |
 | 4 | POS (scanner-first billing, returns, voids, cash closing, credit & corporate customers) | **Done** |
 | 5 | Dashboard & reports | **Done** |
-| 6 | Android POS | Next |
+| 6 | Android POS | **Done** |
+| 7 | Later: stock counts, warehouse + transfers, FBR, SMS/WhatsApp alerts | Not started |
 
 ## Tech stack
 
@@ -67,11 +68,25 @@ cd api && composer lint           # Pint (vendor/bin/pint to fix)
 cd frontend && npm run lint && npm run build
 ```
 
+## Deployment
+
+Docker (nginx + PHP-FPM + scheduler) behind a Cloudflare Tunnel, with the VM's native MySQL —
+same layout as test_portal. Step by step: [deploy/DEPLOY.md](deploy/DEPLOY.md).
+
+```bash
+cp .env.docker.example .env      # fill in keys and database
+docker compose up -d --wait
+docker compose exec app php artisan app:create-admin you@pharmacy.pk
+```
+
 ## Repository layout
 
 ```
-api/          Laravel API (controllers, models, migrations, seeders, tests)
-frontend/     React SPA
+api/          Laravel API (controllers, models, migrations, seeders, tests) + Dockerfile
+frontend/     React SPA + Dockerfile (nginx)
+android/      Kotlin app for phones
+deploy/       DEPLOY.md — production setup, backups, updates
+docker-compose*.yml, .env.docker.example   the production stack
 PLAN.md       Design and roadmap
 ```
 
@@ -84,3 +99,4 @@ PLAN.md       Design and roadmap
 | [SCHEMA.md](SCHEMA.md) | Tables, columns and foreign-key rules |
 | [CONVENTIONS.md](CONVENTIONS.md) | How code is written here |
 | [AGENTS.md](AGENTS.md) | Context for AI coding assistants |
+| [deploy/DEPLOY.md](deploy/DEPLOY.md) | Production deployment, backups, Android updates |

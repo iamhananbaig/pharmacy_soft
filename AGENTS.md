@@ -68,6 +68,8 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/hooks/useScanListener.ts     barcode scans caught wherever the focus is
   src/components/CameraScanButton.tsx  camera scanning (phones / webcams) next to scan boxes; lib/cameraScan.ts loads
                                    zxing-wasm lazily (self-hosted .wasm) — needs https:// or localhost
+deploy/DEPLOY.md                   production: Docker (web nginx, app PHP-FPM, scheduler) + native MySQL over
+                                   TCP + Cloudflare Tunnel; docker-compose*.yml, .env.docker.example at root
 android/                           Kotlin app (plain Views, no Compose) — see android/README.md: POS, sales,
                                    price & stock (+ batch corrections), receive goods, purchase orders + reorder,
                                    opening stock counts, dashboard and day end (Reports.kt). Quantities shown in packs
@@ -82,6 +84,8 @@ cd api && php artisan test --filter=X   # quick single test
 cd api && vendor/bin/pint <files>       # format PHP (only files you changed)
 cd api && php artisan migrate:fresh --seed   # reset the dev DB (demo admin: admin@pharmacy.local / password)
 cd frontend && npm run lint && npm run build
+docker compose up -d --wait               # production stack (needs .env from .env.docker.example)
+docker compose exec app php artisan app:create-admin you@x.pk   # first super-admin / locked out
 ```
 
 Local dev: `php artisan serve` (:8000) and `npm run dev` (:5173, proxies `/api`).
@@ -146,8 +150,8 @@ immediately (`User::signOutEverywhere()`). Permissions are never read from the t
 - Closures in `DB::transaction(...)` must `use` every outer variable.
 - New models don't know column defaults until refreshed — mirror important defaults in
   `$attributes` (see `Branch`, `User`).
-- Under Octane (production) never keep per-request state in singletons or static props;
-  put it on `$request->attributes`.
+- Production is PHP-FPM in Docker today (deploy/DEPLOY.md), but keep code Octane-safe: never
+  keep per-request state in singletons or static props; put it on `$request->attributes`.
 - The web app keeps the access token in memory only; a page reload restores the session
   via `POST /auth/refresh` with the cookie. Two tabs refreshing at once would trigger reuse
   detection — `refreshAccessToken()` serialises refreshes with `navigator.locks`.

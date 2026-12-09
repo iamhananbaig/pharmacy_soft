@@ -1,0 +1,23 @@
+# Dev override: MySQL runs in another container (e.g. "mysql8" on this machine) instead of natively.
+# Joins that container's Docker network and connects over TCP by container name.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.mysql-container.yml up -d
+# or put this in .env so plain `docker compose` uses it:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.mysql-container.yml
+#
+# .env: DB_HOST=<MySQL container name>, MYSQL_DOCKER_NETWORK=<a network it is on>
+#   find them with: docker inspect <container> --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+#   (the default "bridge" network can't be joined by name — use a user-defined one, or create one:
+#    docker network create mysql && docker network connect mysql <container>)
+
+x-mysql-network: &mysql-network
+  networks: [default, mysql]
+
+services:
+  app: *mysql-network
+  scheduler: *mysql-network
+
+networks:
+  mysql:
+    name: ${MYSQL_DOCKER_NETWORK:?set MYSQL_DOCKER_NETWORK in .env}
+    external: true

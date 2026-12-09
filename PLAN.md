@@ -63,7 +63,7 @@ Same stack and patterns as mess_soft; the table lists only what's added or diffe
 
 | Concern | mess_soft | pharmacy |
 |---|---|---|
-| Runtime | Laravel 13, PHP 8.4, Octane/FrankenPHP | **Same** (Octane keeps the app in memory: a few ms of framework time per request) |
+| Runtime | Laravel 13, PHP 8.4, Octane/FrankenPHP | **PHP-FPM 8.4 behind nginx in Docker**, like test_portal (deploy/DEPLOY.md). Octane can come later if needed; code already keeps no per-request state in singletons |
 | ORM / migrations | Eloquent, reversible migrations | Same. Stock/money writes in `DB::transaction()` with `lockForUpdate()` |
 | Auth | Sanctum opaque bearer tokens | **JWT access token (15 min, `firebase/php-jwt`) + opaque refresh token (rotated, hashed in `refresh_tokens`)** through a custom `jwt` guard (`Auth::viaRequest`); details in §6. No Sanctum. |
 | Roles/permissions | Spatie Permission, `permission:` route middleware | Same (`permission:a\|b` = any of) |
@@ -433,7 +433,7 @@ Each phase ends with tests green, lint/build clean, and docs (API.md, SCHEMA.md)
 
 | # | Phase | Delivers |
 |---|---|---|
-| 0 | **Foundation** | Laravel scaffold (rebuild of the NestJS version), migrations, OpenAPI (Scramble), auth (JWT + refresh rotation, login/refresh/logout/me/password, sessions list), users, roles & permissions (+ Permissions page), branches + branch middleware + branch switcher, settings, activity log, seeders, Docker (api + nginx), CI (test + lint + build), frontend shell copied from mess_soft |
+| 0 | **Foundation** ✅ | Laravel scaffold (rebuild of the NestJS version), migrations, OpenAPI (Scramble), auth (JWT + refresh rotation, login/refresh/logout/me/password, sessions list), users, roles & permissions (+ Permissions page), branches + branch middleware + branch switcher, settings, activity log, seeders, Docker (api + nginx + scheduler; native MySQL over TCP, Cloudflare Tunnel — `deploy/DEPLOY.md`), `app:create-admin`, checks run locally (`composer test`, `npm run lint && npm run build`), frontend shell copied from mess_soft |
 | 1 | **Catalog & pricing** ✅ | Products, pack units, generics, manufacturers, categories, suppliers, tax fields; main price list + override lists + branch assignment; **Excel import of distributor price lists** (column mapping, duplicate detection by name+strength+pack, preview before commit); product barcodes (multiple per product/pack), internal barcode generation, label printing |
 | 2 | **Inventory core** ✅ | Batches, stock movements, **opening stock import per branch** (validate → preview → post, lockable), scan-to-enter with GS1 parsing, price & stock check screen, branch min/max levels (bulk grid + import), adjustments, expiry write-off, stock ledger; alerts: low stock, near-expiry, expired, out of stock |
 | 3 | **Purchasing** ✅ | `supplier_products` (supplier SKU, last cost, preferred supplier), reorder suggestions (short list) → POs, GRN with batch/expiry/bonus (scan to receive), partial receipts, **quick-add product during GRN**, purchase returns, supplier ledger + payments + party balances, item history (purchases) |

@@ -1,0 +1,90 @@
+# Pharmacy — Docker stack (same layout as test_portal / ifrs16).
+#   web          nginx: serves the React build, passes /api to app (published on 127.0.0.1:5054 only)
+#   app          PHP-FPM 8.4 running the Laravel API (migrates and adds new roles/permissions on start
+#                when RUN_MIGRATIONS=true)
+#   scheduler    nightly clean-up of old refresh tokens (routes/console.php)
+#   cloudflared  optional Cloudflare Tunnel (profile "tunnel") → web
+# No queue worker: nothing is queued yet. Add one like test_portal's when a job appears.
+#
+# Database over TCP, two ways (see deploy/DEPLOY.md):
+#   prod  MySQL installed natively on the VM, reached at host.docker.internal (the host's Docker bridge).
+#   dev   MySQL running in another container: also load docker-compose.mysql-container.yml
+#         (set COMPOSE_FILE in .env so plain `docker compose` picks it up).
+# No unix socket: a bind-mounted socket directory goes stale whenever the host's MySQL restarts.
+name: pharmacy
+
+x-api: &api
+  image: pharmacy-app:latest
+  restart: unless-stopped
+  environment: &api-env
+    APP_NAME: "Pharmacy"
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY:?set APP_KEY in .env}
+    JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    APP_URL: ${APP_URL:-http://localhost}
+    # Stored as local time; MySQL sessions use +05:00 (config/database.php). Don't change after go-live.
+    APP_TIMEZONE: Asia/Karachi
+    LOG_CHANNEL: stderr
+    LOG_LEVEL: ${LOG_LEVEL:-warning}
+    DB_CONNECTION: mysql
+    # host.docker.internal = the VM itself (native MySQL); or the MySQL container's name (dev).
+    DB_HOST: ${DB_HOST:-host.docker.internal}
+    DB_PORT: ${DB_PORT:-3306}
+    DB_DATABASE: ${DB_DATABASE:-pharmacy}
+    DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME in .env}
+    DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    # Refresh-token cookie only over HTTPS (the public URL is https via Cloudflare)
+    COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    SESSION_DRIVER: array
+    CACHE_STORE: database
+    QUEUE_CONNECTION: sync
+    FILESYSTEM_DISK: local
+    MAIL_MAILER: log
+    RUN_MIGRATIONS: "false"
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  app:
+    <<: *api
+    build: ./api
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-false}
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+      start_interval: 1s
+
+  scheduler:
+    <<: *api
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  web:
+    build: ./frontend
+    image: pharmacy-web:latest
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-5054}:80"
+
+  # Only with: docker compose --profile tunnel up -d
+  # Skip it if the VM already runs cloudflared — point that tunnel at http://localhost:5054 instead.
+  cloudflared:
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}   # from Cloudflare Zero Trust → Tunnels
+    depends_on:
+      - web

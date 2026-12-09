@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+vendor
+node_modules
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/app/*
+bootstrap/cache/*.php
+.phpunit.result.cache
+.phpunit.cache
+database/database.sqlite
+tests
+Dockerfile
