@@ -71,6 +71,14 @@ class BatchControlTest extends TestCase
         $res = $this->getJson('/api/v1/labels/batches?'.http_build_query(['batch_ids' => [$this->batchA, $this->batchB]]), $this->br1())->assertOk();
         $this->assertSame([Barcode::batch($this->batchA), 'Box', 'A', 33000, 2], [$res->json('0.barcode'), $res->json('0.unit_name'), $res->json('0.batch_no'), $res->json('0.price'), $res->json('0.count')]);
 
+        // Rack by rack, for stickering stock already on the shelves.
+        $this->getJson('/api/v1/labels/racks', $this->br1())->assertOk()->assertJsonPath('0.rack', null)->assertJsonPath('0.batches', 2);
+        $this->putJson('/api/v1/stock/levels', ['items' => [['product_id' => $this->productId, 'rack' => 'A-1']]], $this->br1())->assertOk();
+        $this->getJson('/api/v1/labels/racks', $this->br1())->assertJsonPath('0.rack', 'A-1');
+        $this->getJson('/api/v1/labels/batches?rack=A-1', $this->br1())->assertOk()->assertJsonCount(2);
+        $this->getJson('/api/v1/labels/batches?rack=-', $this->br1())->assertOk()->assertJsonCount(0);
+        $this->getJson('/api/v1/labels/batches', $this->br1())->assertStatus(422);
+
         $supplier = $this->postJson('/api/v1/suppliers', ['name' => 'Muller & Phipps'], $this->admin())->json('id');
         $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $supplier, 'supplier_invoice_no' => 'X1'], $this->br1())->json('id');
         $this->getJson("/api/v1/labels/batches?grn_id={$grn}", $this->br1())->assertStatus(422);

@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Batch;
+use App\Models\BranchProduct;
 use App\Models\Grn;
 use App\Models\ProductUnit;
 use App\Services\PricingService;
 use App\Support\Barcode;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class LabelController extends Controller
 {
@@ -53,11 +56,16 @@ class LabelController extends Controller
     public function batches(Request $request, PricingService $pricing): array
     {
         $data = $request->validate([
-            'grn_id' => ['required_without:batch_ids', 'nullable', 'integer'],
-            'batch_ids' => ['required_without:grn_id', 'nullable', 'array', 'max:500'],
+            'grn_id' => ['nullable', 'integer'],
+            'batch_ids' => ['nullable', 'array', 'max:500'],
+            'rack' => ['nullable', 'string', 'max:30'], // every batch in stock at this location ("-" = none)
             'batch_ids.*' => ['integer'],
         ]);
         $branch = $request->attributes->get('branch');
+        abort_if(empty($data['grn_id']) && empty($data['batch_ids']) && ! $request->filled('rack'), response()->json(['message' => 'Give a GRN, batches or a location.'], 422));
+        if ($request->filled('rack')) {
+            $data['batch_ids'] = $this->rackBatches($branch, (string) $request->input('rack'))->all();
+        }
 
         $counts = []; // batch id → base units to cover
         if (! empty($data['grn_id'])) {
@@ -71,7 +79,7 @@ class LabelController extends Controller
         }
         $batches = Batch::with(['product.units' => fn ($q) => $q->where('is_active', true)])
             ->where('branch_id', $branch->id)
-            ->whereIn('id', $counts ? array_keys($counts) : $data['batch_ids'])
+            ->whereIn('id', $counts ? array_keys($counts) : ($data['batch_ids'] ?? []))
             ->orderBy('id')->get();
 
         $packs = $batches->mapWithKeys(fn (Batch $b) => [$b->id => $b->product->units->firstWhere('is_purchase_unit', true) ?? $b->product->units->sortByDesc('multiplier')->first()]);
@@ -94,5 +102,34 @@ class LabelController extends Controller
                 'count' => $unit ? max(1, (int) ceil($base / $unit->multiplier)) : 1,
             ];
         })->values()->all();
+    }
+
+    /**
+     * Shelf locations at the active branch 🏬 with stock, for stickering it rack by rack:
+     * `[{ rack (null = no location), products, batches }]`.
+     */
+    public function racks(Request $request): array
+    {
+        $branch = $request->attributes->get('branch');
+
+        return DB::table('batches')
+            ->leftJoin('branch_products as bp', fn ($j) => $j->on('bp.product_id', '=', 'batches.product_id')->where('bp.branch_id', $branch->id))
+            ->where('batches.branch_id', $branch->id)->where('batches.qty_on_hand', '>', 0)
+            ->groupBy('bp.rack')
+            ->selectRaw('bp.rack, COUNT(DISTINCT batches.product_id) as products, COUNT(*) as batches')
+            ->orderByRaw('bp.rack IS NULL, bp.rack')
+            ->get()
+            ->map(fn ($r) => ['rack' => $r->rack, 'products' => (int) $r->products, 'batches' => (int) $r->batches])
+            ->all();
+    }
+
+    /** @return Collection<int, int> ids of batches in stock at a location ("-" = products with none) */
+    private function rackBatches($branch, string $rack): Collection
+    {
+        return Batch::where('branch_id', $branch->id)->where('qty_on_hand', '>', 0)
+            ->whereIn('product_id', BranchProduct::where('branch_id', $branch->id)->when($rack === '-', fn ($q) => $q->whereNull('rack'), fn ($q) => $q->where('rack', $rack))->select('product_id'))
+            ->when($rack === '-', fn ($q) => $q->orWhere(fn ($w) => $w->where('branch_id', $branch->id)->where('qty_on_hand', '>', 0)
+                ->whereNotIn('product_id', BranchProduct::where('branch_id', $branch->id)->select('product_id'))))
+            ->limit(500)->pluck('id');
     }
 }

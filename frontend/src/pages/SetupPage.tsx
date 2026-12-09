@@ -7,7 +7,7 @@ import { getTillSetup } from '@/lib/tillSetup';
 import { PageHeader } from '@/components/PageHeader';
 import { PageSpinner } from '@/components/PageSpinner';
 import { cn } from '@/lib/utils';
-import { ArrowRight, CheckCircle, Circle } from '@phosphor-icons/react';
+import { ArrowRight, Barcode, CheckCircle, Circle, Wallet, Warehouse } from '@phosphor-icons/react';
 
 export interface SetupStatus {
   dismissed: boolean;
@@ -27,7 +27,7 @@ export function setupItems(s: SetupStatus): SetupItem[] {
   return [
     { key: 'shop', title: 'Shop details and till rules', guided: true, to: '/setup/shop', done: s.shop.done,
       detail: 'Name, phone and NTN on receipts; payment methods, invoice numbers, discounts.' },
-    { key: 'branches', title: 'Branches', guided: false, to: '/branches', done: s.branches.done,
+    { key: 'branches', title: 'Branches', guided: true, to: '/setup/branches', done: s.branches.done,
       detail: s.branches.missing_details.length ? `${s.branches.missing_details.join(', ')}: add the address and phone (printed on receipts).` : `${s.branches.count} branch${s.branches.count === 1 ? '' : 'es'} set up.` },
     { key: 'catalogue', title: 'Products and prices', guided: true, to: '/setup/catalogue', done: s.catalogue.done,
       detail: s.catalogue.products ? `${s.catalogue.products} products, ${s.catalogue.priced} priced.` : 'Import a distributor list or add products one by one.' },
@@ -35,10 +35,17 @@ export function setupItems(s: SetupStatus): SetupItem[] {
       detail: openingLeft.length ? `Still to do: ${openingLeft.map((b) => b.code).join(', ')} — load, post and lock each branch's stock.` : 'Loaded and locked in every branch.' },
     { key: 'till', title: 'This till (printer and scanner)', guided: true, to: '/setup/till', done: !!till.done_at,
       detail: till.done_at ? 'This device is set up. Do it once on every tablet.' : 'Pair the receipt printer and test the barcode scanner on this device.' },
-    { key: 'staff', title: 'Staff accounts', guided: false, to: '/staff', done: s.staff.done,
+    { key: 'staff', title: 'Staff accounts', guided: true, to: '/setup/staff', done: s.staff.done,
       detail: s.staff.done ? `${s.staff.users} people can sign in.` : 'Give each person their own sign-in with the right role.' },
   ];
 }
+
+/** Guides for things not every shop needs, or not on day one. */
+const OPTIONAL = [
+  { to: '/setup/back-store', icon: Warehouse, title: 'Back store', detail: 'A store room for reserve stock: turn it on, move the stock across, set shelf minimums.' },
+  { to: '/setup/stickers', icon: Barcode, title: 'Batch stickers', detail: 'So the till knows which batch is sold: printer, test sticker, sticker the shelves rack by rack.' },
+  { to: '/setup/balances', icon: Wallet, title: 'Opening balances', detail: 'What credit customers owe you and what you owe each supplier on day one.' },
+];
 
 /** Getting started: what is set up and what is left, each with its guide. */
 export function SetupPage() {
@@ -71,13 +78,15 @@ export function SetupPage() {
           </li>
         ))}
       </ol>
-      <div className="rounded-xl border p-4 text-sm">
-        <div className="font-medium">When you need them</div>
-        <ul className="mt-1 list-disc pl-5 text-muted-foreground">
-          <li><Link to="/branches" className="underline">Back store</Link> — if a branch keeps reserve stock in a store room (then Stock → Back store).</li>
-          <li><Link to="/labels" className="underline">Batch stickers</Link> — so the till knows which batch is sold.</li>
-          <li><Link to="/customers" className="underline">Customers</Link> and <Link to="/supplier-balances" className="underline">supplier balances</Link> — opening balances owed.</li>
-        </ul>
+      <div className="space-y-2">
+        <div className="text-sm font-medium">When you need them</div>
+        {OPTIONAL.map((o) => (
+          <Link key={o.to} to={o.to} className="flex items-center gap-3 rounded-xl border bg-card p-3 hover:bg-muted/50">
+            <o.icon className="size-6 shrink-0 text-muted-foreground" />
+            <div className="flex-1"><div className="font-medium">{o.title}</div><div className="text-sm text-muted-foreground">{o.detail}</div></div>
+            <span className="text-sm text-accent">Start<ArrowRight className="inline size-4 ml-1" /></span>
+          </Link>
+        ))}
       </div>
     </div>
   );

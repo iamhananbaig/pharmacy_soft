@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { showToast, showErrorToast } from '@/lib/toast';
 import { formatPKR } from '@/lib/format';
 import { ean13Modules, isEan13 } from '@/lib/ean13';
-import { drawSticker, expiryLabel, type Sticker } from '@/lib/batchSticker';
+import { LAYOUTS, expiryLabel, stickerPdf, type LayoutKey, type Sticker } from '@/lib/batchSticker';
 import type { Paginated } from '@/types/auth';
 import type { Product } from '@/types/catalog';
 import type { GrnSummary } from '@/types/purchasing';
@@ -21,13 +21,6 @@ import { Printer, Plus, Trash } from '@phosphor-icons/react';
 interface Label { product_unit_id: number; code: string; name: string; unit_name: string; barcode: string | null; barcode_is_ean13: boolean; price: number | null }
 interface QueueItem { product_unit_id: number; title: string; qty: number }
 
-/** Label stock: one label per page on a roll printer, or a grid on A4 sheets. Sizes in mm. */
-const LAYOUTS = {
-  'roll-38x25': { label: 'Label roll 38 × 25 mm', w: 38, h: 25, cols: 1, rows: 1, page: [38, 25] },
-  'roll-50x25': { label: 'Label roll 50 × 25 mm', w: 50, h: 25, cols: 1, rows: 1, page: [50, 25] },
-  'a4-24': { label: 'A4 sheet, 24 labels (70 × 37 mm)', w: 70, h: 37, cols: 3, rows: 8, page: [210, 297] },
-} as const;
-type LayoutKey = keyof typeof LAYOUTS;
 
 export function LabelsPage() {
   const { hasPermission, branch } = useAuth();
@@ -35,7 +28,9 @@ export function LabelsPage() {
   const [search, setSearch] = useState('');
   const [results, setResults] = useState<Product[]>([]);
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [layout, setLayout] = useState<LayoutKey>('roll-38x25');
+  // The label stock is a property of this computer's printer: remembered here.
+  const [layout, setLayoutState] = useState<LayoutKey>(() => (localStorage.getItem('label-layout') as LayoutKey | null) ?? 'roll-38x25');
+  const setLayout = (l: LayoutKey) => { localStorage.setItem('label-layout', l); setLayoutState(l); };
   const [showPrice, setShowPrice] = useState(true);
   const [busy, setBusy] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -43,17 +38,18 @@ export function LabelsPage() {
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const grnId = params.get('grn') ?? '';
   const batchIds = params.get('batches') ?? '';
+  const rack = params.get('rack');
 
   useEffect(() => {
     api.get<Paginated<GrnSummary>>('/grns', { params: { status: 'posted', per_page: 30 } }).then((r) => setGrns(r.data.data)).catch(() => setGrns([]));
   }, [branch?.id]);
 
   useEffect(() => {
-    if (!grnId && !batchIds) { setStickers([]); return; }
-    const query = grnId ? { grn_id: grnId } : { batch_ids: batchIds.split(',').map(Number).filter(Boolean) };
+    if (!grnId && !batchIds && rack === null) { setStickers([]); return; }
+    const query = grnId ? { grn_id: grnId } : rack !== null ? { rack } : { batch_ids: batchIds.split(',').map(Number).filter(Boolean) };
     api.get<Sticker[]>('/labels/batches', { params: query }).then((r) => setStickers(r.data))
       .catch((err) => { setStickers([]); showErrorToast(err, 'Could not load the batches'); });
-  }, [grnId, batchIds, branch?.id]);
+  }, [grnId, batchIds, rack, branch?.id]);
 
   useEffect(() => {
     if (search.trim().length < 2) { setResults([]); return; }
@@ -106,23 +102,7 @@ export function LabelsPage() {
   const printStickers = async () => {
     setBusy(true);
     try {
-      const L = LAYOUTS[layout];
-      const { jsPDF } = await import('jspdf');
-      const orientation = L.page[0] > L.page[1] ? 'landscape' : 'portrait';
-      const doc = new jsPDF({ unit: 'mm', format: [...L.page], orientation });
-      const perPage = L.cols * L.rows;
-      const offsetX = (L.page[0] - L.cols * L.w) / 2;
-      const offsetY = (L.page[1] - L.rows * L.h) / 2;
-      let n = 0;
-      for (const st of stickers) {
-        for (let k = 0; k < st.count; k++) {
-          if (n > 0 && n % perPage === 0) doc.addPage([...L.page], orientation);
-          const slot = n % perPage;
-          drawSticker(doc, st, offsetX + (slot % L.cols) * L.w, offsetY + Math.floor(slot / L.cols) * L.h, L.w, L.h, showPrice);
-          n++;
-        }
-      }
-      window.open(doc.output('bloburl'), '_blank');
+      await stickerPdf(stickers, layout, showPrice);
     } catch (err) {
       showErrorToast(err, 'Could not make stickers');
     } finally {
@@ -145,7 +125,7 @@ export function LabelsPage() {
           </div>
           <FormField label="Goods received">
             <NativeSelect value={grnId} onChange={(e) => setParams(e.target.value ? { grn: e.target.value } : {})} aria-label="Goods received note">
-              <NativeSelectOption value="">{batchIds ? 'Chosen batches' : 'Pick a GRN…'}</NativeSelectOption>
+              <NativeSelectOption value="">{rack !== null ? `Location ${rack === '-' ? '(none)' : rack}` : batchIds ? 'Chosen batches' : 'Pick a GRN…'}</NativeSelectOption>
               {grns.map((g) => <NativeSelectOption key={g.id} value={String(g.id)}>{g.number} · {g.supplier.name}{g.supplier_invoice_no ? ` · ${g.supplier_invoice_no}` : ''}</NativeSelectOption>)}
             </NativeSelect>
           </FormField>

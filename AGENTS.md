@@ -56,8 +56,8 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard), DayEnd,
-                                   Staff, Roles, Branches, Settings, Activity, Login, NotFound; Setup + SetupShop/Catalogue/
-                                   OpeningStock/Till (guided setups, components/setup/Wizard)
+                                   Staff, Roles, Branches, Settings, Activity, Login, NotFound; Setup + SetupShop/Branches/Catalogue/
+                                   OpeningStock/Till/Staff/BackStore/Stickers/Balances (guided setups, components/setup/Wizard)
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF); lib/batchSticker.ts batch stickers
   src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
   src/components/ProductDialog.tsx add / edit a product (Products page; quick-add of an unknown barcode on a GRN)

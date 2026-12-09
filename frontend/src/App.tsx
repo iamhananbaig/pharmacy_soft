@@ -31,6 +31,11 @@ const SetupPage = lazy(() => import('@/pages/SetupPage').then((m) => ({ default:
 const SetupShopPage = lazy(() => import('@/pages/SetupShopPage').then((m) => ({ default: m.SetupShopPage })));
 const SetupCataloguePage = lazy(() => import('@/pages/SetupCataloguePage').then((m) => ({ default: m.SetupCataloguePage })));
 const SetupOpeningStockPage = lazy(() => import('@/pages/SetupOpeningStockPage').then((m) => ({ default: m.SetupOpeningStockPage })));
+const SetupBranchesPage = lazy(() => import('@/pages/SetupBranchesPage').then((m) => ({ default: m.SetupBranchesPage })));
+const SetupBackStorePage = lazy(() => import('@/pages/SetupBackStorePage').then((m) => ({ default: m.SetupBackStorePage })));
+const SetupStickersPage = lazy(() => import('@/pages/SetupStickersPage').then((m) => ({ default: m.SetupStickersPage })));
+const SetupStaffPage = lazy(() => import('@/pages/SetupStaffPage').then((m) => ({ default: m.SetupStaffPage })));
+const SetupBalancesPage = lazy(() => import('@/pages/SetupBalancesPage').then((m) => ({ default: m.SetupBalancesPage })));
 const SetupTillPage = lazy(() => import('@/pages/SetupTillPage').then((m) => ({ default: m.SetupTillPage })));
 const BackStorePage = lazy(() => import('@/pages/BackStorePage').then((m) => ({ default: m.BackStorePage })));
 const ShelfCountPage = lazy(() => import('@/pages/ShelfCountPage').then((m) => ({ default: m.ShelfCountPage })));
@@ -100,6 +105,11 @@ export default function App() {
                 <Route path="setup/catalogue" element={page('/setup/catalogue', <SetupCataloguePage />)} />
                 <Route path="setup/opening-stock" element={page('/setup/opening-stock', <SetupOpeningStockPage />)} />
                 <Route path="setup/till" element={page('/setup/till', <SetupTillPage />)} />
+                <Route path="setup/branches" element={page('/setup/branches', <SetupBranchesPage />)} />
+                <Route path="setup/back-store" element={page('/setup/back-store', <SetupBackStorePage />)} />
+                <Route path="setup/stickers" element={page('/setup/stickers', <SetupStickersPage />)} />
+                <Route path="setup/staff" element={page('/setup/staff', <SetupStaffPage />)} />
+                <Route path="setup/balances" element={page('/setup/balances', <SetupBalancesPage />)} />
                 <Route path="stock-levels" element={page('/stock-levels', <StockLevelsPage />)} />
                 <Route path="adjustments" element={page('/adjustments', <AdjustmentsPage />)} />
                 <Route path="opening-stock" element={page('/opening-stock', <OpeningStockPage />)} />

@@ -103,6 +103,7 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/barcodes/generate', [ProductController::class, 'generateBarcodes'])->middleware('permission:products:edit');
     Route::get('/labels', [LabelController::class, 'index'])->middleware(['permission:products:view', 'branch']);
     Route::get('/labels/batches', [LabelController::class, 'batches'])->middleware(['permission:products:view', 'branch']);
+    Route::get('/labels/racks', [LabelController::class, 'racks'])->middleware(['permission:products:view', 'branch']);
 
     // Distributor list import
     Route::post('/catalog-import/preview', [CatalogImportController::class, 'preview'])->middleware('permission:catalog:import');
