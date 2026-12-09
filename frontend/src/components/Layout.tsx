@@ -29,6 +29,16 @@ import { FirstAidKit } from '@phosphor-icons/react';
 import { NAV_ITEMS, canSee, navItemFor } from '@/lib/navigation';
 import { MobileTabBar } from '@/components/MobileTabBar';
 
+/**
+ * The sidebar as the user last left it (the sidebar saves `sidebar_state` in a cookie);
+ * the first time, open on wide screens and folded to icons on tablets (< 1280 px), where
+ * the pages need the width.
+ */
+function sidebarStartsOpen(): boolean {
+  const saved = document.cookie.match(/(?:^|;\s*)sidebar_state=(true|false)/);
+  return saved ? saved[1] === 'true' : window.innerWidth >= 1280;
+}
+
 export function Layout() {
   const { user, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
@@ -45,7 +55,7 @@ export function Layout() {
   };
 
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={sidebarStartsOpen()}>
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <SidebarMenu>

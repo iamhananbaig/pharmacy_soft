@@ -109,6 +109,13 @@ fun lp(width: Int = ViewGroup.LayoutParams.MATCH_PARENT, height: Int = ViewGroup
  * A bottom sheet (or, with [centered], a pop-up card) built from code: a title, any
  * content in [body], and full-width buttons. Long content scrolls; buttons stay at the end.
  */
+/** Tablets: the smaller side is at least 600 dp (7" and up). */
+fun Context.isTablet() = resources.configuration.smallestScreenWidthDp >= 600
+
+fun screenOrientation(context: Context) =
+    if (context.isTablet()) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+
 class Sheet(private val activity: Activity, private val centered: Boolean = false) {
     val dialog = Dialog(activity, if (centered) R.style.Popup else R.style.Sheet)
     val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -136,7 +143,10 @@ class Sheet(private val activity: Activity, private val centered: Boolean = fals
         root.addView(footer)
         dialog.setContentView(root)
         dialog.window?.apply {
-            val width = if (centered) minOf(activity.resources.displayMetrics.widthPixels - ctx.dp(32), ctx.dp(420))
+            val screen = activity.resources.displayMetrics.widthPixels
+            // On a tablet a bottom sheet is a centred panel, not a strip across the screen.
+            val width = if (centered) minOf(screen - ctx.dp(32), ctx.dp(420))
+                else if (ctx.isTablet()) minOf(screen, ctx.dp(640))
                 else WindowManager.LayoutParams.MATCH_PARENT
             setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
             setGravity(if (centered) Gravity.CENTER else Gravity.BOTTOM)

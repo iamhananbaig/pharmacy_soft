@@ -32,6 +32,8 @@ import java.util.UUID
  * sale (POST /sales) — the phone never decides prices or batches.
  */
 class PosActivity : BaseActivity() {
+    // Tablets get their own two-pane layout (layout-sw600dp/activity_pos.xml).
+    override val tabletColumnDp = 0
     private lateinit var search: EditText
     private lateinit var cartView: LinearLayout
     private lateinit var cartScroll: ScrollView

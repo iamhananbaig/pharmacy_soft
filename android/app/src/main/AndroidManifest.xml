@@ -30,7 +30,7 @@
         <activity
             android:name=".LoginActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -41,71 +41,71 @@
         <activity
             android:name=".PosActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:name=".SalesActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".StockActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:name=".ReceivingActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:name=".GrnActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:name=".OrdersActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:name=".OpeningStockActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:name=".OpeningDraftActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
             android:name=".DashboardActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="stateHidden" />
         <activity
             android:name=".DayEndActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="stateHidden" />
 
         <activity
             android:name=".VoidsActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ScanActivity"
             android:exported="false"
-            android:screenOrientation="portrait"
+
             android:theme="@style/ScanTheme" />
 
         <provider

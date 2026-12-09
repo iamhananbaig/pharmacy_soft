@@ -127,6 +127,13 @@
     html {
         @apply font-sans;
     }
+    /* Tablets (touch, at least 768 px): everything ~6% larger, so the compact controls are
+       easier to hit with a finger. Sizes are in rem, so this scales the whole UI. */
+    @media (pointer: coarse) and (min-width: 768px) {
+        html {
+            font-size: 17px;
+        }
+    }
 }
 
 /* Horizontal chip rows (POS categories): scroll by swipe without a visible bar. */

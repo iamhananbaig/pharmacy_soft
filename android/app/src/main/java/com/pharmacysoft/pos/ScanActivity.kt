@@ -87,6 +87,7 @@ class ScanActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = screenOrientation(this)
         continuous = intent.getBooleanExtra(EXTRA_CONTINUOUS, true)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 

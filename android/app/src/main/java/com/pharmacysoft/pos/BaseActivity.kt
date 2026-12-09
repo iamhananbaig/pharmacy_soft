@@ -40,10 +40,23 @@ object AppState {
 abstract class ScreenActivity : ComponentActivity() {
     private var windowReady = false
 
+    /**
+     * On a tablet, the screen's content is kept to a centred column this wide (dp) so lists
+     * and forms don't stretch across a landscape screen; 0 = the screen lays itself out.
+     */
+    protected open val tabletColumnDp = 880
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        // Tablets stand in landscape at the counter (either way up); phones stay portrait.
+        requestedOrientation = screenOrientation(this)
+        super.onCreate(savedInstanceState)
+    }
+
     override fun onContentChanged() {
         super.onContentChanged()
         if (windowReady) return
         windowReady = true
+        if (isTablet() && tabletColumnDp > 0) centreColumn()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT < 27) window.navigationBarColor = getColor(R.color.ink) // no dark nav icons before 8.1
         val content = findViewById<ViewGroup>(android.R.id.content)
@@ -55,6 +68,19 @@ abstract class ScreenActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
         Fonts.install(window.decorView)
+    }
+
+    /** Pads every part of the screen under the top bar so its content sits in the middle. */
+    private fun centreColumn() {
+        val root = findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as? ViewGroup ?: return
+        val side = (resources.displayMetrics.widthPixels - dp(tabletColumnDp)) / 2
+        if (side <= 0) return
+        for (i in 0 until root.childCount) {
+            val v = root.getChildAt(i)
+            if (v.id == R.id.topbar) continue
+            v.setPaddingRelative(v.paddingStart + side, v.paddingTop, v.paddingEnd + side, v.paddingBottom)
+            (v as? ViewGroup)?.clipToPadding = false
+        }
     }
 
     // ── Top bar (view_topbar) ──

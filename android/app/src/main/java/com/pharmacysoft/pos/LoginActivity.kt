@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
  * with the server on sign-in (Devices page on the web).
  */
 class LoginActivity : ScreenActivity() {
+    override val tabletColumnDp = 480
     private lateinit var session: Session
 
     override fun onCreate(savedInstanceState: Bundle?) {
