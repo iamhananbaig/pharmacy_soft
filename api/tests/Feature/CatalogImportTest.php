@@ -70,4 +70,27 @@ class CatalogImportTest extends TestCase
         $keeper = $this->makeUser(['store-keeper'], ['BR1']);
         $this->postJson('/api/v1/catalog-import/preview', ['rows' => $this->rows()], $this->bearer($keeper['token']))->assertForbidden();
     }
+
+    public function test_supplement_lists_with_counted_packs_and_forms_at_the_end_of_names(): void
+    {
+        $rows = [
+            ['row' => 2, 'name' => 'Trifolic Women', 'pack' => '30 Tablets', 'price' => 199000],
+            ['row' => 3, 'name' => 'Trifolic Women', 'pack' => '60 Tablets', 'price' => 350000],
+            ['row' => 4, 'name' => 'Apifocus Syrup', 'pack' => '120 mL', 'price' => 59500],
+            ['row' => 5, 'name' => 'Nu Creatine', 'pack' => '200 g', 'price' => 'N/A'],
+        ];
+        $res = $this->postJson('/api/v1/catalog-import/preview', ['rows' => $rows], $this->admin())->assertOk();
+        $this->assertSame(['new', 'new', 'new', 'error'], array_column($res->json('rows'), 'status'));
+        $this->assertSame('Pack', $res->json('rows.1.units.1.name'));
+        $this->assertSame(60, $res->json('rows.1.units.1.multiplier'));
+        $this->assertSame('Bottle', $res->json('rows.2.units.0.name'));
+        $this->assertSame(['Price “N/A” is not an amount.'], $res->json('rows.3.errors'));
+
+        // Next month's list writes the syrup as "Syp": still the same product.
+        $this->postJson('/api/v1/catalog-import/commit', ['rows' => $rows], $this->admin())->assertOk();
+        $again = $this->postJson('/api/v1/catalog-import/preview', ['rows' => [
+            ['row' => 2, 'name' => 'Apifocus Syp', 'pack' => '120ml', 'price' => 62000],
+        ]], $this->admin())->assertOk();
+        $this->assertSame('update', $again->json('rows.0.status'));
+    }
 }

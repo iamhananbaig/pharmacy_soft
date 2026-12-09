@@ -126,6 +126,8 @@ class SalesTest extends TestCase
         $scan = $this->getJson('/api/v1/pos/lookup?code='.urlencode('(01)04006381333931(10)B(17)'.today()->addMonths(18)->endOfMonth()->format('ymd')), $this->br1())->assertOk();
         $this->assertSame([$this->units['Box'], $this->batchB, 33000], [$scan->json('product_unit_id'), $scan->json('batch.id'), $scan->json('units.2.price')]);
         $this->assertSame(180, $this->getJson('/api/v1/pos/search?q=pana', $this->br1())->json('items.0.sellable'));
+        // Words in any order (strength included); form words like "tab" are ignored.
+        $this->assertSame(180, $this->getJson('/api/v1/pos/search?q='.urlencode('500 tab pana'), $this->br1())->json('items.0.sellable'));
     }
 
     public function test_discounts_need_permission_and_stay_within_the_limit(): void

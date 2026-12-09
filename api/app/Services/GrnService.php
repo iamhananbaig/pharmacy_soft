@@ -242,6 +242,9 @@ class GrnService
             }
             if ($item->mrp !== null && $item->unit_cost !== null && $item->unit_cost > $item->mrp) {
                 $w[] = 'Cost is higher than MRP.';
+            } elseif ($mult > 1 && $item->mrp && $item->unit_cost !== null && $item->unit_cost > 0 && $item->unit_cost * 5 < $item->mrp) {
+                // A cost per tablet typed on a Pack line: stock would be valued far too low.
+                $w[] = "Cost is under a fifth of the MRP — is that the price of one {$item->product->units->firstWhere('multiplier', 1)?->name} instead of one {$item->unit->name}?";
             }
             $sp = $last[$item->product_id] ?? null;
             if ($sp?->last_cost !== null && $item->unit_cost !== null && (float) $sp->last_cost > 0) {

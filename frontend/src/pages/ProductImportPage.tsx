@@ -15,10 +15,11 @@ import { cn } from '@/lib/utils';
 import { ArrowLeft, FileArrowUp, MagnifyingGlass, UploadSimple } from '@phosphor-icons/react';
 
 const FIELDS = [
-  { key: 'name', label: 'Product name', required: true, guess: /^(product|item|name|description|brand)/i },
+  // Not "Item Code" / "Product ID": distributor lists put a code column before the name.
+  { key: 'name', label: 'Product name', required: true, guess: /^(?!.*\b(code|id|no)\b)(product|item|name|description|brand|medicine)/i },
   { key: 'strength', label: 'Strength', guess: /strength|potency/i },
   { key: 'pack', label: 'Pack size', guess: /pack|packing|size/i },
-  { key: 'price', label: 'Retail price (Rs, per pack)', guess: /retail|mrp|^r\.?p\.?$|sale|^price/i },
+  { key: 'price', label: 'Retail price (Rs, per pack)', guess: /retail|m\.?\s*r\.?\s*p|^r\.?\s*p\.?$|sal(e|ing)\s*price|^price/i },
   { key: 'manufacturer', label: 'Manufacturer', guess: /manufact|company|principal|mfg/i },
   { key: 'generic', label: 'Generic / formula', guess: /generic|formula|salt|composition/i },
   { key: 'category', label: 'Category', guess: /categ|group|class/i },
@@ -135,6 +136,7 @@ export function ProductImportPage() {
           <span className="font-medium">Choose an Excel (.xlsx) or CSV file</span>
           <span className="text-sm text-muted-foreground">Columns needed: product name; ideally strength, pack (e.g. 10x10) and retail price per pack.</span>
           <input type="file" accept=".xlsx,.csv" className="hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
+          <a href="/samples/product-import-sample.csv" download className="text-sm text-primary underline" onClick={(e) => e.stopPropagation()}>Download a sample file</a>
         </label>
       ) : !preview ? (
         <div className="space-y-4">

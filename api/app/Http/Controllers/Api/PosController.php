@@ -11,6 +11,7 @@ use App\Models\ProductBarcode;
 use App\Services\PricingService;
 use App\Services\ProductFinder;
 use App\Support\Barcode;
+use App\Support\CatalogText;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -31,8 +32,17 @@ class PosController extends Controller
         $branch = $this->branch($request);
         $products = Product::with(['units' => fn ($u) => $u->where('is_active', true), 'generic', 'manufacturer'])
             ->where('is_active', true)
-            ->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('code', $q)
+            ->where(fn ($w) => $w
+                // Every word somewhere in the name / match key (any order; "yumz" finds "Yum-Z"), or the generic.
+                ->where(function ($all) use ($q) {
+                    foreach (CatalogText::searchWords($q) as $word) {
+                        $all->where(fn ($one) => $one->where('name', 'like', "%{$word['text']}%")
+                            ->orWhere('match_key', 'like', "%{$word['key']}%"));
+                    }
+                })
+                ->orWhere('code', $q)
                 ->orWhereHas('generic', fn ($g) => $g->where('name', 'like', "%{$q}%"))
+                ->orWhereHas('manufacturer', fn ($m) => $m->where('name', 'like', "{$q}%"))
                 ->orWhereIn('id', ProductBarcode::whereIn('barcode', Barcode::candidates($q))->select('product_id')))
             ->orderBy('name')->orderBy('strength')->limit(60)->get();
 

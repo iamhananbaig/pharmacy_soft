@@ -57,9 +57,11 @@ export function guessColumns<K extends string>(titles: string[], fields: readonl
   return guessed;
 }
 
-/** "1,250.50" / "Rs. 1250" / 1250.5 → paisa; anything else is returned as text so the server reports it. */
+/** "1,250.50" / "Rs. 1250" / "PKR 1,250" / "1,250/-" / "977,50" / 1250.5 → paisa; anything else is returned as text so the server reports it. */
 export function moneyCell(c: Cell): number | string | null {
-  const t = cellText(c).replace(/,/g, '').replace(/^rs\.?\s*/i, '');
+  let t = cellText(c).replace(/^(rs\.?|pkr)\s*/i, '').replace(/\s*\/[-=]$/, '').trim();
+  // "1912,5" / "977,50": a decimal comma (Excel in some regions); "1,250" is a thousands comma.
+  t = /^\d+,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,/g, '');
   if (t === '') return null;
   return Number.isFinite(Number(t)) ? Math.round(Number(t) * 100) : t;
 }

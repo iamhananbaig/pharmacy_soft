@@ -165,6 +165,9 @@ class PurchasingTest extends TestCase
         $this->assertStringContainsString('Already expired', $res->json('grn.lines.0.errors.0'));
         $this->assertContains('No supplier invoice number.', $res->json('grn.warnings'));
         $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => $this->productId, 'quantity' => 1, 'expiry' => 'soon'], $this->br1())->assertStatus(422);
+        // A tablet's cost typed on a Box line.
+        $cheap = $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => $this->productId, 'product_unit_id' => $this->units['Box'], 'quantity' => 1, 'unit_cost' => 280, 'mrp' => 33000, 'batch_no' => 'C1', 'expiry' => '12/2029'], $this->br1())->assertCreated();
+        $this->assertContains('Cost is under a fifth of the MRP — is that the price of one Tablet instead of one Box?', $cheap->json('grn.lines.1.warnings'));
         // An unknown pack: 404 with the EAN-13 to put on a new product, and what the 2D code said.
         $this->postJson("/api/v1/grns/{$grn}/items", ['code' => '(01)08964000000017(17)271200(10)Z9'], $this->br1())->assertNotFound()
             ->assertJsonPath('barcode', '8964000000017')->assertJsonPath('gs1.batch_no', 'Z9');

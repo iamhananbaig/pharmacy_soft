@@ -47,7 +47,7 @@ const FIELDS = [
   { key: 'batch_no', label: 'Batch no.', guess: /batch|lot/i },
   { key: 'expiry', label: 'Expiry', guess: /exp/i },
   { key: 'unit_cost', label: 'Cost per unit (Rs)', guess: /cost|purchase|t\.?p|trade/i },
-  { key: 'mrp', label: 'MRP per unit (Rs)', guess: /mrp|retail|price/i },
+  { key: 'mrp', label: 'MRP per unit (Rs)', guess: /m\.?\s*r\.?\s*p|retail|price/i },
   { key: 'rack', label: 'Location (rack / shelf)', guess: /rack|shelf|location/i },
 ] as const;
 type FieldKey = (typeof FIELDS)[number]['key'];

@@ -30,6 +30,35 @@ class CatalogTextTest extends TestCase
         $this->assertSame(['Bottle×1*'], $summary('120ml', 'syrup'));
         $this->assertSame(['Tube×1*'], $summary('', 'cream'));
         $this->assertSame(['Pack×1*'], $summary('1'));
+        $this->assertSame(['Vial×1*'], $summary('', 'injection'));
+        // Bottles and tubes several to a box keep their name; the outer pack is a Box.
+        $this->assertSame(['Bottle×1', 'Box×20*'], $summary('20', 'solution'));
+        $this->assertSame(['Tube×1', 'Box×12*'], $summary("12's", 'ointment'));
+        $this->assertSame(['Bottle×1', 'Pack×10', 'Box×20*'], $summary('2x10', 'drops'));
+        // A count with its word ("30 Tablets", as on supplement labels) and volumes without a form.
+        $this->assertSame(['Tablet×1', 'Pack×30*'], $summary('30 Tablets'));
+        $this->assertSame(['Capsule×1', 'Pack×60*'], $summary('60 Capsules'));
+        $this->assertSame(['Softgel×1', 'Pack×30*'], $summary('30 Softgels'));
+        $this->assertSame(['Gummy×1', 'Pack×30*'], $summary('30 gummies'));
+        $this->assertSame(['Sachet×1', 'Pack×30*'], $summary('30 Sachets', 'powder'));
+        $this->assertSame(['Bottle×1*'], $summary('120 mL'));
+        $this->assertSame(['Pack×1*'], $summary('200 g (25 Servings)'));
+        $this->assertSame('capsule', CatalogText::formFromPack('30 Softgels'));
+        $this->assertNull(CatalogText::formFromPack('30 Gummies'));
+    }
+
+    public function test_match_keys_read_abbreviated_form_words_anywhere(): void
+    {
+        $this->assertSame(CatalogText::matchKey('Apifocus Syrup'), CatalogText::matchKey('Apifocus Syp.'));
+        $this->assertSame(CatalogText::matchKey('Yum-Z Syrup'), CatalogText::matchKey('yum z syr'));
+        $this->assertSame(CatalogText::matchKey('Risek Capsule', '20mg'), CatalogText::matchKey('Risek Caps', '20 mg'));
+    }
+
+    public function test_search_words_drop_form_words_unless_nothing_else_is_typed(): void
+    {
+        $this->assertSame(['apifocus'], array_column(CatalogText::searchWords('apifocus syp'), 'key'));
+        $this->assertSame([['text' => 'Yum-Z', 'key' => 'yumz']], CatalogText::searchWords(' Yum-Z  syrup'));
+        $this->assertSame(['syp'], array_column(CatalogText::searchWords('syp'), 'key'));
     }
 
     public function test_ean13_and_internal_codes(): void

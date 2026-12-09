@@ -7,7 +7,7 @@ use Carbon\CarbonImmutable;
 /**
  * Expiry as typed in spreadsheets → Y-m-d. Day-month order (Pakistan). A month alone
  * means the last day of that month, as printed on packs.
- *   2027-12-31 · 31/12/2027 · 31-12-27 · 12/2027 · 12/27 · Dec-27 · Dec 2027 · 2027-12
+ *   2027-12-31 · 31/12/2027 · 31-12-27 · 12/2027 · 12/27 · Dec-27 · Dec 2027 · 2027-12 · 28 Feb 2028
  *   and bare digits from a phone keypad: 1227 · 122027 · 311227 · 31122027
  */
 final class ExpiryDate
@@ -40,16 +40,28 @@ final class ExpiryDate
             if (preg_match('#^(\d{1,2})[/.-](\d{2}|\d{4})$#', $v, $m)) {
                 return self::monthEnd(self::year($m[2]), (int) $m[1]);
             }
-            if (preg_match('#^([a-z]{3})[a-z]*[\s/.-]*(\d{2}|\d{4})$#i', $v, $m)) {
-                $month = array_search(strtolower($m[1]), ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'], true);
+            if (preg_match('#^(\d{1,2})[\s/.-]+([a-z]{3})[a-z]*[\s/.-]+(\d{2}|\d{4})$#i', $v, $m)) {
+                $month = self::month($m[2]);
 
-                return $month === false ? null : self::monthEnd(self::year($m[2]), $month + 1);
+                return $month === null ? null : self::day(self::year($m[3]), $month, (int) $m[1]);
+            }
+            if (preg_match('#^([a-z]{3})[a-z]*[\s/.-]*(\d{2}|\d{4})$#i', $v, $m)) {
+                $month = self::month($m[1]);
+
+                return $month === null ? null : self::monthEnd(self::year($m[2]), $month);
             }
         } catch (\Throwable) {
             return null;
         }
 
         return null;
+    }
+
+    private static function month(string $name): ?int
+    {
+        $i = array_search(strtolower($name), ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'], true);
+
+        return $i === false ? null : $i + 1;
     }
 
     private static function year(string $y): int

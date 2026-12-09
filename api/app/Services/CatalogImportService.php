@@ -185,13 +185,14 @@ class CatalogImportService
             $errors[] = 'Name is missing.';
         }
         $form = Str::lower((string) $text('dosage_form', 30));
-        $form = in_array($form, Product::DOSAGE_FORMS, true) ? $form : $this->guessForm((string) $name);
+        $form = in_array($form, Product::DOSAGE_FORMS, true) ? $form
+            : (CatalogText::formFromPack($text('pack', 30)) ?? $this->guessForm((string) $name));
 
         $price = $raw['price'] ?? null;
         if ($price === '' || $price === null) {
             $price = null;
         } elseif (! is_numeric($price) || (int) $price != $price || (int) $price < 0) {
-            $errors[] = 'Price must be a whole number of paisa, 0 or more.';
+            $errors[] = is_numeric($price) ? 'Price can\'t be below 0.' : "Price “{$price}” is not an amount.";
             $price = null;
         } else {
             $price = (int) $price;
@@ -239,7 +240,12 @@ class CatalogImportService
             'oint', 'ointment' => 'ointment',
             'gel' => 'gel',
             'sach', 'sachet' => 'sachet',
-            default => null,
+            // Otherwise a form word anywhere in the name: "Apifocus Syrup", "Collagatin Powder".
+            default => preg_match('/\\b(syrup|suspension|drops|cream|ointment|gel|lotion|serum|solution|powder|sachets?|injection|spray|inhaler)\\b/i', $name, $m)
+                ? match (Str::lower($m[1])) {
+                    'sachets' => 'sachet', 'serum' => 'solution', default => Str::lower($m[1])
+                }
+            : null,
         };
     }
 
