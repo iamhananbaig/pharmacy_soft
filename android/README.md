@@ -49,6 +49,44 @@ git. **Back the key up**: an update signed with any other key can't be installed
 app. Version: `./gradlew assembleRelease -PappVersionName=1.2` (versionCode is derived, so
 it only goes up).
 
+## Releases (GitHub)
+
+Pushing an `android-vX.Y` tag builds, signs and publishes the APK as a GitHub Release
+(`.github/workflows/android-release.yml`, same as mess_soft / task_management):
+
+```bash
+git tag -a android-v1.1 -m "What changed, one line per item"
+git push origin android-v1.1
+```
+
+The release page lists the APK's download link and SHA-256 — paste them into the web app's
+**Admin → Devices → app updates** (with the version) and phones update themselves.
+
+**One-time setup** (the key lives only in `~/.android-keys/`, never in git):
+
+```bash
+# 1. The release key (keep the password; back up BOTH files somewhere safe)
+PW=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-28)
+/opt/android-studio/jbr/bin/keytool -genkeypair -keystore ~/.android-keys/pharmacy-pos.jks \
+  -alias pharmacy-pos -keyalg RSA -keysize 4096 -validity 10000 \
+  -storepass "$PW" -keypass "$PW" -dname "CN=Pharmacy POS, O=Pharmacy, C=PK"
+printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=pharmacy-pos\nkeyPassword=%s\n' \
+  ~/.android-keys/pharmacy-pos.jks "$PW" "$PW" > ~/.android-keys/pharmacy-pos.properties
+chmod 600 ~/.android-keys/pharmacy-pos.*
+
+# 2. The three repository secrets the workflow needs
+base64 -w0 ~/.android-keys/pharmacy-pos.jks | gh secret set ANDROID_KEYSTORE_BASE64
+printf %s "$PW" | gh secret set ANDROID_KEYSTORE_PASSWORD
+/opt/android-studio/jbr/bin/keytool -list -v -keystore ~/.android-keys/pharmacy-pos.jks -storepass "$PW" \
+  | awk '/SHA256:/ {print $2; exit}' | tr -d ':' | gh secret set ANDROID_CERT_SHA256
+
+# 3. gh must be allowed to push workflow files (once per machine)
+gh auth refresh -h github.com -s workflow
+```
+
+Phones that already have a **debug** build installed must uninstall it once before the first
+release APK installs (different key). After that, every release updates in place.
+
 ## Updates
 
 Upload the APK somewhere reachable and fill in Settings → `android` on the server

@@ -386,7 +386,8 @@ mess_soft's Sunmi app):
   revokes its refresh tokens. Optional setting: lock a device to one branch.
 - **App version gate**: app sends `X-App-Version`; the server returns `426 Upgrade
   Required` below a configured minimum, and the app shows the update dialog
-  (GitHub Releases, as in mess_soft's `android-release.yml`).
+  (APKs are built and published as GitHub Releases by `android-release.yml`, as in mess_soft;
+  the server's `android` setting points phones at the release's download link).
 - **Receipt data endpoint** (`GET /sales/:id/receipt`) returns everything the receipt
   needs, already formatted; the ESC/POS layout is ported to Kotlin like mess_soft's
   `EscPos.kt` — **change both when the layout changes** (noted in CONVENTIONS.md).
@@ -439,7 +440,7 @@ Each phase ends with tests green, lint/build clean, and docs (API.md, SCHEMA.md)
 | 3 | **Purchasing** ✅ | `supplier_products` (supplier SKU, last cost, preferred supplier), reorder suggestions (short list) → POs, GRN with batch/expiry/bonus (scan to receive), partial receipts, **quick-add product during GRN**, purchase returns, supplier ledger + payments + party balances, item history (purchases) |
 | 4 | **POS & sales** ✅ | **Scanner-first POS** (scan anywhere, GS1 batch pick), search, unit selection, price resolution, FEFO, discounts, tax lines, payment methods, ESC/POS receipts (reuse mess_soft encoder), **idempotent sale submit**, returns, voids, cash closing; **keyboard shortcuts**, item history, customer & patient on invoice, **credit & corporate customers** (limits, terms, authorised persons, corporate prices, payments, statements, ageing), scan receipt to start a return; `fiscal/` module with Noop provider |
 | 5 | **Dashboard & reports** ✅ | Per-branch and all-branch: sales, profit, stock valuation, low stock, near-expiry, dead/slow-moving, reorder, batch ledger, purchases by supplier, price-list comparison; Excel/PDF export |
-| 6 | **Android POS** ✅ | Kotlin app on the same `/api/v1` (§7): sign-in, branch pick, POS, receipts on the built-in/BT printer, returns, void requests, today's sales, low-stock & expiry lookups; receiving, purchase orders, opening stock; dashboard and day end; updates from the server's `android` setting (instead of GitHub releases) |
+| 6 | **Android POS** ✅ | Kotlin app on the same `/api/v1` (§7): sign-in, branch pick, POS, receipts on the built-in/BT printer, returns, void requests, today's sales, low-stock & expiry lookups; receiving, purchase orders, opening stock; dashboard and day end; updates from the server's `android` setting, APKs published by the tag-triggered `android-release.yml` workflow |
 | 7 | **Later** | Stock counts; central warehouse + transfers; FBR provider; SMS/WhatsApp alerts; more screens in the Android app |
 
 **Opening-day release = phases 0–4** (a new store can't open with half of them):

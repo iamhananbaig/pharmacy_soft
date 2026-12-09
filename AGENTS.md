@@ -68,6 +68,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/hooks/useScanListener.ts     barcode scans caught wherever the focus is
   src/components/CameraScanButton.tsx  camera scanning (phones / webcams) next to scan boxes; lib/cameraScan.ts loads
                                    zxing-wasm lazily (self-hosted .wasm) — needs https:// or localhost
+.github/workflows/android-release.yml  tag android-vX.Y → signed APK on a GitHub Release (key in repo secrets)
 deploy/DEPLOY.md                   production: Docker (web nginx, app PHP-FPM, scheduler) + native MySQL over
                                    TCP + Cloudflare Tunnel; docker-compose*.yml, .env.docker.example at root
 android/                           Kotlin app (plain Views, no Compose) — see android/README.md: POS, sales,

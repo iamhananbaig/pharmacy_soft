@@ -1,0 +1,117 @@
+# Builds, signs and publishes the Pharmacy POS Android app when an android-vX.Y[.Z] tag is pushed:
+#
+#   git tag -a android-v1.1 -m "What changed, one line per item"
+#   git push origin android-v1.1
+#
+# The tag message becomes the release notes. The release page gives the APK's download link and
+# SHA-256: paste both into the web app's Admin → Devices → app updates, and phones update themselves.
+#
+# Needs three repository secrets (Settings → Secrets and variables → Actions; see android/README.md):
+#   ANDROID_KEYSTORE_BASE64    base64 of ~/.android-keys/pharmacy-pos.jks
+#   ANDROID_KEYSTORE_PASSWORD  the store/key password from ~/.android-keys/pharmacy-pos.properties
+#   ANDROID_CERT_SHA256        the key's certificate SHA-256 (64 hex, no colons) — the build refuses
+#                              to publish an APK signed with any other key, or phones couldn't update
+name: Android release
+
+on:
+  push:
+    tags: ['android-v*']
+
+permissions:
+  contents: write # create the release
+
+concurrency:
+  group: android-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the annotated tag's message is the release notes
+
+      - name: Version from tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#android-v}"
+          if ! [[ "$VERSION" =~ ^[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]{1,2})?$ ]]; then
+            echo "::error::Tag must look like android-v1.2 or android-v1.2.3 (got $GITHUB_REF_NAME)"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$CERT_SHA256" ]; then
+            echo "::error::Set the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_CERT_SHA256 secrets first (android/README.md)"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/pharmacy-pos.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=pharmacy-pos\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/pharmacy-pos.jks" "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > "$RUNNER_TEMP/signing.properties"
+          echo "PHARMACY_POS_SIGNING=$RUNNER_TEMP/signing.properties" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: ./gradlew assembleRelease -PappVersionName="$VERSION" --no-daemon
+
+      - name: Check signature
+        env:
+          CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK" || { echo "::error::No signed APK was produced"; exit 1; }
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/cert.txt"
+          # Same key as the installed app, or phones can't update.
+          EXPECTED=$(echo "$CERT_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')
+          grep -qi "$EXPECTED" "$RUNNER_TEMP/cert.txt" \
+            || { echo "::error::APK is not signed with the Pharmacy POS release key"; exit 1; }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          APK="dist/pharmacy-pos-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/pharmacy-pos-$VERSION.apk"
+          # checkout replaces the annotated tag with a lightweight one; fetch the real tag object.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = "tag" ]; then
+            MESSAGE=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/^-----BEGIN PGP SIGNATURE-----/,$d')
+          else
+            MESSAGE="Version $VERSION"   # lightweight tag: no message to use
+          fi
+          {
+            echo "$MESSAGE"
+            echo
+            echo "---"
+            echo "To roll it out: in the web app open **Admin → Devices → app updates** and set"
+            echo
+            echo "- Latest version: \`$VERSION\`"
+            echo "- APK download link: \`$URL\`"
+            echo "- SHA-256: \`$SHA\`"
+            echo
+            echo "Phones then offer the update on start, or from ☰ → Check for updates."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "$APK" \
+            --title "Pharmacy POS $VERSION (Android)" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --verify-tag

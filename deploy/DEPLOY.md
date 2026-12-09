@@ -131,14 +131,14 @@ With option B, use `--profile tunnel` on every later `up`.
 ## 4. Android app
 
 - **Server address:** on each phone, enter the `APP_URL` (e.g. `https://pharmacy.example.com`) in the app's sign-in screen.
-- **Release builds:** build them on a machine with Android Studio (see `android/README.md`):
+- **Releases:** push a tag and GitHub builds, signs and publishes the APK (see "Releases" in `android/README.md`, which also has the one-time key setup):
   ```bash
-  cd android && ./gradlew assembleRelease -PappVersionName=1.1
+  git tag -a android-v1.1 -m "What changed" && git push origin android-v1.1
   ```
-  They're signed with the key in `~/.android-keys/`. **Back that key up.** An update signed with a different key can't be installed over the app.
+  The key lives in `~/.android-keys/` and in the repo's secrets. **Back that key up.** An update signed with a different key can't be installed over the app.
 - **Updates:**
-  1. Put the APK somewhere the phones can download it.
-  2. Fill in **Admin → Devices → app updates** (the `android` setting): `latest_version`, `download_url`, `sha256` (`sha256sum app-release.apk`) and the release notes.
+  1. The GitHub release page shows the APK's download link and SHA-256 (the repo is public, so phones can download it).
+  2. Fill in **Admin → Devices → app updates** (the `android` setting): `latest_version`, `download_url`, `sha256` and the release notes.
   3. Phones check on start. Setting `min_version` forces older apps to update.
 
 ## Updating
