@@ -15,6 +15,19 @@ export function formatPKR(paisa: number, { receipt = false } = {}): string {
   return receipt ? `Rs. ${text}` : `Rs.${text}`;
 }
 
+/**
+ * A bill as people read it: when the total is in whole rupees (bills are rounded), the items,
+ * discount and line amounts are shown in whole rupees too and the rounding goes into the
+ * discount — no separate "Rounding" line, and Items − Discount = Total on screen and paper.
+ * The exact paisa stay in the database and the reports.
+ */
+export function billFigures(b: { subtotal: number; discount_total: number; total: number }) {
+  const whole = b.total % 100 === 0;
+  const round = (p: number) => (whole ? Math.round(p / 100) * 100 : p);
+  const items = round(b.subtotal);
+  return { items, discount: whole ? Math.max(0, items - b.total) : b.discount_total, round };
+}
+
 /** Rupees typed by a user → paisa. */
 export const toPaisa = (rupees: number | string) => Math.round(Number(rupees) * 100);
 

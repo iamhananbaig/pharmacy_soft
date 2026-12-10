@@ -125,6 +125,20 @@ class ReportController extends Controller
         ];
     }
 
+    /**
+     * Stock movement: `?from&to&search` → per product, in base units: opening, purchased, sold,
+     * customer_returns, supplier_returns, expired, adjusted, closing; plus `totals` (same keys).
+     */
+    public function stockMovement(Request $request): array
+    {
+        $data = $request->validate([...$this->periodRules(), 'search' => ['nullable', 'string', 'max:100']]);
+        [$ids] = $this->scope($request);
+        $rows = $this->reports->stockMovement($ids, $data['from'], $data['to'], trim((string) ($data['search'] ?? '')));
+        $keys = ['opening', 'purchased', 'sold', 'customer_returns', 'supplier_returns', 'expired', 'adjusted', 'closing'];
+
+        return ['rows' => $rows, 'totals' => collect($keys)->mapWithKeys(fn ($k) => [$k => $rows->sum($k)])];
+    }
+
     /** `?from&to&group=supplier|product|branch` → posted GRNs by invoice date. Needs `purchases:view`. */
     public function purchases(Request $request): array
     {

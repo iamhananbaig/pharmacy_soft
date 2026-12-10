@@ -25,6 +25,7 @@ export interface Product {
   manufacturer: Ref | null;
   category: Ref | null;
   allow_loose_sale: boolean;
+  is_discountable: boolean;
   is_prescription: boolean;
   tax_rate: number;
   pct_code: string | null;

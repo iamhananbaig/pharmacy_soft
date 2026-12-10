@@ -1,6 +1,7 @@
 import api from '@/services/api';
 import { printer } from '@/services/printer';
 import { encodeReceipt, rs } from '@/lib/escpos';
+import { billFigures } from '@/lib/format';
 import type { ReceiptData } from '@/types/receipt';
 
 export const fetchReceipt = async (saleId: number) => (await api.get<ReceiptData>(`/sales/${saleId}/receipt`)).data;
@@ -22,6 +23,7 @@ export async function printReceipt(data: ReceiptData, { reprint = false } = {}):
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 function receiptHtml(d: ReceiptData, reprint: boolean): string {
+  const fig = billFigures(d);
   const row = (l: string, r: string, cls = '') => `<div class="row ${cls}"><span>${l}</span><span>${r}</span></div>`;
   const branch = [d.branch.name, d.branch.address, d.branch.phone && `Ph: ${d.branch.phone}`, d.branch.licence_no && `Lic: ${d.branch.licence_no}`, ...d.settings.header_lines.split(/\r?\n/)]
     .filter((l) => l && l.trim()).map((l) => `<div>${esc(l!.trim())}</div>`).join('');
@@ -29,9 +31,10 @@ function receiptHtml(d: ReceiptData, reprint: boolean): string {
     ${d.voided ? '<div class="c big">** VOID **</div><div class="c">Not valid as a receipt</div><hr>' : ''}
     ${row(`Inv: ${esc(d.number)}`, `${d.date} ${d.time}`)}${row(`By: ${esc(d.cashier)}`, reprint ? 'DUPLICATE' : '')}
     ${d.customer ? `<div>Customer: ${esc(d.customer)}</div>` : ''}${d.patient_name ? `<div>Patient: ${esc(d.patient_name)}</div>` : ''}${d.doctor_name ? `<div>Doctor: ${esc(d.doctor_name)}</div>` : ''}<hr>
-    ${d.items.map((i) => `<div class="b">${esc(i.name)}</div>${row(`&nbsp;&nbsp;${i.quantity} ${esc(i.unit)} × ${rs(i.rate).slice(3)}${i.discount_percent ? ` −${i.discount_percent}%` : ''}`, rs(i.amount).slice(3))}${d.settings.show_batch && i.batch ? `<div class="s">&nbsp;&nbsp;B: ${esc(i.batch)}</div>` : ''}`).join('')}<hr>
-    ${d.discount_total ? row('Gross', rs(d.subtotal)) + row('Discount', '−' + rs(d.discount_total)) : ''}
-    ${d.tax_total ? row('Incl. sales tax', rs(d.tax_total)) : ''}${d.rounding ? row('Rounding', (d.rounding > 0 ? '+' : '−') + rs(Math.abs(d.rounding))) : ''}
+    ${d.items.map((i) => `<div class="b">${esc(i.name)}</div>${row(`&nbsp;&nbsp;${i.quantity} ${esc(i.unit)} × ${rs(i.rate).slice(3)}${i.discount_percent ? ` −${i.discount_percent}%` : ''}`, rs(fig.round(i.amount)).slice(3))}${d.settings.show_batch && i.batch ? `<div class="s">&nbsp;&nbsp;B: ${esc(i.batch)}</div>` : ''}`).join('')}<hr>
+    ${fig.discount ? row('Gross', rs(fig.items)) + row('Discount', '−' + rs(fig.discount)) : ''}
+    ${(d.deals ?? []).map((x) => row(`&nbsp;&nbsp;${esc(x.name)}`, '−' + rs(fig.round(x.discount)), 's')).join('')}${d.bill_discount ? row(`&nbsp;&nbsp;${esc(d.bill_discount.label)}`, '−' + rs(fig.round(d.bill_discount.amount)), 's') : ''}
+    ${d.tax_total ? row('Incl. sales tax', rs(d.tax_total)) : ''}
     ${row('TOTAL', rs(d.total), 'total')}<hr>
     ${d.payments.map((p) => row(esc(p.label) + (p.reference ? ` (${esc(p.reference)})` : ''), rs(p.amount))).join('')}
     ${d.amount_received !== null ? row('Cash received', rs(d.amount_received)) + row('Change', rs(d.change)) : ''}

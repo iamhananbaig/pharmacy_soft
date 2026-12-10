@@ -1,3 +1,4 @@
+import { billFigures } from '@/lib/format';
 // ESC/POS encoder for thermal receipt printers. The low-level commands and the
 // printer-safety rules (ASCII only, bold lines kept short of the right edge,
 // tear-off feed) come from mess_soft's escpos.ts, which was tuned on real printers.
@@ -150,21 +151,24 @@ export function encodeReceipt(data: ReceiptData, { reprint = false, autoCut = fa
   if (data.doctor_name) parts.push(text(`Doctor: ${data.doctor_name}\n`));
   parts.push(rule('-'));
 
+  // Whole rupees when the bill is rounded; the rounding sits in the discount (see billFigures).
+  const fig = billFigures(data);
   // Item, then "qty unit x rate ... amount" on the next line: long medicine names stay whole.
   for (const item of data.items) {
     parts.push(bold(true), text(wrap(item.name, W).join('\n') + '\n'), bold(false));
     const left = `  ${item.quantity} ${item.unit} x ${num(item.rate)}${item.discount_percent ? ` -${item.discount_percent}%` : ''}`;
-    parts.push(text(twoColumns(left, num(item.amount), W)));
+    parts.push(text(twoColumns(left, num(fig.round(item.amount)), W)));
     if (s.show_batch && item.batch) parts.push(text(`  B: ${item.batch}\n`));
   }
   parts.push(rule('-'));
 
   const pair = (l: string, r: string) => text(twoColumns(l, r, W));
-  if (data.discount_total > 0) {
-    parts.push(pair('Gross', rs(data.subtotal)), pair('Discount', `-${rs(data.discount_total)}`));
+  if (fig.discount > 0) {
+    parts.push(pair('Gross', rs(fig.items)), pair('Discount', `-${rs(fig.discount)}`));
+    for (const d of data.deals ?? []) parts.push(pair(`  ${d.name}`.slice(0, W - 12), `-${rs(fig.round(d.discount))}`));
+    if (data.bill_discount) parts.push(pair(`  ${data.bill_discount.label}`, `-${rs(fig.round(data.bill_discount.amount))}`));
   }
   if (data.tax_total > 0) parts.push(pair('Incl. sales tax', rs(data.tax_total)));
-  if (data.rounding !== 0) parts.push(pair('Rounding', (data.rounding > 0 ? '+' : '-') + rs(Math.abs(data.rounding))));
 
   const totalW = columnsFor(p.printWidthDots, 'A') - 3;
   const totalText = rs(data.total);

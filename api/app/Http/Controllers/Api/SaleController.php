@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Customer;
+use App\Models\DiscountRequest;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Setting;
@@ -15,6 +16,7 @@ use App\Services\VoidService;
 use App\Support\PaymentMethods;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * Sales of the active branch 🏬. Without `sales:view` a user sees only their own sales.
@@ -62,17 +64,24 @@ class SaleController extends Controller
     {
         $data = $request->validate([
             'customer_id' => ['nullable', 'integer'],
+            'discount_request_id' => ['nullable', 'integer'],
             ...$this->itemRules(),
         ]);
         $customer = ! empty($data['customer_id']) ? Customer::with('priceList')->find($data['customer_id']) : null;
+        // An approved discount for this bill lifts the limit on its lines.
+        $approval = ! empty($data['discount_request_id'])
+            ? DiscountRequest::where('branch_id', $this->branch($request)->id)->where('requested_by', $request->user()->id)
+                ->where('status', DiscountRequest::APPROVED)->find($data['discount_request_id'])
+            : null;
 
-        return $this->sales->quote($this->branch($request), $request->user(), $data['items'], $customer);
+        return $this->sales->quote($this->branch($request), $request->user(), $data['items'], $customer, $approval, $data['bill_discount'] ?? null);
     }
 
     /**
      * Sell. `{ client_ref (uuid), items: [{ product_unit_id, quantity, discount_percent?, batch_id?, scanned_batch_id? }],
      * customer_id?, customer_contact_id?, patient_name?, doctor_name?, reference?, notes?,
-     * payments?: [{ method, amount, reference? }] (default: all cash), amount_received?, credit_override? }`
+     * payments?: [{ method, amount, reference? }] (default: all cash), amount_received?, credit_override?,
+     * discount_request_id? (a manager's approval of this bill's discount), bill_discount?: { type: percent|amount, value (% or paisa) } }`
      * → 201 the sale (200 with the original if `client_ref` was already used).
      */
     public function store(Request $request): JsonResponse
@@ -92,6 +101,7 @@ class SaleController extends Controller
             'payments.*.reference' => ['nullable', 'string', 'max:100'],
             'amount_received' => ['nullable', 'integer', 'min:0'],
             'credit_override' => ['nullable', 'boolean'],
+            'discount_request_id' => ['nullable', 'integer'],
         ]);
         ['sale' => $sale, 'replayed' => $replayed] = $this->sales->create($this->branch($request), $request->user(), $data);
 
@@ -120,7 +130,7 @@ class SaleController extends Controller
     public function receipt(Request $request, Sale $sale): array
     {
         $this->own($request, $sale);
-        $sale->load(['items.product', 'items.unit', 'items.batches.batch', 'payments', 'cashier:id,name', 'customer', 'contact', 'branch']);
+        $sale->load(['items.product', 'items.unit', 'items.batches.batch', 'payments', 'deals', 'cashier:id,name', 'customer', 'contact', 'branch']);
         $general = Setting::get('general');
 
         return [
@@ -144,6 +154,13 @@ class SaleController extends Controller
             ])->values(),
             'subtotal' => $sale->subtotal,
             'discount_total' => $sale->discount_total,
+            // Deals inside discount_total, listed under it.
+            'deals' => $sale->deals->map(fn ($d) => ['name' => $d->name, 'discount' => $d->discount])->values(),
+            // The discount given on the whole bill (inside discount_total): "Bill discount 10%".
+            'bill_discount' => $sale->bill_discount_type ? [
+                'label' => 'Bill discount'.($sale->bill_discount_type === 'percent' ? ' '.rtrim(rtrim(number_format((float) $sale->bill_discount_value, 2), '0'), '.').'%' : ''),
+                'amount' => (int) $sale->items->sum('bill_discount'),
+            ] : null,
             'tax_total' => $sale->tax_total,
             'rounding' => $sale->rounding,
             'total' => $sale->total,
@@ -196,6 +213,10 @@ class SaleController extends Controller
             'items.*.batch_id' => ['nullable', 'integer'],
             // A batch sticker scanned while the system had none of that batch left.
             'items.*.scanned_batch_id' => ['nullable', 'integer'],
+            // A discount on the whole bill, spread over its discountable lines.
+            'bill_discount' => ['nullable', 'array'],
+            'bill_discount.type' => ['required_with:bill_discount', Rule::in(['percent', 'amount'])],
+            'bill_discount.value' => ['required_with:bill_discount', 'numeric', 'min:0', 'max:100000000'],
         ];
     }
 
@@ -220,7 +241,7 @@ class SaleController extends Controller
     private function detail(Sale $s, Request $request): array
     {
         $canCost = $request->user()->can('stock:view-cost');
-        $s->load(['cashier:id,name', 'customer', 'contact', 'payments', 'items.product.units', 'items.unit', 'items.batches.batch', 'returns.user:id,name', 'voidRequests.requester:id,name', 'voidRequests.reviewer:id,name']);
+        $s->load(['cashier:id,name', 'customer', 'contact', 'payments', 'items.product.units', 'items.unit', 'items.batches.batch', 'returns.user:id,name', 'voidRequests.requester:id,name', 'voidRequests.reviewer:id,name', 'deals']);
         $pending = $s->voidRequests->firstWhere('status', VoidRequest::PENDING);
 
         return [
@@ -232,6 +253,8 @@ class SaleController extends Controller
             'notes' => $s->notes,
             'subtotal' => $s->subtotal,
             'discount_total' => $s->discount_total,
+            'deals' => $s->deals->map(fn ($d) => ['id' => $d->deal_id, 'name' => $d->name, 'discount' => $d->discount])->values(),
+            'bill_discount' => $s->bill_discount_type ? ['type' => $s->bill_discount_type, 'value' => (float) $s->bill_discount_value, 'amount' => (int) $s->items->sum('bill_discount')] : null,
             'tax_total' => $s->tax_total,
             'rounding' => $s->rounding,
             'amount_received' => $s->amount_received,
@@ -252,6 +275,8 @@ class SaleController extends Controller
                 'price_source' => $i->price_source,
                 'discount_percent' => (float) $i->discount_percent,
                 'discount_amount' => $i->discount_amount,
+                'deal_discount' => $i->deal_discount,
+                'bill_discount' => $i->bill_discount,
                 'tax_amount' => $i->tax_amount,
                 'total' => $i->total,
                 'cost' => $canCost ? $i->cost : null,

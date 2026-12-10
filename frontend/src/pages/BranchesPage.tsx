@@ -20,6 +20,7 @@ interface Branch {
   name: string;
   type: 'store' | 'warehouse';
   has_back_store: boolean;
+  max_discount_percent: number | null;
   address: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -30,7 +31,7 @@ interface Branch {
   is_active: boolean;
 }
 
-const EMPTY = { code: '', name: '', address: '', location: '', opening_date: '', phone: '', licence_no: '', price_list_id: '', has_back_store: false, is_active: true };
+const EMPTY = { code: '', name: '', address: '', location: '', opening_date: '', phone: '', licence_no: '', price_list_id: '', has_back_store: false, max_discount_percent: '', is_active: true };
 
 /** "24.8607, 67.0011" (as Google Maps copies it) → [lat, lng]; '' → null; anything else → undefined. */
 function parseLocation(text: string): [number, number] | null | undefined {
@@ -70,7 +71,7 @@ export function BranchesPage() {
     setForm(b === 'new' ? EMPTY : {
       code: b.code, name: b.name, address: b.address ?? '',
       location: b.latitude !== null && b.longitude !== null ? `${b.latitude}, ${b.longitude}` : '', opening_date: b.opening_date ?? '',
-      phone: b.phone ?? '', licence_no: b.licence_no ?? '', price_list_id: b.price_list_id ? String(b.price_list_id) : '', has_back_store: b.has_back_store, is_active: b.is_active,
+      phone: b.phone ?? '', licence_no: b.licence_no ?? '', price_list_id: b.price_list_id ? String(b.price_list_id) : '', has_back_store: b.has_back_store, max_discount_percent: b.max_discount_percent !== null ? String(b.max_discount_percent) : '', is_active: b.is_active,
     });
     setEditing(b);
   };
@@ -87,6 +88,7 @@ export function BranchesPage() {
     const body = {
       ...rest, code: form.code.trim().toUpperCase(), address: form.address || null,
       latitude: loc?.[0] ?? null, longitude: loc?.[1] ?? null, opening_date: form.opening_date || null, phone: form.phone || null, licence_no: form.licence_no || null, price_list_id: form.price_list_id ? Number(form.price_list_id) : null, has_back_store: form.has_back_store,
+      max_discount_percent: form.max_discount_percent.trim() === '' ? null : Number(form.max_discount_percent),
     };
     try {
       if (editing === 'new') await api.post('/branches', body);
@@ -144,6 +146,7 @@ export function BranchesPage() {
                 {b.phone && <div>{b.phone}</div>}
                 {b.licence_no && <div>Licence {b.licence_no}</div>}
                 {b.has_back_store && <div>Has a back store</div>}
+                {b.max_discount_percent !== null && <div>Discount limit {b.max_discount_percent}%</div>}
                 {b.price_list_id && <div>Prices: {priceLists.find((l) => l.id === b.price_list_id)?.name ?? 'override list'}</div>}
               </div>
             </li>
@@ -185,6 +188,9 @@ export function BranchesPage() {
                 <NativeSelectOption value="">None — main price list only</NativeSelectOption>
                 {priceLists.map((l) => <NativeSelectOption key={l.id} value={String(l.id)}>{l.name}{l.is_active ? '' : ' (inactive)'}</NativeSelectOption>)}
               </NativeSelect>
+            </FormField>
+            <FormField label="Discount limit %" hint="Cashiers can give up to this without a manager; more goes to a manager for approval. Empty = the shop-wide limit (Till & receipt).">
+              <Input className="w-28" inputMode="decimal" value={form.max_discount_percent} placeholder="Shop-wide" onChange={(e) => setForm({ ...form, max_discount_percent: e.target.value })} />
             </FormField>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="size-4 mt-0.5" checked={form.has_back_store} onChange={(e) => setForm({ ...form, has_back_store: e.target.checked })} />

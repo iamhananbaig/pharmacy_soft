@@ -334,4 +334,54 @@ class ReportService
     {
         return date('Y-m-d', strtotime($to.' +1 day'));
     }
+
+    /**
+     * Stock movement per product over a period, in base units: what was there at the start,
+     * what came in and went out by kind, and what was left. Every column comes from
+     * `stock_movements`, so opening + in − out = closing exactly.
+     * Columns: opening, purchased (GRNs, less reversals), sold (less voids), customer_returns,
+     * supplier_returns, expired, adjusted (adjustments, counts, opening stock entered, transfers).
+     *
+     * @param  int[]  $branchIds
+     */
+    public function stockMovement(array $branchIds, string $from, string $to, string $search = ''): Collection
+    {
+        $start = $from.' 00:00:00';
+        $end = date('Y-m-d', strtotime($to.' +1 day')).' 00:00:00';
+        $kind = "CASE source WHEN 'grn' THEN 'purchased' WHEN 'sale' THEN 'sold' WHEN 'void' THEN 'sold'
+            WHEN 'sale-return' THEN 'customer_returns' WHEN 'purchase-return' THEN 'supplier_returns'
+            WHEN 'expiry' THEN 'expired' WHEN 'move' THEN 'move' ELSE 'adjusted' END";
+
+        $opening = DB::table('stock_movements')->whereIn('branch_id', $branchIds)->where('created_at', '<', $start)
+            ->groupBy('product_id')->selectRaw('product_id, SUM(qty) as qty')->pluck('qty', 'product_id');
+        $period = DB::table('stock_movements')->whereIn('branch_id', $branchIds)->where('created_at', '>=', $start)->where('created_at', '<', $end)
+            ->groupBy('product_id', DB::raw($kind))->selectRaw("product_id, {$kind} as kind, SUM(qty) as qty")->get()->groupBy('product_id');
+
+        $ids = collect($opening->filter()->keys())->merge($period->keys())->unique()->values();
+        $products = Product::with(['units' => fn ($q) => $q->where('is_active', true)->orderBy('multiplier')])
+            ->whereIn('id', $ids)
+            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('code', $search)))
+            ->orderBy('name')->orderBy('strength')->get();
+
+        return $products->map(function (Product $p) use ($opening, $period) {
+            $k = ($period[$p->id] ?? collect())->pluck('qty', 'kind')->map(fn ($v) => (int) $v);
+            $open = (int) ($opening[$p->id] ?? 0);
+            $row = [
+                'product_id' => $p->id,
+                'code' => $p->code,
+                'name' => $p->displayName(),
+                'units' => $p->units->map(fn ($u) => ['name' => $u->name, 'multiplier' => $u->multiplier])->values(),
+                'opening' => $open,
+                'purchased' => $k['purchased'] ?? 0,
+                'sold' => -($k['sold'] ?? 0),
+                'customer_returns' => $k['customer_returns'] ?? 0,
+                'supplier_returns' => -($k['supplier_returns'] ?? 0),
+                'expired' => -($k['expired'] ?? 0),
+                'adjusted' => $k['adjusted'] ?? 0,
+            ];
+            $row['closing'] = $open + $k->except('move')->sum();
+
+            return $row;
+        })->values();
+    }
 }

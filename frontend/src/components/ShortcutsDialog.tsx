@@ -15,6 +15,8 @@ const POS_SHORTCUTS = [
   { keys: ['Ctrl', 'S'], label: 'Save the bill (pay)' },
   { keys: ['Ctrl', 'P'], label: 'Print the last bill again' },
   { keys: ['F4'], label: 'New bill (clear)' },
+  { keys: ['F6'], label: 'Hold this bill (serve the next customer)' },
+  { keys: ['F7'], label: 'Bills on hold' },
   { keys: ['?'], label: 'This list' },
 ];
 

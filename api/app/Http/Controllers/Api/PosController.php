@@ -108,6 +108,7 @@ class PosController extends Controller
             'manufacturer' => $p->manufacturer?->name,
             'is_prescription' => $p->is_prescription,
             'allow_loose_sale' => $p->allow_loose_sale,
+            'is_discountable' => $p->is_discountable,
             'rack' => $racks[$p->id] ?? null,
             'sellable' => (int) ($stock[$p->id]->sellable ?? 0),
             'in_reserve' => (int) ($stock[$p->id]->in_reserve ?? 0), // of it, in the back store

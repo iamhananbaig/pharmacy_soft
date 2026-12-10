@@ -21,8 +21,9 @@ export function BranchSwitcher() {
 
   return (
     <Select value={String(branch.id)} onValueChange={(v) => v && setBranch(Number(v))}>
-      <SelectTrigger className="h-9 min-w-40" aria-label="Branch">
+      <SelectTrigger className="h-9 min-w-40" aria-label="Branch you work in" title="The branch you work in: sales, stock and receiving go here">
         <Storefront className="size-4" />
+        <span className="hidden text-muted-foreground sm:inline">Working in</span>
         <SelectValue>{branch.name}</SelectValue>
       </SelectTrigger>
       <SelectContent>

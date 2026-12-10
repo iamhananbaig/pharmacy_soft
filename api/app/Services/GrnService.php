@@ -7,6 +7,7 @@ use App\Models\Batch;
 use App\Models\Branch;
 use App\Models\Grn;
 use App\Models\GrnItem;
+use App\Models\PriceList;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
@@ -37,7 +38,50 @@ class GrnService
     public function __construct(
         private readonly ProductFinder $finder,
         private readonly PurchaseOrderService $orders,
+        private readonly PricingService $pricing,
     ) {}
+
+    /**
+     * Selling price of each line's pack at this branch next to what the line says: the MRP
+     * printed on the new stock and its cost. `status`: `mrp_differs` (the shop sells at
+     * another price than the new MRP), `below_cost` (selling price not above the cost),
+     * `no_price`, or null. → item id → `{ price, price_list_id, source, derived, mrp, cost, status }`.
+     *
+     * @return array<int, array>
+     */
+    public function priceChecks(Grn $grn): array
+    {
+        $grn->loadMissing(['items.unit', 'branch']);
+        $units = $grn->items->pluck('unit')->unique('id')->values();
+        $prices = $this->pricing->resolveMany($units, $grn->branch);
+        $mainId = PriceList::main()->id;
+        $out = [];
+        foreach ($grn->items as $item) {
+            $p = $prices[$item->product_unit_id] ?? null;
+            $price = $p['price'] ?? null;
+            // Real cost of one pack after the line discount (bonus units ignored: a fair floor).
+            $cost = $item->unit_cost !== null ? (int) round($item->unit_cost * (100 - (float) $item->discount_percent) / 100) : null;
+            $status = match (true) {
+                $price === null => 'no_price',
+                $item->mrp !== null && $item->mrp > 0 && $item->mrp !== $price => 'mrp_differs',
+                $cost !== null && $cost > 0 && $price <= $cost => 'below_cost',
+                default => null,
+            };
+            $out[$item->id] = [
+                'price' => $price,
+                'price_list_id' => $p['price_list_id'] ?? null,
+                'source' => $p['source'] ?? null,
+                'derived' => $p['derived'] ?? false,
+                // Where a new price for this pack goes: the branch's own list if it prices it, else the main list.
+                'set_on_list_id' => ($p['source'] ?? null) === 'branch' ? $p['price_list_id'] : $mainId,
+                'mrp' => $item->mrp,
+                'cost' => $cost,
+                'status' => $status,
+            ];
+        }
+
+        return $out;
+    }
 
     /** `$header`: supplier_id, purchase_order_id?, supplier_invoice_no?, invoice_date?, notes?. From a PO, its outstanding lines are copied in. */
     public function create(Branch $branch, array $header): Grn
@@ -196,6 +240,36 @@ class GrnService
         return $item;
     }
 
+    /**
+     * Another batch of the same line (one delivery, two batches): moves `$quantity` of the
+     * line's packs onto a new line with the same product, unit, prices and PO line, and no
+     * batch / expiry yet. `$quantity` 0 adds an empty line to fill in.
+     */
+    public function splitItem(GrnItem $item, int $quantity): GrnItem
+    {
+        $this->assertDraft($item->grn);
+        if ($quantity < 0 || ($quantity > 0 && $quantity >= $item->quantity)) {
+            throw new BusinessRuleException('Move between 1 and '.max(1, $item->quantity - 1)." {$item->unit->name} to the new batch.");
+        }
+
+        return DB::transaction(function () use ($item, $quantity) {
+            $item->decrement('quantity', $quantity);
+
+            return $item->grn->items()->create([
+                'product_id' => $item->product_id,
+                'product_unit_id' => $item->product_unit_id,
+                'purchase_order_item_id' => $item->purchase_order_item_id,
+                'batch_no' => '',
+                'expiry_date' => null,
+                'quantity' => $quantity,
+                'bonus_qty' => 0,
+                'unit_cost' => $item->unit_cost,
+                'discount_percent' => $item->discount_percent,
+                'mrp' => $item->mrp,
+            ]);
+        });
+    }
+
     public function deleteItem(GrnItem $item): void
     {
         $this->assertDraft($item->grn);
@@ -279,10 +353,12 @@ class GrnService
             $issues[0]['errors'][] = 'Invoice discount is more than the items’ total.';
         }
         if ($grn->supplier_invoice_no) {
-            $dup = Grn::where('supplier_id', $grn->supplier_id)->where('supplier_invoice_no', $grn->supplier_invoice_no)
-                ->where('status', 'posted')->where('id', '!=', $grn->id)->first();
-            if ($dup) {
-                $issues[0]['errors'][] = "Invoice {$grn->supplier_invoice_no} from this supplier is already received on {$dup->number}.";
+            // One invoice may arrive in parts (several GRNs): only a reminder, so it isn't entered twice.
+            $others = Grn::where('supplier_id', $grn->supplier_id)->where('supplier_invoice_no', $grn->supplier_invoice_no)
+                ->where('status', 'posted')->where('id', '!=', $grn->id)->get(['number', 'total']);
+            if ($others->isNotEmpty()) {
+                $issues[0]['warnings'][] = "Invoice {$grn->supplier_invoice_no} is also on ".$others->map(fn ($g) => $g->number.' (Rs '.number_format($g->total / 100, 2).')')->join(', ')
+                    .' — fine if the invoice came in parts; make sure the same goods are not received twice.';
             }
         } else {
             $issues[0]['warnings'][] = 'No supplier invoice number.';

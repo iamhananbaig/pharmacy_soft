@@ -11,10 +11,10 @@ class Product extends Model
 {
     protected $fillable = [
         'code', 'name', 'strength', 'dosage_form', 'generic_id', 'manufacturer_id', 'category_id',
-        'allow_loose_sale', 'is_prescription', 'tax_rate', 'pct_code', 'notes', 'is_active',
+        'allow_loose_sale', 'is_discountable', 'is_prescription', 'tax_rate', 'pct_code', 'notes', 'is_active',
     ];
 
-    protected $attributes = ['allow_loose_sale' => true, 'is_prescription' => false, 'tax_rate' => 0, 'is_active' => true];
+    protected $attributes = ['allow_loose_sale' => true, 'is_discountable' => true, 'is_prescription' => false, 'tax_rate' => 0, 'is_active' => true];
 
     /** Dosage forms offered in the UI; free text is refused so filters stay useful. */
     public const DOSAGE_FORMS = [
@@ -34,6 +34,7 @@ class Product extends Model
     {
         return [
             'allow_loose_sale' => 'boolean',
+            'is_discountable' => 'boolean',
             'is_prescription' => 'boolean',
             'is_active' => 'boolean',
             'tax_rate' => 'decimal:2',

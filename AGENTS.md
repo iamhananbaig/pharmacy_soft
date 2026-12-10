@@ -19,7 +19,8 @@ api/                               Laravel 13 (PHP 8.4+)
                                    StockAdjustment, StockCount (near-expiry shelf counts), StockMove (back store ↔ shelf), StockImport (opening stock), PurchaseOrder (+ short list), Grn,
                                    PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
                                    Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports),
-                                   DayEnd (day-end summary), Setup (Getting started status), Device
+                                   DayEnd (day-end summary), Setup (Getting started status), Device, Deal, HeldBill (bills on hold),
+                                   DiscountRequest (discounts over the branch limit → manager)
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
@@ -33,7 +34,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    CatalogImportService (distributor lists), StockService (every stock change),
                                    StockImportService (opening stock), ProductFinder (barcode / GS1 / code),
                                    PurchaseOrderService (POs + reorder suggestions), GrnService (receiving),
-                                   PurchaseReturnService, ReportService (report queries), SaleService (quote + sell), SaleReturnService, VoidService,
+                                   PurchaseReturnService, ReportService (report queries), SaleService (quote + sell), DealService (deals on a bill), SaleReturnService, VoidService,
                                    Fiscal/ (FiscalProvider, NoopFiscalProvider — bound in AppServiceProvider)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
@@ -55,7 +56,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
-                                   Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard), DayEnd,
+                                   Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Login, NotFound; Setup + SetupShop/Branches/Catalogue/
                                    OpeningStock/Till/Staff/BackStore/Stickers/Balances (guided setups, components/setup/Wizard)
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF); lib/batchSticker.ts batch stickers
@@ -134,6 +135,11 @@ OpenAPI docs: http://localhost:8000/api/docs.
   stock, payments and the customer ledger in one transaction. `client_ref` makes `POST
   /sales` (and returns) safe to retry. Receipt layout lives in `frontend/src/lib/escpos.ts`
   — the Android app will port it; change both together.
+- **Deals & discount limit**: `DealService` applies running deals inside `SaleService::price`
+  (bundles → buy X get Y → % / Rs off → the line's own discount → best bill offer); lines keep
+  `deal_discount`, sales `sale_deals`. A line's own discount over the branch limit
+  (`Branch::discountLimit()`) needs a manager's `DiscountRequest` for that bill (`client_ref`);
+  the till polls it, managers get `ApprovalAlert` on every page.
 - **Audit**: sensitive changes go through `Activity::log()` with before → after.
 
 ## Auth in one paragraph

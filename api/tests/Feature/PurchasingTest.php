@@ -113,12 +113,21 @@ class PurchasingTest extends TestCase
         $this->assertSame(0, $balances->json('overdue')); // within the 30-day terms
         $this->assertSame(0, $this->getJson('/api/v1/supplier-balances', $this->admin($this->branches['BR2']))->json('total'));
 
-        // Same invoice again is refused; the next GRN suggests the last price.
+        // Same invoice again (it came in parts) is a reminder, not a stop; the next GRN suggests the last price.
         $again = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => 'INV-1'], $this->br1())->json('id');
         $line = $this->postJson("/api/v1/grns/{$again}/items", ['product_id' => $this->productId, 'quantity' => 1], $this->br1())->assertCreated();
         $this->assertSame([28000, 2], [$line->json('grn.lines.0.unit_cost'), $line->json('grn.lines.0.discount_percent')]);
         $this->assertSame(33000, $line->json('grn.lines.0.mrp'));
-        $this->assertStringContainsString('already received on GRN-'.now()->format('ym').'-1', $line->json('grn.errors.0'));
+        $this->assertSame([], $line->json('grn.errors'));
+        $this->assertStringContainsString('also on GRN-'.now()->format('ym').'-1', $line->json('grn.warnings.0'));
+
+        // One delivery, two batches: split the line, then give the new line its batch.
+        $lineId = $line->json('grn.lines.0.id');
+        $this->putJson("/api/v1/grns/{$again}/items/{$lineId}", ['quantity' => 5, 'batch_no' => 'B1'], $this->br1())->assertOk();
+        $split = $this->postJson("/api/v1/grns/{$again}/items/{$lineId}/split", ['quantity' => 2], $this->br1())->assertOk();
+        $this->assertSame([3, 2], [$split->json('lines.0.quantity'), $split->json('lines.1.quantity')]);
+        $this->assertSame(['B1', '', 28000], [$split->json('lines.0.batch_no'), $split->json('lines.1.batch_no'), $split->json('lines.1.unit_cost')]);
+        $this->postJson("/api/v1/grns/{$again}/items/{$lineId}/split", ['quantity' => 3], $this->br1())->assertUnprocessable();
 
         $history = $this->getJson("/api/v1/stock/products/{$this->productId}/purchases", $this->br1())->assertOk();
         $this->assertSame([10, 1, 'Muller & Phipps'], [$history->json('purchases.0.quantity'), $history->json('purchases.0.bonus_qty'), $history->json('purchases.0.supplier')]);

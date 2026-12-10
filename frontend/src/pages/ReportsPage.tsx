@@ -23,10 +23,11 @@ import { TableSkeleton } from '@/components/TableSkeleton';
 import { Pager } from '@/components/Pager';
 import { cn } from '@/lib/utils';
 
-type Tab = 'sales' | 'stock' | 'slow' | 'purchases' | 'prices';
+type Tab = 'sales' | 'stock' | 'movement' | 'slow' | 'purchases' | 'prices';
 const TABS: { key: Tab; label: string; need?: string }[] = [
   { key: 'sales', label: 'Sales & profit' },
   { key: 'stock', label: 'Stock value', need: 'stock:view-cost' },
+  { key: 'movement', label: 'Stock movement' },
   { key: 'slow', label: 'Dead & slow stock' },
   { key: 'purchases', label: 'Purchases', need: 'purchases:view' },
   { key: 'prices', label: 'Price lists' },
@@ -52,6 +53,7 @@ export function ReportsPage() {
       </Tabs>
       {tab === 'sales' && <SalesReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
       {tab === 'stock' && <StockReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
+      {tab === 'movement' && <MovementReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
       {tab === 'slow' && <SlowReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
       {tab === 'purchases' && <PurchaseReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
       {tab === 'prices' && <PriceReport />}
@@ -177,6 +179,67 @@ function StockReport({ scope, scopeLabel, several }: Props) {
       {!data ? <TableSkeleton columns={6} /> : data.rows.length === 0 ? <EmptyState title="No stock" /> : (
         <DataTable columns={columns} rows={data.rows} totals={totals?.map((v) => (typeof v === 'number' ? formatPKR(Math.round(v * 100)) : v))} />
       )}
+    </div>
+  );
+}
+
+interface MovementRow {
+  product_id: number; code: string; name: string; units: { name: string; multiplier: number }[];
+  opening: number; purchased: number; sold: number; customer_returns: number; supplier_returns: number; expired: number; adjusted: number; closing: number;
+}
+
+/** Opening → in / out by kind → closing per product, in packs. Every column comes from the stock ledger, so each row adds up. */
+function MovementReport({ scope, scopeLabel }: Props) {
+  const [range, setRange] = useState<DateRange>({ from: startOfMonth(new Date()), to: new Date() });
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  const from = ymd(range.from), to = ymd(range.to);
+  const data = useLoad<{ rows: MovementRow[] }>('/reports/stock-movement', { from, to, branches: scope, search: q || undefined }, [from, to, scope, q]);
+  const packs = (n: number, r: MovementRow) => (n === 0 ? '' : (n < 0 ? '−' : '') + packBreakdown(Math.abs(n), r.units));
+  const cols: { key: keyof MovementRow; label: string; sign?: '+' | '−' }[] = [
+    { key: 'opening', label: 'Opening' }, { key: 'purchased', label: 'Purchased', sign: '+' }, { key: 'customer_returns', label: 'Customer returns', sign: '+' },
+    { key: 'sold', label: 'Sold', sign: '−' }, { key: 'supplier_returns', label: 'Returned to supplier', sign: '−' }, { key: 'expired', label: 'Expired', sign: '−' },
+    { key: 'adjusted', label: 'Adjusted / entered', sign: '+' }, { key: 'closing', label: 'Closing' },
+  ];
+  const columns: ExportColumn<MovementRow>[] = [
+    { header: 'Product', value: (r) => r.name, width: 30 }, { header: 'Code', value: (r) => r.code },
+    ...cols.map((c) => ({ header: c.label, value: (r: MovementRow) => packs(r[c.key] as number, r) })),
+    ...cols.map((c) => ({ header: `${c.label} (units)`, value: (r: MovementRow) => r[c.key] as number, type: 'number' as const })),
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border bg-card p-3">
+        <DateRangeFilter value={range} onChange={setRange} />
+        <div className="flex flex-1 justify-end gap-2">
+          <div className="w-64"><SearchInput value={search} onChange={setSearch} placeholder="Product name or code…" /></div>
+          <ExportMenu build={() => data && { filename: `stock_movement_${from}_${to}`, heading: `Stock movement — ${format(range.from, 'dd MMM yyyy')} to ${format(range.to, 'dd MMM yyyy')}`, subheading: scopeLabel, tables: [{ title: 'Stock movement', columns, rows: data.rows }] }} disabled={!data?.rows.length} />
+        </div>
+      </div>
+      {!data ? <TableSkeleton columns={9} /> : data.rows.length === 0 ? <EmptyState title="No stock in this period" /> : (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="min-w-48">Product</TableHead>
+                {cols.map((c) => <TableHead key={c.key} className={cn('text-right whitespace-nowrap', (c.key === 'opening' || c.key === 'closing') && 'bg-muted/50')}>{c.sign && <span className="text-muted-foreground">{c.sign} </span>}{c.label}</TableHead>)}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.rows.map((r) => (
+                <TableRow key={r.product_id}>
+                  <TableCell><div className="font-medium">{r.name}</div><div className="text-xs text-muted-foreground">{r.code}</div></TableCell>
+                  {cols.map((c) => {
+                    const v = r[c.key] as number;
+                    return <TableCell key={c.key} className={cn('text-right text-sm tabular-nums whitespace-nowrap', (c.key === 'opening' || c.key === 'closing') && 'bg-muted/50 font-medium', c.key === 'expired' && v > 0 && 'text-destructive')}>{c.key === 'opening' || c.key === 'closing' ? packBreakdown(Math.max(0, v), r.units) || '0' : packs(v, r) || '—'}</TableCell>;
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">Opening + purchased + customer returns − sold − returned to supplier − expired ± adjusted = closing. Sold is net of voided bills; purchased is net of reversed GRNs; “adjusted / entered” covers stock adjustments, shelf counts and opening stock entered.</p>
     </div>
   );
 }

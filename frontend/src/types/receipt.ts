@@ -26,6 +26,10 @@ export interface ReceiptData {
   items: { name: string; quantity: number; unit: string; rate: number; discount_percent: number; amount: number; batch: string | null }[];
   subtotal: number;
   discount_total: number;
+  /** Deals included in discount_total. */
+  deals?: { name: string; discount: number }[];
+  /** Discount on the whole bill (inside discount_total). */
+  bill_discount?: { label: string; amount: number } | null;
   tax_total: number;
   rounding: number;
   total: number;

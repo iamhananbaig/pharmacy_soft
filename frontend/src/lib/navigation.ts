@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -25,6 +25,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/pos', label: 'POS', permission: ['sales:create'], icon: CashRegister, mobileTab: true, group: 'Sell' },
   { path: '/stock-check', label: 'Price & stock check', short: 'Price check', permission: ['products:view'], icon: Scan, mobileTab: true, group: 'Sell' },
   { path: '/sales', label: 'Sales', permission: ['sales:create', 'sales:view', 'sales:return'], icon: Receipt, group: 'Sell' },
+  { path: '/approvals', label: 'Discount approvals', permission: ['sales:create', 'sales:discount-override'], icon: HandPalm, group: 'Sell' },
   { path: '/voids', label: 'Void requests', permission: ['sales:create', 'sales:void-approve'], icon: Prohibit, group: 'Sell' },
   { path: '/cash-closing', label: 'Cash closing', permission: ['cash:close'], icon: Coins, group: 'Sell' },
   { path: '/day-end', label: 'Day end', permission: ['reports:view', 'cash:close'], icon: CalendarCheck, group: 'Sell' },
@@ -32,6 +33,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/receivables', label: 'Receivables', permission: ['customers:view'], icon: Storefront, group: 'Sell' },
   { path: '/products', label: 'Products', permission: ['products:view'], icon: Pill, group: 'Catalogue' },
   { path: '/price-lists', label: 'Price lists', permission: ['products:view'], icon: Tag, group: 'Catalogue' },
+  { path: '/deals', label: 'Deals', permission: ['products:view', 'deals:manage'], icon: Gift, group: 'Catalogue' },
   { path: '/labels', label: 'Labels', permission: ['products:view'], icon: Barcode, group: 'Catalogue' },
   { path: '/import', label: 'Import product list', permission: ['catalog:import'], icon: FileArrowUp, group: 'Catalogue' },
   { path: '/suppliers', label: 'Suppliers', permission: ['suppliers:view', 'suppliers:manage'], icon: Truck, group: 'Catalogue' },

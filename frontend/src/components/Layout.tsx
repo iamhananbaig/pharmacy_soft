@@ -1,6 +1,7 @@
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { BranchSwitcher } from '@/components/BranchSwitcher';
+import { ApprovalAlert } from '@/components/ApprovalAlert';
 import {
   SidebarProvider,
   Sidebar,
@@ -112,6 +113,7 @@ export function Layout() {
           <Outlet />
         </div>
         <MobileTabBar />
+        <ApprovalAlert />
       </SidebarInset>
     </SidebarProvider>
   );

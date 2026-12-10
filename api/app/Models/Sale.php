@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Sale extends Model
 {
     protected $fillable = [
-        'branch_id', 'number', 'client_ref', 'user_id', 'customer_id', 'customer_contact_id', 'price_list_id',
-        'patient_name', 'doctor_name', 'reference', 'subtotal', 'discount_total', 'tax_total', 'rounding', 'total',
+        'branch_id', 'number', 'client_ref', 'user_id', 'customer_id', 'customer_contact_id', 'price_list_id', 'discount_request_id',
+        'patient_name', 'doctor_name', 'reference', 'subtotal', 'discount_total', 'bill_discount_type', 'bill_discount_value', 'tax_total', 'rounding', 'total',
         'credit_amount', 'amount_received', 'change', 'notes', 'voided_at', 'voided_by',
         'fiscal_invoice_no', 'fiscal_status', 'fiscal_submitted_at',
     ];
@@ -28,6 +28,11 @@ class Sale extends Model
     public function items(): HasMany
     {
         return $this->hasMany(SaleItem::class)->orderBy('id');
+    }
+
+    public function deals(): HasMany
+    {
+        return $this->hasMany(SaleDeal::class);
     }
 
     public function payments(): HasMany

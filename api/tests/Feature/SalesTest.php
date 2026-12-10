@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Batch;
 use App\Models\PriceList;
 use App\Models\Sale;
+use App\Models\SaleDeal;
+use App\Models\SaleItem;
 use App\Models\StockMovement;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -130,16 +132,152 @@ class SalesTest extends TestCase
         $this->assertSame(180, $this->getJson('/api/v1/pos/search?q='.urlencode('500 tab pana'), $this->br1())->json('items.0.sellable'));
     }
 
-    public function test_discounts_need_permission_and_stay_within_the_limit(): void
+    public function test_discounts_over_the_branch_limit_go_to_a_manager(): void
     {
         $cashier = $this->makeUser(['cashier'], ['BR1']);
         $pharmacist = $this->makeUser(['pharmacist'], ['BR1']);
+        $ph = $this->bearer($pharmacist['token'], $this->branches['BR1']);
         $line = fn ($pct) => [['product_unit_id' => $this->units['Box'], 'quantity' => 1, 'discount_percent' => $pct]];
-        $this->sell($line(5), [], $this->bearer($cashier['token'], $this->branches['BR1']))->assertStatus(422)->assertJsonPath('message', 'You are not allowed to give discounts.');
-        $this->sell($line(15), [], $this->bearer($pharmacist['token'], $this->branches['BR1']))->assertStatus(422)->assertJsonPath('message', 'Discounts above 10% need a manager.');
-        $this->sell($line(10), [], $this->bearer($pharmacist['token'], $this->branches['BR1']))->assertCreated()
-            ->assertJsonPath('discount_total', 3300)->assertJsonPath('total', 29700);
+
+        // Shop-wide 10%; this branch only 5%.
+        $this->putJson('/api/v1/branches/'.$this->branches['BR1']->id, ['max_discount_percent' => 5], $this->admin())->assertOk()->assertJsonPath('max_discount_percent', 5);
+        $this->sell($line(5), [], $ph)->assertCreated()->assertJsonPath('total', 31400);
+        $quote = $this->postJson('/api/v1/sales/quote', ['items' => $line(8)], $ph)->assertOk();
+        $this->assertEquals([true, true, 5], [$quote->json('needs_approval'), $quote->json('lines.0.needs_approval'), $quote->json('discount_limit')]);
+        $this->sell($line(8), [], $ph)->assertStatus(422)->assertJsonPath('message', 'Discounts above 5% need a manager’s approval.');
+        // Cashiers have the branch limit too; a manager needs no one.
+        $cs = $this->bearer($cashier['token'], $this->branches['BR1']);
+        $this->assertFalse($this->postJson('/api/v1/sales/quote', ['items' => $line(5)], $cs)->json('needs_approval'));
+        $this->sell($line(6), [], $cs)->assertStatus(422)->assertJsonPath('message', 'Discounts above 5% need a manager’s approval.');
         $this->sell($line(20), [], $this->br1())->assertCreated()->assertJsonPath('total', 26400);
+
+        // Ask → manager approves → the till sells that bill once.
+        $ref = (string) Str::uuid();
+        $this->postJson('/api/v1/discount-requests', ['client_ref' => $ref, 'items' => $line(4)], $ph)->assertStatus(422);
+        $req = $this->postJson('/api/v1/discount-requests', ['client_ref' => $ref, 'items' => $line(8), 'note' => 'regular customer'], $ph)->assertCreated();
+        $this->assertSame(['pending', 2640, 33000, 8], [$req->json('status'), $req->json('discount'), $req->json('gross'), $req->json('discount_percent')]);
+        $id = $req->json('id');
+        $sell = fn ($pct, $r = null) => $this->postJson('/api/v1/sales', ['client_ref' => $r ?? $ref, 'items' => $line($pct), 'discount_request_id' => $id], $ph);
+        $sell(8)->assertStatus(422)->assertJsonPath('message', 'The manager has not approved the discount yet.');
+        $this->postJson("/api/v1/discount-requests/{$id}/approve", [], $ph)->assertForbidden();
+        $this->assertCount(1, $this->getJson('/api/v1/discount-requests?status=pending', $this->br1())->json());
+        $this->postJson("/api/v1/discount-requests/{$id}/approve", ['note' => 'ok'], $this->br1())->assertOk()->assertJsonPath('status', 'approved');
+        $this->assertFalse($this->postJson('/api/v1/sales/quote', ['items' => $line(8), 'discount_request_id' => $id], $ph)->json('needs_approval'));
+        $sell(9)->assertStatus(422);
+        $sell(8, (string) Str::uuid())->assertStatus(422)->assertJsonPath('message', 'That discount approval is not for this bill.');
+        $sale = $sell(8)->assertCreated()->assertJsonPath('total', 30400);
+        $this->assertSame(['used', $sale->json('number')], [$this->getJson("/api/v1/discount-requests/{$id}", $ph)->json('status'), $this->getJson("/api/v1/discount-requests/{$id}", $ph)->json('sale.number')]);
+    }
+
+    public function test_a_bill_discount_spreads_over_the_lines_but_not_non_discountable_items(): void
+    {
+        $other = $this->postJson('/api/v1/products', ['name' => 'Fixed Price Kit', 'is_discountable' => false, 'units' => [['name' => 'Pack', 'multiplier' => 1]]], $this->admin())
+            ->assertCreated()->assertJsonPath('is_discountable', false)->json();
+        $kit = $other['units'][0]['id'];
+        $this->putJson('/api/v1/price-lists/'.PriceList::main()->id.'/items', ['items' => [['product_unit_id' => $kit, 'price' => 10000]]], $this->admin())->assertOk();
+        $this->postJson('/api/v1/stock-imports/'.$this->postJson('/api/v1/stock-imports', ['name' => 'Kit', 'rows' => [
+            ['code' => $other['code'], 'unit' => 'Pack', 'batch_no' => 'K', 'expiry' => today()->addYear()->format('m/Y'), 'quantity' => 10, 'unit_cost' => 8000],
+        ]], $this->br1())->json('id').'/post', [], $this->br1())->assertOk();
+
+        $items = [['product_unit_id' => $this->units['Box'], 'quantity' => 1], ['product_unit_id' => $kit, 'quantity' => 1]];
+        $q = $this->postJson('/api/v1/sales/quote', ['items' => $items, 'bill_discount' => ['type' => 'percent', 'value' => 10]], $this->br1())->assertOk();
+        // 10% of the Panadol only (Rs 330 → 297); the kit stays Rs 100.
+        $this->assertSame([3300, 3300, 0, 39700], [$q->json('bill_discount'), $q->json('lines.0.bill_discount'), $q->json('lines.1.bill_discount'), $q->json('total')]);
+        $this->assertFalse($q->json('lines.1.discountable'));
+        // A line discount on it: the quote ignores it, selling refuses it.
+        $this->assertSame(0, $this->postJson('/api/v1/sales/quote', ['items' => [['product_unit_id' => $kit, 'quantity' => 1, 'discount_percent' => 5]]], $this->br1())->json('discount_total'));
+        $this->sell([['product_unit_id' => $kit, 'quantity' => 1, 'discount_percent' => 5]])->assertStatus(422)->assertJsonPath('message', 'Fixed Price Kit can’t be discounted.');
+
+        // Rs off, split by value (box Rs 330 + strip Rs 33): Rs 36.30 = 10%, a pharmacist's limit.
+        $pharmacist = $this->makeUser(['pharmacist'], ['BR1']);
+        $ph = $this->bearer($pharmacist['token'], $this->branches['BR1']);
+        $two = [['product_unit_id' => $this->units['Box'], 'quantity' => 1], ['product_unit_id' => $this->units['Strip'], 'quantity' => 1]];
+        $sale = $this->sell($two, ['bill_discount' => ['type' => 'amount', 'value' => 3630]], $ph)->assertCreated();
+        $this->assertSame([3630, 32700], [$sale->json('discount_total'), $sale->json('total')]);
+        $this->assertSame(['amount', 3630.0], [Sale::find($sale->json('id'))->bill_discount_type, (float) Sale::find($sale->json('id'))->bill_discount_value]);
+        $this->assertSame(3300, SaleItem::where('sale_id', $sale->json('id'))->orderBy('id')->value('bill_discount'));
+        // 15% of the bill is over the limit → a manager approves the bill discount, then it sells.
+        $ref = (string) Str::uuid();
+        $over = ['type' => 'percent', 'value' => 15];
+        $this->sell($two, ['bill_discount' => $over], $ph)->assertStatus(422);
+        $req = $this->postJson('/api/v1/discount-requests', ['client_ref' => $ref, 'items' => $two, 'bill_discount' => $over], $ph)->assertCreated();
+        $this->assertSame([5445, 15], [$req->json('discount'), $req->json('discount_percent')]);
+        $this->postJson('/api/v1/discount-requests/'.$req->json('id').'/approve', [], $this->br1())->assertOk();
+        $this->postJson('/api/v1/sales', ['client_ref' => $ref, 'items' => $two, 'bill_discount' => ['type' => 'percent', 'value' => 20], 'discount_request_id' => $req->json('id')], $ph)->assertStatus(422);
+        $this->postJson('/api/v1/sales', ['client_ref' => $ref, 'items' => $two, 'bill_discount' => $over, 'discount_request_id' => $req->json('id')], $ph)->assertCreated()->assertJsonPath('total', 30900);
+    }
+
+    public function test_deals_apply_by_themselves(): void
+    {
+        $strip = fn ($n) => ['product_unit_id' => $this->units['Strip'], 'quantity' => $n];
+        $box = fn ($n) => ['product_unit_id' => $this->units['Box'], 'quantity' => $n];
+        $quote = fn (array $items) => $this->postJson('/api/v1/sales/quote', ['items' => $items], $this->br1())->assertOk();
+
+        // Buy 2 strips get 1 free (strips only: a box doesn't count).
+        $bg = $this->postJson('/api/v1/deals', ['name' => 'Strip 2+1', 'type' => 'buy_get', 'buy_qty' => 2, 'get_qty' => 1, 'items' => [['product_unit_id' => $this->units['Strip']]]], $this->admin())
+            ->assertCreated()->assertJsonPath('summary', 'Buy 2 get 1 free')->assertJsonPath('status', 'running');
+        $q = $quote([$strip(3)]);
+        $this->assertSame([9900, 3300, 6600, 'Strip 2+1'], [$q->json('subtotal'), $q->json('discount_total'), $q->json('total'), $q->json('deals.0.name')]);
+        $this->assertStringContainsString('Add 1 more', $quote([$strip(2)])->json('deal_hints.0'));
+        $this->assertSame(33000, $quote([$box(1)])->json('total'));
+        $this->assertSame(6600, $quote([$strip(7)])->json('lines.0.deal_discount')); // 7 strips: 2 free
+
+        // 10% off the product (every pack), but not on strips the 2+1 already took.
+        $this->postJson('/api/v1/deals', ['name' => 'Panadol week', 'type' => 'product_off', 'percent' => 10, 'items' => [['product_unit_id' => $this->units['Box']]]], $this->admin())->assertCreated();
+        $this->assertSame(29700, $quote([$box(1)])->json('total'));
+        $this->assertSame(3300 + 330, $quote([$strip(4)])->json('discount_total')); // 3 in the 2+1, the 4th at 10% off
+
+        // A bundle: 5 strips for Rs 150 (runs before the others).
+        $this->postJson('/api/v1/deals', ['name' => 'Five pack', 'type' => 'bundle', 'amount' => 15000, 'items' => [['product_unit_id' => $this->units['Strip'], 'quantity' => 5]]], $this->admin())->assertCreated();
+        $this->assertSame(15000, $quote([$strip(5)])->json('total'));
+
+        // Bill offer: Rs 50 off bills of Rs 500+ (after the other deals); a hint when close.
+        $bill = $this->postJson('/api/v1/deals', ['name' => 'Big bill', 'type' => 'bill_off', 'amount' => 5000, 'min_total' => 50000], $this->admin())->assertCreated()->json('id');
+        $this->assertSame(29700 + 29700 - 5000, $quote([$box(2)])->json('total'));
+        $this->assertContains('Add 1 Strip Panadol 500mg for “Five pack” (Together for Rs 150).', $quote([$strip(4)])->json('deal_hints'));
+        $this->assertSame(['Rs 53 more for “Big bill” (Rs 50 off bills of Rs 500 or more).'], $quote([$box(1), $strip(5)])->json('deal_hints'));
+
+        // Sold: the lines keep their deal discount and the sale the deals; a used deal can't be deleted.
+        $sale = $this->sell([$box(2), $strip(3)])->assertCreated();
+        $this->assertSame(29700 * 2 + 6600 - 5000, $sale->json('total'));
+        $this->assertSame(3, SaleDeal::where('sale_id', $sale->json('id'))->count());
+        $this->deleteJson("/api/v1/deals/{$bill}", [], $this->admin())->assertStatus(422);
+        $this->putJson("/api/v1/deals/{$bill}", ['is_active' => false], $this->admin())->assertOk()->assertJsonPath('status', 'off');
+        $this->assertSame(59400, $quote([$box(2)])->json('total'));
+        // Not running at another branch / after it ends.
+        $this->putJson('/api/v1/deals/'.$bg->json('id'), ['branch_ids' => [$this->branches['BR2']->id]], $this->admin())->assertOk();
+        $q = $quote([$strip(3)]);
+        $this->assertSame([990, ['Panadol week']], [$q->json('discount_total'), array_column($q->json('deals'), 'name')]);
+        $this->postJson('/api/v1/deals', ['name' => 'Bad', 'type' => 'product_off', 'items' => [['product_unit_id' => $this->units['Box']]]], $this->admin())->assertStatus(422);
+    }
+
+    public function test_stock_movement_report_adds_up(): void
+    {
+        $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]])->assertCreated();
+        $today = today()->toDateString();
+        $r = $this->getJson("/api/v1/reports/stock-movement?from={$today}&to={$today}", $this->br1())->assertOk();
+        $row = $r->json('rows.0');
+        $this->assertSame([0, 0, 20, 350, 330], [$row['opening'], $row['purchased'], $row['sold'], $row['adjusted'], $row['closing']]);
+        // From tomorrow: today's closing is the opening.
+        $tomorrow = today()->addDay()->toDateString();
+        $row = $this->getJson("/api/v1/reports/stock-movement?from={$tomorrow}&to={$tomorrow}", $this->br1())->json('rows.0');
+        $this->assertSame([330, 0, 330], [$row['opening'], $row['sold'], $row['closing']]);
+        $this->assertSame([], $this->getJson("/api/v1/reports/stock-movement?from={$today}&to={$today}", $this->admin($this->branches['BR2']))->json('rows'));
+    }
+
+    public function test_bills_can_be_held_and_picked_up_on_another_till(): void
+    {
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $payload = ['ref' => (string) Str::uuid(), 'lines' => [['unitId' => $this->units['Box'], 'quantity' => 1]], 'patient' => 'Ali'];
+        $held = $this->postJson('/api/v1/held-bills', ['label' => 'Ali', 'payload' => $payload, 'item_count' => 1, 'total' => 33000], $this->bearer($cashier['token'], $this->branches['BR1']))->assertCreated();
+        $this->postJson('/api/v1/held-bills', ['payload' => ['lines' => []], 'item_count' => 0, 'total' => 0], $this->br1())->assertUnprocessable();
+        $list = $this->getJson('/api/v1/held-bills', $this->br1())->assertOk();
+        $this->assertSame(['Ali', 'Test User', 1], [$list->json('0.label'), $list->json('0.held_by'), count($list->json())]);
+        $this->assertSame([], $this->getJson('/api/v1/held-bills', $this->admin($this->branches['BR2']))->json());
+        $this->deleteJson('/api/v1/held-bills/'.$held->json('id'), [], $this->admin($this->branches['BR2']))->assertNotFound();
+        $back = $this->deleteJson('/api/v1/held-bills/'.$held->json('id'), [], $this->br1())->assertOk();
+        $this->assertEquals($payload, $back->json('payload'));
+        $this->assertSame([], $this->getJson('/api/v1/held-bills', $this->br1())->json());
     }
 
     public function test_credit_sales_follow_the_limit_and_corporate_prices(): void

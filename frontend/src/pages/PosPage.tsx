@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
-import { formatPKR, toPaisa } from '@/lib/format';
+import { billFigures, formatPKR, toPaisa } from '@/lib/format';
 import { packBreakdown } from '@/lib/qty';
 import { fetchReceipt, printReceipt } from '@/lib/receiptPrint';
 import { CameraScanButton } from '@/components/CameraScanButton';
 import { useScanListener } from '@/hooks/useScanListener';
-import { METHOD_LABELS, type Customer, type CustomerDetail, type PosLookup, type PosProduct, type PosUnit, type Quote } from '@/types/sales';
+import { METHOD_LABELS, type Customer, type CustomerDetail, type DiscountRequest, type HeldBill, type PosLookup, type PosProduct, type PosUnit, type Quote } from '@/types/sales';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { formatDateTime } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -18,15 +20,23 @@ import { ShortcutsDialog } from '@/components/ShortcutsDialog';
 import { CustomerPicker } from '@/components/sales/CustomerPicker';
 import { ItemHistorySheet } from '@/components/sales/ItemHistorySheet';
 import { cn } from '@/lib/utils';
-import { Barcode, Keyboard, MapPin, Printer, Trash, User, WarningCircle, X } from '@phosphor-icons/react';
-import { confirmDialog } from '@/components/ConfirmHost';
+import { Barcode, Gift, HandPalm, Hourglass, Keyboard, Lightbulb, MapPin, Pause, Printer, Trash, User, WarningCircle, X } from '@phosphor-icons/react';
+import { confirmDialog, promptDialog } from '@/components/ConfirmHost';
 
 interface Line { key: string; product: PosProduct; unitId: number; quantity: number; discount: string; batch: { id: number; label: string } | null; scannedBatchId?: number | null }
-interface Draft { ref: string; lines: Line[]; customerId: number | null; contactId: number | null; patient: string; doctor: string }
+/** `approvalId`: a manager's discount approval asked for this bill (DiscountRequest). */
+interface BillDiscount { type: 'percent' | 'amount'; value: string }
+interface Draft { ref: string; lines: Line[]; customerId: number | null; contactId: number | null; patient: string; doctor: string; approvalId?: number | null; billDiscount?: BillDiscount }
 interface SplitRow { method: string; amount: string; reference: string }
 
 const newRef = () => crypto.randomUUID();
-const emptyDraft = (): Draft => ({ ref: newRef(), lines: [], customerId: null, contactId: null, patient: '', doctor: '' });
+const emptyDraft = (): Draft => ({ ref: newRef(), lines: [], customerId: null, contactId: null, patient: '', doctor: '', approvalId: null, billDiscount: { type: 'percent', value: '' } });
+/** The bill discount as the API takes it (Rs → paisa), or null. */
+const billDiscountBody = (b?: BillDiscount) => {
+  const v = Number(b?.value);
+  if (!b || !v || v <= 0) return null;
+  return { type: b.type, value: b.type === 'amount' ? toPaisa(b.value) : v };
+};
 /** Barcode digits, a GS1 string or a product code: looked up exactly; anything else is a name search. */
 const looksLikeCode = (q: string) => /^\d{6,}$/.test(q) || q.startsWith('(') || q.startsWith(']') || q.includes('\x1D') || /^P\d{3,}$/i.test(q);
 
@@ -56,7 +66,8 @@ const packsLabel = (units: { name: string; multiplier: number }[]) => {
 
 export function PosPage() {
   const { branch, hasPermission } = useAuth();
-  const canDiscount = hasPermission('sales:discount');
+  // Anyone at the till may type a discount; over their limit it goes to a manager.
+  const canDiscount = hasPermission('sales:create');
   const canOverride = hasPermission('customers:credit-override');
   const storageKey = `pos-draft-${branch?.id}`;
 
@@ -83,6 +94,10 @@ export function PosPage() {
   const [picking, setPicking] = useState(false);
   const [history, setHistory] = useState<{ id: number; name: string } | null>(null);
   const [help, setHelp] = useState(false);
+  const [held, setHeld] = useState<HeldBill[]>([]);
+  const [heldOpen, setHeldOpen] = useState(false);
+  const [approval, setApproval] = useState<DiscountRequest | null>(null);
+  const [approvalMsg, setApprovalMsg] = useState('');
   const searchInput = useRef<HTMLInputElement>(null);
   const receivedInput = useRef<HTMLInputElement>(null);
 
@@ -114,11 +129,52 @@ export function PosPage() {
     const t = setTimeout(() => {
       api.post<Quote>('/sales/quote', {
         customer_id: draft.customerId,
+        discount_request_id: draft.approvalId ?? null,
+        bill_discount: billDiscountBody(draft.billDiscount),
         items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0, batch_id: l.batch?.id ?? null, scanned_batch_id: l.scannedBatchId ?? null })),
       }).then((r) => { setQuote(r.data); setQuoteError(''); }).catch((err) => setQuoteError(getErrorMessage(err, 'Could not price the bill')));
     }, 180);
     return () => clearTimeout(t);
-  }, [lines, draft.customerId]);
+  }, [lines, draft.customerId, draft.approvalId, approval?.status, draft.billDiscount]);
+
+  // Bills on hold at this branch (any till): kept fresh so a parked customer isn't forgotten.
+  const loadHeld = useCallback(() => {
+    api.get<HeldBill[]>('/held-bills').then((r) => setHeld(r.data)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadHeld();
+    const t = setInterval(loadHeld, 30000);
+    return () => clearInterval(t);
+  }, [loadHeld, branch?.id]);
+
+  // A discount sent to a manager: check every few seconds until they answer.
+  useEffect(() => {
+    const id = draft.approvalId;
+    if (!id) { setApproval(null); return; }
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      try {
+        const r = (await api.get<DiscountRequest>(`/discount-requests/${id}`)).data;
+        if (stop) return;
+        setApproval((prev) => {
+          if (prev?.status === 'pending' && r.status === 'approved') showToast(`Discount approved by ${r.reviewed_by}`, 'success');
+          return r;
+        });
+        if (r.status === 'rejected') {
+          setApprovalMsg(`${r.reviewed_by ?? 'The manager'} turned the discount down${r.review_note ? `: ${r.review_note}` : ''}. Change the discount to sell.`);
+          setDraft((d) => (d.approvalId === id ? { ...d, approvalId: null } : d));
+          return;
+        }
+        if (r.status === 'cancelled' || r.status === 'used') { setDraft((d) => (d.approvalId === id ? { ...d, approvalId: null } : d)); return; }
+        if (r.status === 'pending') timer = setTimeout(check, 3000);
+      } catch {
+        if (!stop) timer = setTimeout(check, 6000);
+      }
+    };
+    void check();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [draft.approvalId]);
 
   // Name search as you type.
   useEffect(() => {
@@ -178,6 +234,7 @@ export function PosPage() {
   };
 
   const total = quote?.total ?? 0;
+  const fig = billFigures({ subtotal: quote?.subtotal ?? 0, discount_total: quote?.discount_total ?? 0, total });
   const lineQuote = (i: number) => quote?.lines[i];
   const blocking = quote?.lines.some((l) => l.available < l.quantity * l.multiplier) ?? false;
 
@@ -186,6 +243,7 @@ export function PosPage() {
 
   const clearBill = useCallback(() => {
     setDraft(emptyDraft());
+    setApproval(null); setApprovalMsg('');
     setMethod('cash'); setReceived(''); setReference(''); setSplit(null); setScanError(''); setQuote(null);
     searchInput.current?.focus();
   }, []);
@@ -202,6 +260,7 @@ export function PosPage() {
     if (!lines.length || busy) return;
     if (quoteError) { showToast(quoteError, 'error'); return; }
     if (blocking) { showToast('Some lines are short of stock — fix the quantities first', 'error'); return; }
+    if (quote?.needs_approval) { showToast('The discount is over your limit — ask a manager to approve it first', 'error'); return; }
     if ((method === 'credit' || split?.some((r) => r.method === 'credit')) && !draft.customerId) { setPicking(true); return; }
     const cashDue = split ? toPaisa(split.find((r) => r.method === 'cash')?.amount || 0) : method === 'cash' ? total : 0;
     const got = received.trim() === '' ? null : toPaisa(received);
@@ -214,6 +273,8 @@ export function PosPage() {
         customer_id: draft.customerId, customer_contact_id: draft.contactId,
         patient_name: draft.patient.trim() || null, doctor_name: draft.doctor.trim() || null,
         payments: payments(), amount_received: cashDue > 0 ? got : null, credit_override: override,
+        discount_request_id: draft.approvalId ?? null,
+        bill_discount: billDiscountBody(draft.billDiscount),
       });
       const sale = r.data;
       setLastSale({ id: sale.id, number: sale.number, total: sale.total, change: sale.change });
@@ -242,6 +303,69 @@ export function PosPage() {
     try { await printReceipt(await fetchReceipt(lastSale.id), { reprint: true }); } catch (err) { showErrorToast(err, 'Printing failed'); }
   }, [lastSale]);
 
+  /** Park this bill (the customer steps aside); any till of the branch can pick it up. */
+  const holdBill = useCallback(async (ask = true) => {
+    if (!lines.length) return false;
+    const suggested = draft.patient.trim() || customer?.name || '';
+    let label: string | null = suggested;
+    if (ask) {
+      label = await promptDialog(`Put this bill on hold?\n${lines.length} item${lines.length === 1 ? '' : 's'} · ${formatPKR(quote?.total ?? 0)}. Pick it up later from “Held bills” on any till.\n\nName or note (optional):`, { initial: suggested, minLength: 0 });
+      if (label === null) return false;
+    }
+    try {
+      await api.post('/held-bills', { label: label.trim() || null, payload: draft, item_count: lines.length, total: quote?.total ?? 0 });
+      clearBill();
+      loadHeld();
+      showToast('Bill on hold', 'success');
+      return true;
+    } catch (err) {
+      showErrorToast(err, 'Could not hold the bill');
+      return false;
+    }
+  }, [lines.length, draft, customer?.name, quote?.total, clearBill, loadHeld]);
+
+  const resumeBill = async (h: HeldBill) => {
+    if (lines.length) {
+      if (!await confirmDialog(`Put the current bill on hold and open ${h.label ?? 'the held bill'}?`)) return;
+      if (!await holdBill(false)) return;
+    }
+    try {
+      const r = await api.delete<HeldBill>(`/held-bills/${h.id}`);
+      const payload = r.data.payload as Draft;
+      setDraft({ ...emptyDraft(), ...payload });
+      setSelected(0); setHeldOpen(false); setApprovalMsg('');
+      loadHeld();
+      searchInput.current?.focus();
+    } catch (err) {
+      showErrorToast(err, 'Someone else already picked up that bill');
+      loadHeld();
+    }
+  };
+
+  /** The discount is over the limit: send the bill to a manager and wait for the answer. */
+  const askApproval = async () => {
+    if (!quote) return;
+    const note = await promptDialog(`Ask a manager to approve this discount?\nDiscount ${formatPKR(quote.discount_total)} on a ${formatPKR(quote.subtotal)} bill${quote.discount_limit !== null ? ` (your limit: ${quote.discount_limit}%)` : ''}. You can hold the bill and serve someone else while you wait.\n\nNote for the manager (optional):`, { minLength: 0 });
+    if (note === null) return;
+    try {
+      const r = await api.post<DiscountRequest>('/discount-requests', {
+        client_ref: draft.ref, customer_id: draft.customerId, note: note.trim() || null, bill_discount: billDiscountBody(draft.billDiscount),
+        items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0 })),
+      });
+      setApprovalMsg('');
+      setApproval(r.data);
+      update({ approvalId: r.data.id });
+    } catch (err) {
+      showErrorToast(err, 'Could not send the request');
+    }
+  };
+  const cancelApproval = async () => {
+    if (draft.approvalId) await api.post(`/discount-requests/${draft.approvalId}/cancel`).catch(() => {});
+    update({ approvalId: null });
+    setApproval(null);
+  };
+  const waiting = approval?.status === 'pending';
+
   // Keyboard map.
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
@@ -250,6 +374,8 @@ export function PosPage() {
       if (k === 'F2') { e.preventDefault(); searchInput.current?.focus(); return; }
       if (k === 'F4') { e.preventDefault(); if (!lines.length || await confirmDialog('Clear this bill?')) clearBill(); return; }
       if (k === 'F8') { e.preventDefault(); setMethod('cash'); setSplit(null); receivedInput.current?.focus(); return; }
+      if (k === 'F6') { e.preventDefault(); void holdBill(); return; }
+      if (k === 'F7') { e.preventDefault(); loadHeld(); setHeldOpen(true); return; }
       if (k === 'F12') { e.preventDefault(); setPicking(true); return; }
       if (k === 'F3' && lines[selected]) {
         e.preventDefault();
@@ -286,7 +412,7 @@ export function PosPage() {
         <form onSubmit={(e) => { e.preventDefault(); void submitSearch(); }} className="relative">
           <Barcode className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
           <Input ref={searchInput} value={q} onChange={(e) => setQ(e.target.value)} autoFocus autoComplete="off" className="h-12 pl-10 pr-24 text-base md:text-base"
-            placeholder="Scan, or type a medicine / generic name…"
+            placeholder="Scan, or type a product name…"
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown' && results.length) { e.preventDefault(); setActiveResult((a) => Math.min(results.length - 1, a + 1)); setResultUnit(null); }
               if (e.key === 'ArrowUp' && results.length) { e.preventDefault(); setActiveResult((a) => Math.max(0, a - 1)); setResultUnit(null); }
@@ -373,6 +499,13 @@ export function PosPage() {
                           {l.product.rack && <span className="mr-1 rounded bg-muted px-1 font-medium text-foreground"><MapPin className="inline size-3" /> {l.product.rack}</span>}{l.product.manufacturer}
                           {lq?.batch && <> · {l.batch ? 'scanned' : 'batch'} {lq.batch.batch_no || '—'} <ExpiryText date={lq.batch.expiry_date} /></>}
                         </div>
+                        {lq && lq.deal_discount > 0 && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+                            <Gift className="size-3.5" />{lq.deals.join(' + ')} · {formatPKR(-lq.deal_discount)}
+                          </div>
+                        )}
+                        {lq && lq.bill_discount > 0 && <div className="text-xs text-muted-foreground">Bill discount {formatPKR(-lq.bill_discount)}</div>}
+                        {lq?.needs_approval && <div className="text-xs text-amber-600 dark:text-amber-400">Discount {lq.effective_percent}% is over the {quote?.discount_limit ?? 0}% limit — a manager must approve it</div>}
                         {lq?.warnings.map((w) => <div key={w} className={cn('text-xs', short ? 'text-destructive' : 'text-amber-600 dark:text-amber-400')}>{w}</div>)}
                       </td>
                       <td className="p-2">
@@ -383,8 +516,14 @@ export function PosPage() {
                       <td className="p-2 text-right"><Input className="h-8 w-16 text-right" inputMode="numeric" value={l.quantity} onFocus={(e) => e.target.select()}
                         onChange={(e) => { const n = parseInt(e.target.value, 10); setLines((ls) => ls.map((x, j) => (j === i ? { ...x, quantity: Number.isNaN(n) || n < 1 ? 1 : Math.min(n, 100000) } : x))); }} /></td>
                       <td className="p-2 pt-3.5 text-right tabular-nums">{lq ? formatPKR(lq.unit_price) : '…'}</td>
-                      {canDiscount && <td className="p-2 text-right"><Input className="h-8 w-14 text-right" inputMode="decimal" value={l.discount} placeholder="0" onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, discount: e.target.value } : x)))} /></td>}
-                      <td className="p-2 pt-3.5 text-right font-medium tabular-nums">{lq ? formatPKR(lq.total) : '…'}</td>
+                      {canDiscount && <td className="p-2 text-right">{l.product.is_discountable === false
+                        ? <span className="block pt-1.5 text-xs text-muted-foreground" title="This product is never discounted">No disc.</span>
+                        : <>
+                          <Input className={cn('h-8 w-14 text-right', lq?.needs_approval && 'border-amber-500 ring-1 ring-amber-500/40')} inputMode="decimal" value={l.discount} placeholder="0" onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, discount: e.target.value } : x)))} />
+                          {/* With a bill discount the line's real % is its own % plus its share of the bill discount. */}
+                          {lq && lq.bill_discount > 0 && <span className="mt-0.5 block text-xs font-medium text-emerald-700 dark:text-emerald-400" title="This line's own % plus its share of the bill discount">= {lq.effective_percent}%</span>}
+                        </>}</td>}
+                      <td className="p-2 pt-3.5 text-right font-medium tabular-nums">{lq ? formatPKR(fig.round(lq.total)) : '…'}</td>
                       <td className="p-2 pl-0"><Button variant="ghost" size="icon" className="size-8" onClick={(e) => { e.stopPropagation(); removeLine(i); }} aria-label="Remove line"><Trash className="size-4" /></Button></td>
                     </tr>
                   );
@@ -424,12 +563,33 @@ export function PosPage() {
         </div>
 
         <div className="space-y-1 rounded-xl border bg-card p-3 text-sm">
-          <Row label={`Items (${lines.length})`} value={formatPKR(quote?.subtotal ?? 0)} />
-          {(quote?.discount_total ?? 0) > 0 && <Row label="Discount" value={`${formatPKR(-(quote!.discount_total))}`} />}
+          <Row label={`Items (${lines.length})`} value={formatPKR(fig.items)} />
+          {canDiscount && lines.length > 0 && (
+            <div className="flex items-center justify-between gap-2 py-0.5">
+              <span>Bill discount</span>
+              <span className="flex items-center gap-1">
+                <Input className={cn('h-8 w-20 text-right', quote?.needs_approval && Number(draft.billDiscount?.value) > 0 && 'border-amber-500 ring-1 ring-amber-500/40')} inputMode="decimal" placeholder="0"
+                  value={draft.billDiscount?.value ?? ''} onChange={(e) => update({ billDiscount: { type: draft.billDiscount?.type ?? 'percent', value: e.target.value } })} aria-label="Bill discount" />
+                <span className="flex overflow-hidden rounded-md border text-xs">
+                  {(['percent', 'amount'] as const).map((t) => (
+                    <button key={t} type="button" className={cn('px-2 py-1.5', (draft.billDiscount?.type ?? 'percent') === t ? 'bg-foreground text-background' : 'hover:bg-muted')}
+                      onClick={() => update({ billDiscount: { type: t, value: draft.billDiscount?.value ?? '' } })}>{t === 'percent' ? '%' : 'Rs'}</button>
+                  ))}
+                </span>
+              </span>
+            </div>
+          )}
+          {fig.discount > 0 && <Row label="Discount" value={formatPKR(-fig.discount)} />}
+          {(quote?.bill_discount ?? 0) > 0 && <Row label="  of which bill discount" value={formatPKR(-fig.round(quote!.bill_discount))} muted />}
+          {quote?.deals.map((d) => <Row key={d.id} label={`  ${d.name}`} value={formatPKR(-fig.round(d.discount))} muted />)}
           {(quote?.tax_total ?? 0) > 0 && <Row label="Incl. sales tax" value={formatPKR(quote!.tax_total)} muted />}
-          {(quote?.rounding ?? 0) !== 0 && <Row label="Rounding" value={`${quote!.rounding > 0 ? '+' : '−'} ${formatPKR(Math.abs(quote!.rounding))}`} muted />}
           <div className="flex items-baseline justify-between border-t pt-2"><span className="font-medium">Total</span><span className="text-3xl font-bold tabular-nums">{formatPKR(total)}</span></div>
           {quoteError && <p className="text-xs text-destructive">{quoteError}</p>}
+          {(quote?.deal_hints.length ?? 0) > 0 && (
+            <div className="mt-2 space-y-1 rounded-md bg-emerald-500/10 p-2 text-xs text-emerald-800 dark:text-emerald-300">
+              {quote!.deal_hints.map((h) => <div key={h} className="flex gap-1"><Lightbulb className="mt-0.5 size-3.5 shrink-0" />{h}</div>)}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2 rounded-xl border bg-card p-3 text-sm">
@@ -475,11 +635,30 @@ export function PosPage() {
               </div>
             </div>
           )}
-          <Button className="h-12 w-full bg-accent text-lg text-accent-foreground hover:bg-accent/90" disabled={busy || !lines.length || blocking || !!quoteError || (split !== null && splitLeft !== 0)} onClick={() => void pay()}>
-            {busy ? 'Saving…' : `Pay ${formatPKR(total)}`} <Kbd className="ml-2">Ctrl S</Kbd>
-          </Button>
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <button type="button" className="underline" onClick={async () => { if (!lines.length || await confirmDialog('Clear this bill?')) clearBill(); }}>New bill (F4)</button>
+          {approvalMsg && <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive"><HandPalm className="mt-0.5 size-4 shrink-0" />{approvalMsg}</div>}
+          {waiting ? (
+            <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              <div className="flex items-center gap-2 font-medium"><Hourglass className="size-4 animate-pulse" />Waiting for a manager to approve the discount…</div>
+              <div className="text-xs text-muted-foreground">Serve the next customer meanwhile: hold this bill (F6) and pick it up when it’s approved.</div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => void holdBill()}><Pause className="mr-1 size-4" />Hold bill</Button>
+                <Button size="sm" variant="ghost" onClick={() => void cancelApproval()}>Cancel request</Button>
+              </div>
+            </div>
+          ) : quote?.needs_approval ? (
+            <Button className="h-12 w-full text-base" variant="outline" disabled={busy || !!quoteError} onClick={() => void askApproval()}>
+              <HandPalm className="mr-2 size-5" />Ask a manager to approve the discount
+            </Button>
+          ) : (
+            <Button className="h-12 w-full bg-accent text-lg text-accent-foreground hover:bg-accent/90" disabled={busy || !lines.length || blocking || !!quoteError || (split !== null && splitLeft !== 0)} onClick={() => void pay()}>
+              {busy ? 'Saving…' : `Pay ${formatPKR(total)}`} <Kbd className="ml-2">Ctrl S</Kbd>
+            </Button>
+          )}
+          {approval?.status === 'approved' && <div className="text-xs text-emerald-700 dark:text-emerald-400">Discount approved by {approval.reviewed_by}{approval.review_note ? ` — ${approval.review_note}` : ''}</div>}
+          <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <button type="button" className="underline" onClick={async () => { if (!lines.length || await confirmDialog('Clear this bill?')) { if (draft.approvalId) void cancelApproval(); clearBill(); } }}>New bill (F4)</button>
+            {lines.length > 0 && <button type="button" className="underline" onClick={() => void holdBill()}>Hold (F6)</button>}
+            <button type="button" className={cn('underline', held.length > 0 && 'font-semibold text-foreground')} onClick={() => { loadHeld(); setHeldOpen(true); }}>Held bills{held.length ? ` (${held.length})` : ''} (F7)</button>
             {lastSale && <button type="button" className="underline" onClick={reprint}>Reprint {lastSale.number} (Ctrl P)</button>}
           </div>
         </div>
@@ -488,6 +667,34 @@ export function PosPage() {
       <CustomerPicker open={picking} onOpenChange={(o) => { setPicking(o); if (!o) searchInput.current?.focus(); }} onPick={pickCustomer} />
       <ItemHistorySheet product={history} onClose={() => setHistory(null)} />
       <ShortcutsDialog open={help} onOpenChange={setHelp} />
+      <Dialog open={heldOpen} onOpenChange={(o) => { setHeldOpen(o); if (!o) searchInput.current?.focus(); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Bills on hold</DialogTitle>
+            <DialogDescription>Held on any till of this branch. Bills older than 3 days are cleared.</DialogDescription>
+          </DialogHeader>
+          {held.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No bills on hold.</p> : (
+            <ul className="max-h-[60vh] divide-y overflow-y-auto">
+              {held.map((h) => (
+                <li key={h.id} className="flex items-center justify-between gap-3 py-2">
+                  <div className="min-w-0 text-sm">
+                    <div className="truncate font-medium">{h.label || 'No name'}</div>
+                    <div className="text-xs text-muted-foreground">{h.item_count} item{h.item_count === 1 ? '' : 's'} · {formatPKR(h.total)} · {h.held_by} · {formatDateTime(h.created_at)}</div>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <Button size="sm" onClick={() => void resumeBill(h)}>Open</Button>
+                    <Button size="sm" variant="ghost" aria-label="Throw away" onClick={async () => {
+                      if (!await confirmDialog(`Throw away the held bill ${h.label ?? ''}?`)) return;
+                      await api.delete(`/held-bills/${h.id}`).catch(() => {});
+                      loadHeld();
+                    }}><Trash className="size-4" /></Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

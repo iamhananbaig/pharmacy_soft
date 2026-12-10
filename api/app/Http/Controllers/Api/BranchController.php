@@ -69,6 +69,7 @@ class BranchController extends Controller
             'name' => [$required, 'string', 'min:2', 'max:100'],
             'type' => ['sometimes', Rule::in(['store', 'warehouse'])],
             'has_back_store' => ['sometimes', 'boolean'],
+            'max_discount_percent' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'address' => ['sometimes', 'nullable', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'licence_no' => ['sometimes', 'nullable', 'string', 'max:50'],

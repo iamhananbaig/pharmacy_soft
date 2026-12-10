@@ -49,7 +49,14 @@ export interface GrnLine {
   batch_no: string; expiry_date: string | null;
   quantity: number; bonus_qty: number; unit_cost: number | null; discount_percent: number; mrp: number | null;
   amount: number; base_cost: number | null; batch_id: number | null; rack: string | null;
+  /** Selling price of this pack here vs the new MRP and cost. */
+  selling: GrnSelling | null;
   errors: string[]; warnings: string[];
+}
+export interface GrnSelling {
+  price: number | null; price_list_id: number | null; source: 'branch' | 'main' | null; derived: boolean;
+  set_on_list_id: number; mrp: number | null; cost: number | null;
+  status: 'mrp_differs' | 'below_cost' | 'no_price' | null;
 }
 export interface Grn extends GrnSummary {
   notes: string | null; posted_by: string | null; to_shelf: boolean;

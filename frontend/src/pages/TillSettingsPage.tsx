@@ -70,7 +70,7 @@ export function TillSettingsPage() {
               </div>
             </FormField>
             <div className="grid grid-cols-2 gap-3">
-              <FormField label="Highest discount % without a manager (for roles allowed to discount)"><Input type="number" min={0} max={100} disabled={!canEdit} value={sales.max_discount_percent} onChange={(e) => setSales({ ...sales, max_discount_percent: Number(e.target.value) })} /></FormField>
+              <FormField label="Discount limit % (shop-wide)" hint="Up to this, staff allowed to discount give it themselves; more is sent to a manager to approve. A branch can have its own limit (Branches)."><Input type="number" min={0} max={100} disabled={!canEdit} value={sales.max_discount_percent} onChange={(e) => setSales({ ...sales, max_discount_percent: Number(e.target.value) })} /></FormField>
               <FormField label="Price above the batch MRP">
                 <NativeSelect className="w-full" disabled={!canEdit} value={sales.above_mrp} onChange={(e) => setSales({ ...sales, above_mrp: e.target.value })}>
                   <NativeSelectOption value="warn">Warn, allow and flag</NativeSelectOption>

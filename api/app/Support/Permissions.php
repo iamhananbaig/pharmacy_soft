@@ -32,6 +32,7 @@ final class Permissions
             'products:edit' => 'Add and edit products, units, barcodes, generics, manufacturers, categories',
             'prices:edit' => 'Edit price lists',
             'catalog:import' => 'Import distributor product and price lists',
+            'deals:manage' => 'Create and edit deals (buy X get Y, bundles, % off, bill offers)',
         ],
         'Stock' => [
             'stock:view' => 'See stock, batches, expiry and the stock ledger',
@@ -43,8 +44,8 @@ final class Permissions
         'Sales' => [
             'sales:create' => 'Sell at the POS and ask for a sale to be voided',
             'sales:view' => 'See every sale of the branch (otherwise only your own)',
-            'sales:discount' => 'Give discounts, up to the limit in settings',
-            'sales:discount-override' => 'Give discounts above the limit',
+            'sales:discount' => 'Give discounts up to the branch limit (without it, every discount goes to a manager)',
+            'sales:discount-override' => 'Give discounts above the branch limit, and approve cashiers’ discount requests',
             'sales:return' => 'Take back sold items and refund',
             'sales:void-approve' => 'Approve or reject void requests',
             'cash:close' => 'Count and close cash drawers',
@@ -91,13 +92,13 @@ final class Permissions
             'suppliers:ledger', 'suppliers:payments',
             'sales:create', 'sales:view', 'sales:discount', 'sales:discount-override', 'sales:return', 'sales:void-approve', 'cash:close',
             'customers:view', 'customers:manage', 'customers:payments', 'customers:credit-override',
-            'reports:view',
+            'reports:view', 'deals:manage',
         ],
         'pharmacist' => [
             'products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels', 'purchases:view', 'purchases:receive',
             'sales:create', 'sales:discount', 'sales:return', 'customers:view',
         ],
-        'cashier' => ['products:view', 'sales:create', 'customers:view'],
+        'cashier' => ['products:view', 'sales:create', 'sales:discount', 'customers:view'],
         'store-keeper' => [
             'products:view', 'products:edit', 'suppliers:view',
             'stock:view', 'stock:levels', 'stock:adjust', 'stock:opening-import',

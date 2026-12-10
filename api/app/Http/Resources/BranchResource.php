@@ -17,6 +17,8 @@ class BranchResource extends JsonResource
             'name' => $this->name,
             'type' => $this->type,
             'has_back_store' => (bool) $this->has_back_store,
+            // null = the shop-wide limit (Till settings).
+            'max_discount_percent' => $this->max_discount_percent,
             'address' => $this->address,
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,

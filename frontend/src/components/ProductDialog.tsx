@@ -16,14 +16,14 @@ interface UnitRow { id?: number; name: string; multiplier: string; is_sale_unit:
 interface FormState {
   code: string; name: string; strength: string; dosage_form: string;
   generic: Ref | null; manufacturer: Ref | null; category: Ref | null;
-  allow_loose_sale: boolean; is_prescription: boolean; tax_rate: string; pct_code: string; notes: string; is_active: boolean;
+  allow_loose_sale: boolean; is_discountable: boolean; is_prescription: boolean; tax_rate: string; pct_code: string; notes: string; is_active: boolean;
   units: UnitRow[]; purchase: number;
 }
 
 const unitRow = (name: string, multiplier: number): UnitRow => ({ name, multiplier: String(multiplier), is_sale_unit: true, barcodes: '', price: '' });
 const EMPTY: FormState = {
   code: '', name: '', strength: '', dosage_form: 'tablet', generic: null, manufacturer: null, category: null,
-  allow_loose_sale: true, is_prescription: false, tax_rate: '0', pct_code: '', notes: '', is_active: true,
+  allow_loose_sale: true, is_discountable: true, is_prescription: false, tax_rate: '0', pct_code: '', notes: '', is_active: true,
   units: [unitRow('Tablet', 1), unitRow('Strip', 10), unitRow('Box', 100)], purchase: 2,
 };
 /** Common pack shapes, one tap to fill the unit rows (then type the counts). */
@@ -75,7 +75,7 @@ export function ProductDialog({ editing, preset, onClose, onSaved }: {
     setF({
       code: p.code, name: p.name, strength: p.strength ?? '', dosage_form: p.dosage_form ?? '',
       generic: p.generic, manufacturer: p.manufacturer, category: p.category,
-      allow_loose_sale: p.allow_loose_sale, is_prescription: p.is_prescription, tax_rate: String(p.tax_rate),
+      allow_loose_sale: p.allow_loose_sale, is_discountable: p.is_discountable ?? true, is_prescription: p.is_prescription, tax_rate: String(p.tax_rate),
       pct_code: p.pct_code ?? '', notes: p.notes ?? '', is_active: p.is_active,
       units: units.map((u) => ({ id: u.id, name: u.name, multiplier: String(u.multiplier), is_sale_unit: u.is_sale_unit, barcodes: u.barcodes.map((b) => b.barcode).join(' '), price: rupees(u.price) })),
       purchase: Math.max(0, units.findIndex((u) => u.is_purchase_unit)),
@@ -92,7 +92,7 @@ export function ProductDialog({ editing, preset, onClose, onSaved }: {
       ...(f.code.trim() && { code: f.code.trim() }),
       name: f.name.trim(), strength: f.strength.trim() || null, dosage_form: f.dosage_form || null,
       generic_id: f.generic?.id ?? null, manufacturer_id: f.manufacturer?.id ?? null, category_id: f.category?.id ?? null,
-      allow_loose_sale: f.allow_loose_sale, is_prescription: f.is_prescription, tax_rate: Number(f.tax_rate) || 0,
+      allow_loose_sale: f.allow_loose_sale, is_discountable: f.is_discountable, is_prescription: f.is_prescription, tax_rate: Number(f.tax_rate) || 0,
       pct_code: f.pct_code.trim() || null, notes: f.notes.trim() || null, is_active: f.is_active,
       units: f.units.map((u, i) => ({
         ...(u.id && { id: u.id }), name: u.name.trim(), multiplier: Number(u.multiplier),
@@ -194,6 +194,7 @@ export function ProductDialog({ editing, preset, onClose, onSaved }: {
             <FormField label="PCT code"><Input value={f.pct_code} onChange={(e) => setF({ ...f, pct_code: e.target.value })} /></FormField>
             <div className="col-span-2 flex flex-col justify-end gap-1.5 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" className="size-4" checked={f.allow_loose_sale} onChange={(e) => setF({ ...f, allow_loose_sale: e.target.checked })} />Can sell loose (single units)</label>
+              <label className="flex items-center gap-2" title="Off: no line or bill discount at the till, and bill offers skip it (deals that name it still apply)"><input type="checkbox" className="size-4" checked={f.is_discountable} onChange={(e) => setF({ ...f, is_discountable: e.target.checked })} />Can be discounted</label>
               <label className="flex items-center gap-2"><input type="checkbox" className="size-4" checked={f.is_prescription} onChange={(e) => setF({ ...f, is_prescription: e.target.checked })} />Prescription only (Rx)</label>
             </div>
           </div>

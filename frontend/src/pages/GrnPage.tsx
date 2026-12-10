@@ -22,7 +22,7 @@ import { ProductDialog } from '@/components/ProductDialog';
 import { EditCell } from '@/components/purchasing/EditCell';
 import { expiryInput, rupeeText } from '@/lib/purchasing';
 import { cn } from '@/lib/utils';
-import { ArrowLeft, Barcode, MapPin, CheckCircle, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
+import { ArrowLeft, Barcode, MapPin, CheckCircle, Plus, Stack, Tag, Trash, WarningCircle } from '@phosphor-icons/react';
 import { confirmDialog, promptDialog } from '@/components/ConfirmHost';
 
 /** Barcode digits, a GS1 string or a product code — looked up exactly; anything else is a name search. */
@@ -39,6 +39,7 @@ export function GrnPage() {
   const canReceive = hasPermission('purchases:receive');
   const canAddProduct = hasPermission('products:edit');
   const canLocate = hasPermission('stock:levels');
+  const canPrice = hasPermission('prices:edit');
   const [grn, setGrn] = useState<Grn | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [scan, setScan] = useState('');
@@ -86,6 +87,37 @@ export function GrnPage() {
     }
   };
   const removeLine = (line: GrnLine) => save(api.delete<Grn>(`/grns/${grn.id}/items/${line.id}`));
+  /** One delivery, several batches: move some packs of this line onto a new line for the other batch. */
+  const splitLine = async (line: GrnLine) => {
+    let qty = 0;
+    if (line.quantity > 1) {
+      const text = await promptDialog(`${line.product.name}: ${line.quantity} ${line.unit.name} on this line.\n\nHow many of them are from the other batch?`, { initial: String(Math.floor(line.quantity / 2)), minLength: 1, numeric: true });
+      if (text === null) return;
+      qty = parseInt(text, 10);
+      if (Number.isNaN(qty) || qty < 1 || qty >= line.quantity) { showToast(`Enter a number from 1 to ${line.quantity - 1}`, 'error'); return; }
+    }
+    await save(api.post<Grn>(`/grns/${grn.id}/items/${line.id}/split`, { quantity: qty }));
+    showToast('New batch line added: enter its batch no. and expiry', 'success');
+  };
+  /** Lines whose new MRP / cost don't match what the shop sells at. */
+  const priceAlerts = grn.lines.filter((l) => l.selling?.status && l.selling.status !== null);
+  const setPrice = async (lines: GrnLine[]) => {
+    const byList = new Map<number, { product_unit_id: number; price: number }[]>();
+    for (const l of lines) {
+      if (!l.selling || !l.mrp) continue;
+      const list = byList.get(l.selling.set_on_list_id) ?? [];
+      if (!list.some((x) => x.product_unit_id === l.unit.id)) list.push({ product_unit_id: l.unit.id, price: l.mrp });
+      byList.set(l.selling.set_on_list_id, list);
+    }
+    if (!byList.size) return;
+    try {
+      for (const [listId, items] of byList) await api.put(`/price-lists/${listId}/items`, { items });
+      showToast(`Selling price set to the new MRP for ${lines.length === 1 ? lines[0].product.name : `${lines.length} products`}`, 'success');
+      load();
+    } catch (err) {
+      showErrorToast(err, 'Could not change the price');
+    }
+  };
 
   const add = async (body: Record<string, unknown>) => {
     const r = await api.post<{ grn: Grn; item_id: number; merged: boolean }>(`/grns/${grn.id}/items`, body);
@@ -210,7 +242,7 @@ export function GrnPage() {
                 <TableHead className="text-right">MRP Rs</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 {grn.status !== 'draft' && <TableHead className="text-right">Net cost</TableHead>}
-                {draft && <TableHead className="w-10" />}
+                {draft && <TableHead className="w-20" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -259,7 +291,12 @@ export function GrnPage() {
                       {l.base_cost !== null ? formatPKR(Math.round(l.base_cost * l.unit.multiplier)) : '—'}
                     </TableCell>
                   )}
-                  {draft && <TableCell className="align-top"><Button variant="ghost" size="sm" onClick={() => removeLine(l)} aria-label="Remove line"><Trash className="size-4" /></Button></TableCell>}
+                  {draft && (
+                    <TableCell className="align-top whitespace-nowrap">
+                      <Button variant="ghost" size="sm" onClick={() => void splitLine(l)} title="Another batch of this product (split the quantity)" aria-label="Add another batch"><Stack className="size-4" /></Button>
+                      <Button variant="ghost" size="sm" onClick={() => removeLine(l)} aria-label="Remove line"><Trash className="size-4" /></Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -272,6 +309,37 @@ export function GrnPage() {
           {grn.errors.map((e) => <div key={e} className="flex items-center gap-1 text-destructive"><WarningCircle className="size-4" />{e}</div>)}
           {grn.warnings.map((w) => <div key={w} className="text-amber-600 dark:text-amber-400">{w}</div>)}
           {grn.purchase_order && <div><Link to={`/purchase-orders/${grn.purchase_order.id}`} className="underline">Open {grn.purchase_order.number}</Link></div>}
+          {priceAlerts.length > 0 && grn.status !== 'reversed' && (
+            <div className="mt-3 space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 font-medium"><Tag className="size-4" />Selling prices to check ({priceAlerts.length})</div>
+                {canPrice && priceAlerts.filter((l) => l.selling?.status === 'mrp_differs' || (l.selling?.status === 'no_price' && l.mrp)).length > 1 && (
+                  <Button size="sm" variant="outline" onClick={() => void setPrice(priceAlerts.filter((l) => l.selling?.status === 'mrp_differs' || (l.selling?.status === 'no_price' && l.mrp)))}>Sell all at new MRP</Button>
+                )}
+              </div>
+              <ul className="space-y-1.5">
+                {priceAlerts.map((l) => {
+                  const s = l.selling!;
+                  return (
+                    <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-1.5 first:border-0 first:pt-0">
+                      <span>
+                        <b>{l.product.name}</b> <span className="text-muted-foreground">({l.unit.name})</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {s.status === 'mrp_differs' && <>New MRP <b className="text-foreground">{formatPKR(s.mrp!)}</b> · you sell at {formatPKR(s.price!)}{s.derived && ' (worked out from another pack)'} — {s.mrp! > s.price! ? 'MRP went up' : 'MRP went down'}</>}
+                          {s.status === 'below_cost' && <>Selling price {formatPKR(s.price!)} is not above the cost {formatPKR(s.cost!)}</>}
+                          {s.status === 'no_price' && <>No selling price yet{l.mrp ? ` · MRP ${formatPKR(l.mrp)}` : ''}</>}
+                        </span>
+                      </span>
+                      {canPrice && l.mrp !== null && l.mrp > 0 && s.status !== 'below_cost' && (
+                        <Button size="sm" variant="outline" onClick={() => void setPrice([l])}>Sell at {formatPKR(l.mrp)}</Button>
+                      )}
+                      {canPrice && s.status === 'below_cost' && <Link to="/price-lists" className="text-xs underline">Open price list</Link>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
         <div className="w-full max-w-sm space-y-2 rounded-xl border bg-card p-3 text-sm">
           <Row label={`Items (${grn.lines.length})`} value={formatPKR(grn.subtotal)} />

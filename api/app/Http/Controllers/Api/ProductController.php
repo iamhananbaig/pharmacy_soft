@@ -143,6 +143,7 @@ class ProductController extends Controller
             'manufacturer_id' => ['sometimes', 'nullable', 'integer', 'exists:manufacturers,id'],
             'category_id' => ['sometimes', 'nullable', 'integer', 'exists:categories,id'],
             'allow_loose_sale' => ['sometimes', 'boolean'],
+            'is_discountable' => ['sometimes', 'boolean'],
             'is_prescription' => ['sometimes', 'boolean'],
             'tax_rate' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'pct_code' => ['sometimes', 'nullable', 'string', 'max:20'],

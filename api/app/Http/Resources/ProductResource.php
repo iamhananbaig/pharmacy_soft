@@ -29,6 +29,7 @@ class ProductResource extends JsonResource
             'manufacturer' => $ref($this->manufacturer),
             'category' => $ref($this->category),
             'allow_loose_sale' => $this->allow_loose_sale,
+            'is_discountable' => $this->is_discountable,
             'is_prescription' => $this->is_prescription,
             'tax_rate' => (float) $this->tax_rate,
             'pct_code' => $this->pct_code,

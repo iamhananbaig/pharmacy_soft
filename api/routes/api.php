@@ -7,8 +7,11 @@ use App\Http\Controllers\Api\CashClosingController;
 use App\Http\Controllers\Api\CatalogImportController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DayEndController;
+use App\Http\Controllers\Api\DealController;
 use App\Http\Controllers\Api\DeviceController;
+use App\Http\Controllers\Api\DiscountRequestController;
 use App\Http\Controllers\Api\GrnController;
+use App\Http\Controllers\Api\HeldBillController;
 use App\Http\Controllers\Api\LabelController;
 use App\Http\Controllers\Api\LookupController;
 use App\Http\Controllers\Api\PosController;
@@ -110,6 +113,10 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/catalog-import/commit', [CatalogImportController::class, 'commit'])->middleware('permission:catalog:import');
 
     // Price lists
+    Route::get('/deals', [DealController::class, 'index'])->middleware('permission:products:view|deals:manage');
+    Route::post('/deals', [DealController::class, 'store'])->middleware('permission:deals:manage');
+    Route::put('/deals/{deal}', [DealController::class, 'update'])->middleware('permission:deals:manage');
+    Route::delete('/deals/{deal}', [DealController::class, 'destroy'])->middleware('permission:deals:manage');
     Route::get('/price-lists', [PriceListController::class, 'index'])->middleware('permission:products:view');
     Route::post('/price-lists', [PriceListController::class, 'store'])->middleware('permission:prices:edit');
     Route::put('/price-lists/{priceList}', [PriceListController::class, 'update'])->middleware('permission:prices:edit');
@@ -171,6 +178,7 @@ Route::middleware('auth:api')->group(function () {
             Route::post('/grns/{grn}/items', [GrnController::class, 'addItem']);
             Route::put('/grns/{grn}/items/{item}', [GrnController::class, 'updateItem']);
             Route::delete('/grns/{grn}/items/{item}', [GrnController::class, 'deleteItem']);
+            Route::post('/grns/{grn}/items/{item}/split', [GrnController::class, 'splitItem']);
             Route::post('/grns/{grn}/post', [GrnController::class, 'post']);
             Route::post('/grns/{grn}/reverse', [GrnController::class, 'reverse']);
         });
@@ -186,6 +194,9 @@ Route::middleware('auth:api')->group(function () {
             Route::get('/pos/lookup', [PosController::class, 'lookup']);
             Route::post('/sales/quote', [SaleController::class, 'quote']);
             Route::post('/sales', [SaleController::class, 'store']);
+            Route::get('/held-bills', [HeldBillController::class, 'index']);
+            Route::post('/held-bills', [HeldBillController::class, 'store']);
+            Route::delete('/held-bills/{heldBill}', [HeldBillController::class, 'destroy']);
         });
         Route::get('/sales', [SaleController::class, 'index'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::get('/sales/find', [SaleController::class, 'find'])->middleware('permission:sales:create|sales:view|sales:return');
@@ -193,6 +204,12 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/sales/{sale}/receipt', [SaleController::class, 'receipt'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::post('/sales/{sale}/returns', [SaleController::class, 'storeReturn'])->middleware('permission:sales:return');
         Route::post('/sales/{sale}/void-requests', [SaleController::class, 'requestVoid'])->middleware('permission:sales:create|sales:void-approve');
+        Route::get('/discount-requests', [DiscountRequestController::class, 'index'])->middleware('permission:sales:create|sales:discount-override');
+        Route::post('/discount-requests', [DiscountRequestController::class, 'store'])->middleware('permission:sales:create');
+        Route::get('/discount-requests/{discountRequest}', [DiscountRequestController::class, 'show'])->middleware('permission:sales:create|sales:discount-override');
+        Route::post('/discount-requests/{discountRequest}/cancel', [DiscountRequestController::class, 'cancel'])->middleware('permission:sales:create|sales:discount-override');
+        Route::post('/discount-requests/{discountRequest}/approve', [DiscountRequestController::class, 'approve'])->middleware('permission:sales:discount-override');
+        Route::post('/discount-requests/{discountRequest}/reject', [DiscountRequestController::class, 'reject'])->middleware('permission:sales:discount-override');
         Route::get('/void-requests', [VoidRequestController::class, 'index'])->middleware('permission:sales:create|sales:void-approve');
         Route::post('/void-requests/{voidRequest}/approve', [VoidRequestController::class, 'approve'])->middleware('permission:sales:void-approve');
         Route::post('/void-requests/{voidRequest}/reject', [VoidRequestController::class, 'reject'])->middleware('permission:sales:void-approve');
@@ -209,6 +226,7 @@ Route::middleware('auth:api')->group(function () {
             Route::get('/reports/sales', [ReportController::class, 'sales']);
             Route::get('/reports/stock-valuation', [ReportController::class, 'stockValuation']);
             Route::get('/reports/slow-moving', [ReportController::class, 'slowMoving']);
+            Route::get('/reports/stock-movement', [ReportController::class, 'stockMovement']);
             Route::get('/reports/purchases', [ReportController::class, 'purchases']);
             Route::get('/reports/price-lists', [ReportController::class, 'priceLists']);
         });

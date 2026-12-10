@@ -131,7 +131,10 @@ full list (`type` is inferred: `internal` for `2…` EAN-13s, `gs1` for 14 digit
 | GET | `/price-lists` | `products:view` | Main first: `[{ id, name, is_main, discount_percent, is_active, items_count, branches: [{ id, code, name }] }]` |
 | POST | `/price-lists` | `prices:edit` | `{ name, discount_percent?, is_active? }` → 201 (always an override list) |
 | PUT | `/price-lists/{id}` | `prices:edit` | Same fields. The main list can't be deactivated or given a discount (422). |
-| GET | `/price-lists/{id}/items` | `products:view` | Paginated (50), one row per sellable unit: `{ product_unit_id, product_id, code, name, strength, unit_name, multiplier, price, main_price, updated_at }`. `?search&filter=all\|priced\|missing` (default `all` on the main list, `priced` on overrides). |
+| GET | `/price-lists/{id}/items` | `products:view` | Paginated (50), one row per sellable unit: `{ product_unit_id, product_id, code, name, strength, unit_name, multiplier, price, main_price, updated_at }`. `?search&filter=all\|priced\|missing` (default `all` on the main list, `priced` on overrides). `&group=product`: one row per product `{ product_id, code, name, strength, units: [{ product_unit_id, unit_name, multiplier, price, main_price }] }` (filter = any / no pack priced). |
+| GET | `/deals` | `products:view \| deals:manage` | `?status=running\|upcoming\|ended\|off&branch_id` → `[{ id, name, type, summary, status, is_active, starts_on, ends_on, branch_ids (null = all), buy_qty, get_qty, percent, amount, min_total, notes, items: [{ product_unit_id, product_id, name, code, unit, multiplier, quantity, role (buy\|get) }], sales, given }]`. |
+| POST · PUT | `/deals` · `/deals/{id}` | `deals:manage` | `type`: `buy_get` (buy_qty, get_qty, items; `get` items = free other products), `product_off` (percent **or** amount off each item pack; a % covers every pack), `bundle` (amount = price of one set; item quantities), `bill_off` (percent or amount, min_total). `starts_on, ends_on, branch_ids, is_active, notes`. Type can't change. Audited. |
+| DELETE | `/deals/{id}` | `deals:manage` | Only if never used on a sale (else switch it off). |
 | PUT | `/price-lists/{id}/items` | `prices:edit` | `{ items: [{ product_unit_id, price: paisa \| null }] }` (≤2000; `null` removes) → `{ changed }`. Audited as one `price-list.prices-changed` entry (first 300 changes listed). |
 | GET | `/prices/resolve` | `products:view` 🏬 | `?product_unit_ids[]=&price_list_id=` (a customer's list, optional) → `[{ product_unit_id, price, price_list_id, source: customer\|branch\|main, derived, discount_percent }]` |
 
@@ -247,13 +250,19 @@ Prices include tax. Bills round to the whole rupee (setting).
 |---|---|---|---|
 | GET | `/pos/search` | `sales:create` | `?q` (name, generic, code, barcode) `&customer_id` → `{ items: [≤20 rows, in stock first] }`. Row `{ product_id, code, name, generic, manufacturer, is_prescription, allow_loose_sale, rack, sellable, next_expiry, cost (only stock:view-cost), units: [{ id, name, multiplier, is_sale_unit, price }] }` — prices for this branch / the customer. |
 | GET | `/pos/lookup` | `sales:create` | `?code` (barcode / GS1 / product code) `&customer_id` → the row + `product_unit_id` (pack scanned), `gs1`, `batch` (`{ id, batch_no, expiry_date, qty_on_hand, expired }` when the 2D code's batch is held here). 404 unknown. |
-| POST | `/sales/quote` | `sales:create` | `{ items, customer_id? }` → `{ lines: [{ …priced line, available, batch (first to be used), warnings[] }], subtotal, discount_total, tax_total, rounding, total }`. Sells nothing. |
-| POST | `/sales` | `sales:create` | `{ client_ref (uuid), items: [{ product_unit_id, quantity, discount_percent?, batch_id? }], customer_id?, customer_contact_id?, patient_name?, doctor_name?, reference?, notes?, payments?: [{ method, amount, reference? }] (default all cash), amount_received? (cash tendered), credit_override? }` → 201 sale detail (+ `replayed: false`); the same `client_ref` again → 200 the original (`replayed: true`). |
+| POST | `/sales/quote` | `sales:create` | `{ items, customer_id?, discount_request_id?, bill_discount? }` → `{ lines: [{ …priced line, deal_discount, deals[] (names), needs_approval, available, batch (first to be used), warnings[] }], subtotal, discount_total, tax_total, rounding, total, deals: [{ id, name, discount }], deal_hints[] ("Add 1 more … — free"), needs_approval, discount_limit (null = no limit) }`. Sells nothing. |
+| POST | `/sales` | `sales:create` | `{ client_ref (uuid), items: [{ product_unit_id, quantity, discount_percent?, batch_id? }], customer_id?, customer_contact_id?, patient_name?, doctor_name?, reference?, notes?, payments?: [{ method, amount, reference? }] (default all cash), amount_received? (cash tendered), credit_override?, discount_request_id?, bill_discount?: { type: percent\|amount, value (% or paisa) } }` → 201 sale detail (with `deals`) (+ `replayed: false`); the same `client_ref` again → 200 the original (`replayed: true`). |
 | GET | `/sales` | `sales:create \| sales:view \| sales:return` | Paginated. `?search` (invoice, patient) `&date&from&to&user_id&customer_id&status=voided\|returned\|credit`. Without `sales:view`: own sales only. |
 | GET | `/sales/{id}` · `/sales/find?number=` | same | Detail: totals, `payments`, `lines` (with `batches`, `returned_qty`, `cost` with stock:view-cost, `above_mrp`), `returns`, `void_request`, `voided_by`. `find` = scanned receipt barcode. |
 | GET | `/sales/{id}/receipt` | same | Everything the receipt prints, plus `settings` (the `receipt` setting). |
 | POST | `/sales/{id}/returns` | `sales:return` | `{ client_ref?, reason?, refund_method? (default: account if sold on account, else cash), items: [{ sale_item_id, base_qty }] }` → 201 `{ id, number, total, refund_method, sale }`. |
 | POST | `/sales/{id}/void-requests` | `sales:create \| sales:void-approve` | `{ reason }` → 201 `{ id, status, sale }` — approved at once if the asker may approve. Only for today's sales, before that cashier's drawer is closed (also checked on approval); otherwise 422 — use a return. |
+| GET · POST | `/held-bills` | `sales:create` | Bills on hold at the branch (any till). POST `{ label?, payload (the till's draft), item_count, total }` → 201; GET → oldest first (older than 3 days dropped; ≤30 per branch). |
+| DELETE | `/held-bills/{id}` | `sales:create` | Pick the bill up (or throw it away) → the bill with its `payload`. |
+| GET | `/discount-requests` | `sales:create \| sales:discount-override` | `?status=pending\|approved\|rejected\|used\|cancelled` (default: last 7 days). Approvers see the branch's, others their own. Row `{ id, status, requested_by, customer, lines [{ name, unit, quantity, unit_price, discount_percent, discount_amount, total, over_limit }], gross, discount, discount_percent, limit_percent, note, reviewed_by, review_note, sale }`. |
+| POST | `/discount-requests` | `sales:create` | `{ client_ref (the bill's), items, customer_id?, note? }` → 201 pending (422 when nothing is over the limit). A newer request for the same bill cancels a pending one. `GET /discount-requests/{id}` — the till polls it. |
+| POST | `/discount-requests/{id}/approve` · `/reject` | `sales:discount-override` | `{ note? }`. Audited. |
+| POST | `/discount-requests/{id}/cancel` | asker or approver | Withdraw a pending / unused request. |
 | GET | `/void-requests` | `sales:create \| sales:void-approve` | Paginated; `?status`. Approvers see all, others their own. |
 | POST | `/void-requests/{id}/approve` · `/reject` | `sales:void-approve` | `{ note? }` |
 | GET | `/cash-closing` | `cash:close` | `?date` → `{ date, cashiers: [{ user_id, name, sales_count, gross_amount, voided_count, voided_amount, cash_sales, refunds, receipts, credit_amount, non_cash_amount, non_cash[], expected_cash, pending_voids, closing, changed_since_close }], totals }` |
@@ -262,8 +271,18 @@ Prices include tax. Bills round to the whole rupee (setting).
 
 **Rules.** Stock comes from non-expired batches, earliest expiry first, or only from the
 scanned `batch_id` (an expired batch is refused). Not enough stock → 422 naming what is
-left. A product with `allow_loose_sale = false` can't be sold in its base unit. Discount
-needs `sales:discount`, above `sales.max_discount_percent` also `sales:discount-override`.
+left. A product with `allow_loose_sale = false` can't be sold in its base unit. **Deals**
+(DealService) apply by themselves first: bundles, buy X get Y, product % / Rs off (each
+unit of a line goes to one deal), then the line's own discount % on what is left, then the
+best bill offer on the net, then the **bill discount** (`bill_discount`, % or Rs) spread over
+the lines by value (`sale_items.bill_discount`). Products with `is_discountable = false` take
+no line discount (422 when selling), no share of the bill discount and no bill offer; deals
+naming them still apply. The limit is checked per line on its own % plus its bill share
+(`effective_percent`, of what deals left). **Discount limit**: the branch's `max_discount_percent`, else
+`sales.max_discount_percent`; staff without `sales:discount` have a limit of 0; staff with
+`sales:discount-override` have none. Over it → 422 unless `discount_request_id` is a
+manager's approval of this bill (`client_ref`, same cashier and branch) covering each
+line's % — it is then marked `used`.
 A unit price above the batch MRP is flagged (`above_mrp`) or refused (`sales.above_mrp =
 block`). Payments must add up to the total; `credit` needs a customer and passes the
 credit check (on hold, over limit, anything overdue → 422 unless `credit_override` and
@@ -309,6 +328,7 @@ cost of the batches actually sold.
 | GET | `/dashboard` | `{ scope, today, yesterday, month, last_month_to_date` (sales summaries: `bills, qty, gross, discount, returns, net, cost, profit, margin, rounding, voided_bills, voided_amount`)`, daily` (last 30 days, days with sales), `top_products` (8, this month), `payments_today, receipts_today` (paid on customer accounts today, by method)`, branches` (several branches), `receivables` (customers:view), `payables` (suppliers:ledger), `stock: { value, expired, written_off_month }, pending_voids }` |
 | GET | `/reports/sales` | `?from&to&group=day\|product\|category\|manufacturer\|cashier\|customer\|branch\|payment` → `{ summary, rows }`; payment rows `{ method, label, bills, amount, refunds, net }` |
 | GET | `/reports/stock-valuation` | `?group=product\|category\|manufacturer\|branch` (stock:view-cost) → rows `{ label, code, products, sellable, expired, cost_value, expired_value, mrp_value, retail_value }` + totals. Selling price = the branch's price of one base unit (main list for several branches; `group=branch` prices each branch at its own). |
+| GET | `/reports/stock-movement` | `?from&to&search` → `{ rows: [{ product_id, code, name, units, opening, purchased, sold, customer_returns, supplier_returns, expired, adjusted, closing }], totals }` in base units, from `stock_movements` (sold net of voids, purchased net of GRN reversals; adjusted = adjustments, counts, opening stock, transfers). |
 | GET | `/reports/slow-moving` | `?days=90` → products with sellable stock: `on_hand, value, sold` (in the period), `last_sold, next_expiry, days_in_stock, cover_days, status` (`dead` no sales · `slow` stock lasts over twice the period · `moving` · `new` in stock less than a third of the period). Rates use the days the product has actually been held. |
 | GET | `/reports/purchases` | `?from&to&group=supplier\|product\|branch` (purchases:view) → posted GRNs by invoice date: `grns, lines, qty, bonus_qty, amount, bonus_value` |
 | GET | `/reports/price-lists` | `?search&only_overridden` → `{ lists, rows` (paginated 50: `{ code, name, unit, multiplier, prices: { list_id: price\|null }, cost, margin }`) `}` — cost = newest batch here × pack |
@@ -333,6 +353,7 @@ per branch: `PO-BR1-00001`, `GRN-…`, `PR-…`, `PAY-…`.
 | GET | `/grns/{id}` | `purchases:view` | Detail (below). |
 | POST | `/grns` | `purchases:receive` | `{ supplier_id \| purchase_order_id, supplier_invoice_no?, invoice_date? (default today), notes? }` → 201 detail. From a PO, its outstanding lines are copied in (qty, bonus if nothing received yet, rate). |
 | PUT | `/grns/{id}` | `purchases:receive` | Draft header: `{ supplier_id? (not on a PO GRN), supplier_invoice_no?, invoice_date?, discount?, other_charges?, notes? }` → detail |
+| POST | `/grns/{id}/items/{item}/split` | `purchases:receive` | `{ quantity }` → another batch of the line: `quantity` packs move to a new line (same product, unit, rates, PO line; no batch yet). 0 = an empty line. |
 | POST | `/grns/{id}/items` | `purchases:receive` | `{ code? \| product_id?, product_unit_id?, quantity?, bonus_qty?, batch_no?, expiry? (text), unit_cost?, discount_percent?, mrp? }` → `{ grn: detail, item_id, merged }` (201 new line, 200 merged). Without `quantity` it is a **scan**: the same pack + batch + expiry adds 1; a GS1 scan of a line that has no batch yet (e.g. copied from the PO) fills its batch and expiry. Defaults: unit = scanned pack, else purchase pack; rate and discount = PO line, else the supplier's last; MRP = newest batch's. Unknown code → 404 `{ message, barcode (EAN-13 when it can be), gs1 }` (for quick-add). |
 | PUT | `/grns/{id}/items/{item}` | `purchases:receive` | `{ product_unit_id?, batch_no?, expiry? ('' clears), quantity?, bonus_qty?, unit_cost?, discount_percent?, mrp? }` → detail. Unreadable expiry → 422. |
 | DELETE | `/grns/{id}/items/{item}` | `purchases:receive` | → detail |
@@ -349,12 +370,17 @@ per branch: `PO-BR1-00001`, `GRN-…`, `PR-…`, `PAY-…`.
 GRN detail = summary + `notes, posted_by, subtotal, discount, other_charges, total,
 base_qty, errors[], warnings[], lines: [{ id, product { units }, unit, purchase_order_item_id,
 batch_no, expiry_date, quantity, bonus_qty, unit_cost, discount_percent, mrp, amount,
-base_cost, batch_id, rack (where the product is kept here), errors[], warnings[] }]`. Line `amount = quantity × unit_cost × (1 −
+base_cost, batch_id, rack (where the product is kept here), selling, errors[], warnings[] }]`.
+`selling` = this pack's selling price here vs the line: `{ price, price_list_id, source, derived,
+set_on_list_id (branch override list if it prices it, else main), mrp, cost (after line
+discount), status: mrp_differs | below_cost | no_price | null }` — the GRN page offers
+"Sell at new MRP". Line `amount = quantity × unit_cost × (1 −
 discount%)`; `total = Σ amount − discount + other_charges`.
 
 **Errors** (block posting): no lines; quantity + bonus = 0; no rate on a paid line;
-already expired; invoice discount above the items' total; the same supplier invoice no.
-already on a posted GRN. **Warnings**: short expiry (within the largest near-expiry
+already expired; invoice discount above the items' total. **Warnings**: the same supplier
+invoice no. already on a posted GRN (an invoice may arrive in parts — the other GRNs are
+named), short expiry (within the largest near-expiry
 window), no expiry (except devices), no batch no., rate above MRP, rate changed since the
 supplier's last price, same batch on two lines, more than still due on the PO, no invoice no.
 

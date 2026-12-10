@@ -130,6 +130,16 @@ class GrnController extends Controller
         return $this->detail($grn->refresh());
     }
 
+    /** Another batch of this line: `{ quantity }` packs move to a new line (0 = an empty one). */
+    public function splitItem(Request $request, Grn $grn, GrnItem $item): array
+    {
+        $this->own($request, $grn, $item);
+        $qty = $request->validate(['quantity' => ['required', 'integer', 'min:0', 'max:1000000']])['quantity'];
+        $this->grns->splitItem($item, $qty);
+
+        return $this->detail($grn->refresh());
+    }
+
     public function deleteItem(Request $request, Grn $grn, GrnItem $item): array
     {
         $this->own($request, $grn, $item);
@@ -251,6 +261,7 @@ class GrnController extends Controller
     {
         $g->load(['supplier', 'creator:id,name', 'poster:id,name', 'purchaseOrder:id,number', 'items.unit', 'items.product.units']);
         $issues = $g->status === 'draft' ? $this->grns->issues($g) : [];
+        $prices = $this->grns->priceChecks($g);
         $racks = DB::table('branch_products')->where('branch_id', $g->branch_id)->whereIn('product_id', $g->items->pluck('product_id'))->pluck('rack', 'product_id');
 
         return [
@@ -279,6 +290,8 @@ class GrnController extends Controller
                 'base_cost' => $i->base_cost !== null ? (float) $i->base_cost : null,
                 'batch_id' => $i->batch_id,
                 'rack' => $racks[$i->product_id] ?? null,
+                // Selling price of this pack here vs the new MRP / cost (see GrnService::priceChecks).
+                'selling' => $prices[$i->id] ?? null,
                 'errors' => $issues[$i->id]['errors'] ?? [],
                 'warnings' => $issues[$i->id]['warnings'] ?? [],
             ])->values(),

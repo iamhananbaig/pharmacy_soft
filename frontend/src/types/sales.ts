@@ -3,7 +3,7 @@
 export interface PosUnit { id: number; name: string; multiplier: number; is_sale_unit: boolean; price: number | null }
 export interface PosProduct {
   product_id: number; code: string; name: string; generic: string | null; manufacturer: string | null;
-  is_prescription: boolean; allow_loose_sale: boolean; rack: string | null;
+  is_prescription: boolean; allow_loose_sale: boolean; is_discountable?: boolean; rack: string | null;
   sellable: number; in_reserve?: number; next_expiry: string | null; cost: number | null; units: PosUnit[];
 }
 export interface PosLookup extends PosProduct {
@@ -18,8 +18,36 @@ export interface QuoteLine {
   product_unit_id: number; product_id: number; name: string; unit: string; multiplier: number; quantity: number; batch_id: number | null;
   unit_price: number; price_source: string; discount_percent: number; discount_amount: number; tax_amount: number; total: number;
   available: number; batch: { id: number; batch_no: string; expiry_date: string | null } | null; warnings: string[];
+  /** Part of discount_amount that deals gave, and their names. */
+  deal_discount: number; deals: string[];
+  /** This line's share of the bill discount; own % + share as a % of what deals left. */
+  bill_discount: number; effective_percent: number; discountable: boolean;
+  /** Discount % over the branch limit: a manager must approve it. */
+  needs_approval: boolean;
 }
-export interface Quote { lines: QuoteLine[]; subtotal: number; discount_total: number; tax_total: number; rounding: number; total: number }
+export interface Quote {
+  lines: QuoteLine[]; subtotal: number; discount_total: number; tax_total: number; rounding: number; total: number;
+  deals: { id: number; name: string; discount: number }[];
+  /** "Add 1 more … — free", "Rs 300 more for …". */
+  deal_hints: string[];
+  needs_approval: boolean;
+  /** null = no limit for this user. */
+  discount_limit: number | null;
+  /** Total of the discount on the whole bill. */
+  bill_discount: number;
+}
+
+export interface HeldBill { id: number; label: string | null; item_count: number; total: number; held_by: string | null; created_at: string; payload: unknown }
+
+export interface DiscountRequest {
+  id: number; status: 'pending' | 'approved' | 'rejected' | 'used' | 'cancelled'; client_ref: string;
+  requested_by: string | null; customer: string | null;
+  lines: { name: string; unit: string; quantity: number; unit_price: number; discount_percent: number; bill_discount?: number; effective_percent?: number; discount_amount: number; total: number; over_limit: boolean }[];
+  bill_discount: { type: 'percent' | 'amount'; value: number } | null;
+  gross: number; discount: number; discount_percent: number; limit_percent: number; note: string | null;
+  reviewed_by: string | null; review_note: string | null; reviewed_at: string | null;
+  sale: { id: number; number: string } | null; created_at: string;
+}
 
 export interface SaleSummary {
   id: number; number: string; created_at: string; cashier: string | null;
@@ -29,12 +57,13 @@ export interface SaleSummary {
 export interface SaleLine {
   id: number; product: { id: number; code: string; name: string }; unit: { id: number; name: string; multiplier: number }; base_unit?: string;
   quantity: number; base_qty: number; returned_qty: number; unit_price: number; price_source: string;
-  discount_percent: number; discount_amount: number; tax_amount: number; total: number; cost: number | null; above_mrp: boolean;
+  discount_percent: number; discount_amount: number; deal_discount?: number; tax_amount: number; total: number; cost: number | null; above_mrp: boolean;
   batches: { batch_no: string; expiry_date: string | null; qty: number; returned_qty: number }[];
 }
 export interface Sale extends SaleSummary {
   contact: { id: number; name: string } | null; doctor_name: string | null; reference: string | null; notes: string | null;
   subtotal: number; discount_total: number; tax_total: number; rounding: number; amount_received: number | null; change: number;
+  deals?: { id: number; name: string; discount: number }[];
   payments: { method: string; label: string; amount: number; reference: string | null }[];
   fiscal_status: string; fiscal_invoice_no: string | null;
   lines: SaleLine[];

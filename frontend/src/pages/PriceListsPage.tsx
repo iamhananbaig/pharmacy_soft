@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { showToast, showErrorToast } from '@/lib/toast';
 import { formatPKR, toPaisa } from '@/lib/format';
 import type { Paginated } from '@/types/auth';
-import type { PriceList, PriceListRow } from '@/types/catalog';
+import type { PriceList } from '@/types/catalog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -22,6 +22,8 @@ import { FloppyDisk, GearSix, Plus } from '@phosphor-icons/react';
 import { confirmDialog } from '@/components/ConfirmHost';
 
 type Filter = 'all' | 'priced' | 'missing';
+interface PackPrice { product_unit_id: number; unit_name: string; multiplier: number; price: number | null; main_price: number | null }
+interface ProductPrices { product_id: number; code: string; name: string; strength: string | null; units: PackPrice[] }
 
 /**
  * Main list + override lists (for a branch or a corporate customer). Prices are edited
@@ -33,7 +35,7 @@ export function PriceListsPage() {
 
   const [lists, setLists] = useState<PriceList[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [rows, setRows] = useState<Paginated<PriceListRow> | null>(null);
+  const [rows, setRows] = useState<Paginated<ProductPrices> | null>(null);
   const [loadingRows, setLoadingRows] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -61,8 +63,8 @@ export function PriceListsPage() {
     if (!selectedId) return;
     setLoadingRows(true);
     try {
-      const r = await api.get<Paginated<PriceListRow>>(`/price-lists/${selectedId}/items`, {
-        params: { page, per_page: 50, search: search.trim() || undefined, filter },
+      const r = await api.get<Paginated<ProductPrices>>(`/price-lists/${selectedId}/items`, {
+        params: { page, per_page: 30, search: search.trim() || undefined, filter, group: 'product' },
       });
       setRows(r.data);
     } catch (err) {
@@ -117,8 +119,16 @@ export function PriceListsPage() {
     }
   };
 
-  const cellValue = (r: PriceListRow) => edits[r.product_unit_id] ?? (r.price === null ? '' : String(r.price / 100));
-  const setCell = (r: PriceListRow, v: string) => {
+  const cellValue = (r: PackPrice) => edits[r.product_unit_id] ?? (r.price === null ? '' : String(r.price / 100));
+  /** What the till charges for an empty pack: worked out from a priced pack of the same product (as the server does). */
+  const derived = (row: ProductPrices, u: PackPrice, key: 'price' | 'main_price'): number | null => {
+    const priced = row.units
+      .map((x) => ({ x, p: key === 'price' ? (cellValue(x).trim() === '' ? null : toPaisa(cellValue(x))) : x.main_price }))
+      .filter((v) => v.p !== null && v.x.product_unit_id !== u.product_unit_id);
+    const from = priced.find((v) => v.x.multiplier === 1) ?? priced[0];
+    return from ? Math.round((from.p! * u.multiplier) / from.x.multiplier) : null;
+  };
+  const setCell = (r: PackPrice, v: string) => {
     const original = r.price === null ? '' : String(r.price / 100);
     setEdits((e) => {
       const next = { ...e };
@@ -157,7 +167,7 @@ export function PriceListsPage() {
             <NativeSelect value={filter} onChange={(e) => { const v = e.target.value as Filter; leaveWith(() => setFilter(v)); }} aria-label="Products">
               <NativeSelectOption value="all">All products</NativeSelectOption>
               <NativeSelectOption value="priced">With a price here</NativeSelectOption>
-              <NativeSelectOption value="missing">Without a price here</NativeSelectOption>
+              <NativeSelectOption value="missing">No price at all here</NativeSelectOption>
             </NativeSelect>
             {!selected.is_active && <StatusBadge status="Inactive" />}
             {canEdit && <Button variant="outline" onClick={() => setListForm({ id: selected.id, name: selected.name, discount: selected.discount_percent === null ? '' : String(selected.discount_percent), is_active: selected.is_active })}><GearSix className="size-4 mr-1" />List settings</Button>}
@@ -173,29 +183,43 @@ export function PriceListsPage() {
             <EmptyState title="No prices to show" description={selected.is_main ? 'Add products first' : 'This list has no prices yet'} />
           ) : (
             <>
+              <p className="-mb-2 text-xs text-muted-foreground">
+                One row per product, a box per pack. Price one pack (usually the one you sell most) — the others are worked out from it and shown greyed; type a price only where a pack sells at a different rate.
+              </p>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead>Unit</TableHead>
-                    {!selected.is_main && <TableHead className="text-right">Main list</TableHead>}
-                    <TableHead className="w-36">Price (Rs)</TableHead>
+                    <TableHead className="w-1/3">Product</TableHead>
+                    <TableHead>Prices (Rs) per pack</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.data.map((r) => (
-                    <TableRow key={r.product_unit_id}>
-                      <TableCell>
-                        <div className="font-medium text-sm">{r.name} {r.strength}</div>
-                        <div className="font-mono text-xs text-muted-foreground">{r.code}</div>
+                  {rows.data.map((row) => (
+                    <TableRow key={row.product_id}>
+                      <TableCell className="align-top">
+                        <div className="font-medium text-sm">{row.name} {row.strength}</div>
+                        <div className="font-mono text-xs text-muted-foreground">{row.code}</div>
                       </TableCell>
-                      <TableCell className="text-sm">{r.unit_name} <span className="text-muted-foreground">×{r.multiplier}</span></TableCell>
-                      {!selected.is_main && <TableCell className="text-right text-sm text-muted-foreground">{r.main_price !== null ? formatPKR(r.main_price) : '—'}</TableCell>}
                       <TableCell>
-                        {canEdit ? (
-                          <Input type="number" min={0} step="0.01" value={cellValue(r)} onChange={(e) => setCell(r, e.target.value)}
-                            className={cn('text-right', edits[r.product_unit_id] !== undefined && 'border-accent ring-1 ring-accent/40')} placeholder="—" />
-                        ) : <span className="text-sm">{r.price !== null ? formatPKR(r.price) : '—'}</span>}
+                        <div className="flex flex-wrap gap-3">
+                          {row.units.map((u) => {
+                            const auto = derived(row, u, 'price');
+                            const fromMain = !selected.is_main ? (u.main_price ?? derived(row, u, 'main_price')) : null;
+                            const hint = auto !== null ? `≈ ${(auto / 100).toFixed(auto % 100 ? 2 : 0)}` : fromMain !== null ? `main ${(fromMain / 100).toFixed(fromMain % 100 ? 2 : 0)}` : '—';
+                            return (
+                              <label key={u.product_unit_id} className="w-32 space-y-1 text-xs">
+                                <span className="block text-muted-foreground">{u.unit_name}{u.multiplier > 1 && ` ×${u.multiplier}`}</span>
+                                {canEdit ? (
+                                  <Input type="number" min={0} step="0.01" value={cellValue(u)} onChange={(e) => setCell(u, e.target.value)}
+                                    className={cn('h-8 text-right', edits[u.product_unit_id] !== undefined && 'border-accent ring-1 ring-accent/40')} placeholder={hint}
+                                    title={u.price === null && auto !== null ? 'Worked out from another pack — type to set its own price' : undefined} />
+                                ) : (
+                                  <span className={cn('block text-right text-sm tabular-nums', u.price === null && 'text-muted-foreground')}>{u.price !== null ? formatPKR(u.price) : hint}</span>
+                                )}
+                              </label>
+                            );
+                          })}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

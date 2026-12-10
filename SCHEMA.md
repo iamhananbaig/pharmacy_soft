@@ -48,6 +48,7 @@ Pivot, primary key `(user_id, branch_id)`, both FKs `CASCADE` — the branches a
 | licence_no | varchar(50), null | drug sale licence |
 | opening_date | date, null | when the branch opens / opened (set when it is created) |
 | price_list_id | → price_lists, null | RESTRICT; the branch's override list (never the main one) |
+| max_discount_percent | decimal(5,2), null | discount limit here; null = `sales.max_discount_percent` |
 | fbr_pos_id | varchar(50), null | FBR provision, unused yet |
 | fbr_enabled | bool, default 0 | FBR provision, unused yet |
 | is_active | bool, default 1 | deactivate instead of deleting |
@@ -134,6 +135,7 @@ Global catalogue (every branch). Never deleted — `is_active`.
 | match_key | varchar(200) | indexed; `CatalogText::matchKey(name, strength)`, set on save — import duplicate detection |
 | generic_id · manufacturer_id · category_id | → lookups, null | RESTRICT |
 | allow_loose_sale | bool, default 1 | may sell the base unit alone |
+| is_discountable | bool, default 1 | off: no line / bill discount or bill offer at the till (deals naming it still apply) |
 | is_prescription | bool, default 0 | Rx only |
 | tax_rate | decimal(5,2), default 0 | FBR provision (sales tax %) |
 | pct_code | varchar(20), null | FBR provision (PCT/HS code) |
@@ -367,8 +369,10 @@ timestamps`. `customer_contacts`: people who may buy on an account — `customer
 | user_id | → users | the cashier (RESTRICT) |
 | customer_id · customer_contact_id | → …, null | |
 | price_list_id | → price_lists, null | customer's list used |
+| discount_request_id | → discount_requests, null | the manager's approval the discount relied on |
 | patient_name · doctor_name · reference · notes | varchar, null | |
 | subtotal · discount_total · tax_total | bigint | paisa; tax is inside the prices |
+| bill_discount_type · bill_discount_value | varchar(10) · decimal(12,2), null | discount on the whole bill: `percent` (value %) or `amount` (value paisa) |
 | rounding | int | to the whole rupee |
 | total | bigint | |
 | credit_amount | bigint | part put on the customer's account |
@@ -380,7 +384,7 @@ timestamps`. `customer_contacts`: people who may buy on an account — `customer
 ## sale_items · sale_item_batches · sale_payments
 `sale_items`: `sale_id (CASCADE), product_id, product_unit_id, quantity (in the unit),
 base_qty, unit_price, price_list_id, price_source (customer · branch · main),
-discount_percent, discount_amount, tax_rate, tax_amount, total, cost (at batch cost),
+discount_percent (the line's own), discount_amount (own + bill share + deals), deal_discount (the deals' part), bill_discount (its share of the bill discount), tax_rate, tax_amount, total, cost (at batch cost),
 above_mrp, scanned_batch_id (a batch sticker scanned when the system had none of that batch left), returned_qty (base units)`. `sale_item_batches`: which batches a line came
 from — `sale_item_id, batch_id (RESTRICT), qty, returned_qty, unit_cost (decimal 14,4)`.
 `sale_payments`: `sale_id, method (cash · card · jazzcash · easypaisa · bank_transfer ·
@@ -390,6 +394,25 @@ credit), amount, reference`.
 `sale_returns`: `branch_id, sale_id (RESTRICT), number (RET-…), client_ref (unique per
 branch), reason, refund_method, total, user_id, timestamps`. Items: `sale_return_id,
 sale_item_id, base_qty, amount`. Stock goes back with `sale-return` movements. `rounding` (signed paisa): a cash refund is paid in whole rupees when bills are rounded — `total` is what was paid out, the items keep the exact amounts.
+
+## sale_deals
+`sale_id (CASCADE), deal_id (RESTRICT), name, discount` — what each deal took off a sale.
+
+## deals · deal_items
+`deals`: `name, type (buy_get · product_off · bundle · bill_off), is_active, starts_on, ends_on,
+branch_ids (json, null = every branch), buy_qty, get_qty, percent, amount (paisa: off each
+pack / off the bill / bundle price), min_total, notes, created_by, timestamps`. `deal_items`:
+`deal_id (CASCADE), product_id, product_unit_id (RESTRICT), quantity, role (buy · get)`.
+
+## held_bills
+`branch_id, user_id, label, payload (json: the till's draft), item_count, total, timestamps` —
+bills parked at the till; dropped after 3 days.
+
+## discount_requests
+`branch_id, requested_by, client_ref (the bill), customer_id, items (json: what the till
+sent), lines (json: as the manager sees it), gross, discount, limit_percent, note, status
+(pending · approved · rejected · used · cancelled), bill_discount (json), reviewed_by, review_note, reviewed_at,
+sale_id, timestamps`.
 
 ## void_requests
 `sale_id, requested_by, reason, status (pending · approved · rejected), reviewed_by,

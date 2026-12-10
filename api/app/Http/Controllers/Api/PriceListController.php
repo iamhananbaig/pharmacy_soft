@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\PriceListResource;
 use App\Models\PriceList;
 use App\Models\PriceListItem;
+use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Services\PricingService;
 use App\Support\Activity;
@@ -64,10 +65,14 @@ class PriceListController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'filter' => ['nullable', Rule::in(['all', 'priced', 'missing'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
+            'group' => ['nullable', Rule::in(['product'])],
         ]);
         $filter = $request->input('filter', $priceList->is_main ? 'all' : 'priced');
         $search = trim((string) $request->input('search'));
         $mainId = PriceList::main()->id;
+        if ($request->input('group') === 'product') {
+            return $this->itemsByProduct($request, $priceList, $mainId, $filter, $search);
+        }
 
         return ProductUnit::query()
             ->join('products', 'products.id', '=', 'product_units.product_id')
@@ -99,6 +104,47 @@ class PriceListController extends Controller
                 'main_price' => $r->main_price !== null ? (int) $r->main_price : null,
                 'updated_at' => $r->updated_at,
             ]);
+    }
+
+    /**
+     * `?group=product`: one row per product with its packs side by side (paginated by product).
+     * `filter` priced / missing = products with / without any price in this list.
+     * Rows: `{ product_id, code, name, strength, units: [{ product_unit_id, unit_name, multiplier, price, main_price }] }`.
+     */
+    private function itemsByProduct(Request $request, PriceList $priceList, int $mainId, string $filter, string $search)
+    {
+        $priced = fn ($q) => $q->select('product_units.product_id')->from('product_units')
+            ->join('price_list_items', 'price_list_items.product_unit_id', '=', 'product_units.id')
+            ->where('price_list_items.price_list_id', $priceList->id);
+
+        $page = Product::query()
+            ->where('is_active', true)
+            ->whereHas('units', fn ($q) => $q->where('is_active', true)->where('is_sale_unit', true))
+            ->when($filter === 'priced', fn ($q) => $q->whereIn('id', $priced))
+            ->when($filter === 'missing', fn ($q) => $q->whereNotIn('id', $priced))
+            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('code', $search)))
+            ->orderBy('name')->orderBy('strength')
+            ->paginate($request->integer('per_page', 50), ['id', 'code', 'name', 'strength']);
+
+        $units = ProductUnit::whereIn('product_id', $page->pluck('id'))->where('is_active', true)->where('is_sale_unit', true)
+            ->orderBy('multiplier')->get(['id', 'product_id', 'name', 'multiplier'])->groupBy('product_id');
+        $unitIds = $units->flatten()->pluck('id');
+        $prices = PriceListItem::where('price_list_id', $priceList->id)->whereIn('product_unit_id', $unitIds)->pluck('price', 'product_unit_id');
+        $main = PriceListItem::where('price_list_id', $mainId)->whereIn('product_unit_id', $unitIds)->pluck('price', 'product_unit_id');
+
+        return $page->through(fn (Product $p) => [
+            'product_id' => $p->id,
+            'code' => $p->code,
+            'name' => $p->name,
+            'strength' => $p->strength,
+            'units' => ($units[$p->id] ?? collect())->map(fn (ProductUnit $u) => [
+                'product_unit_id' => $u->id,
+                'unit_name' => $u->name,
+                'multiplier' => (int) $u->multiplier,
+                'price' => isset($prices[$u->id]) ? (int) $prices[$u->id] : null,
+                'main_price' => isset($main[$u->id]) ? (int) $main[$u->id] : null,
+            ])->values(),
+        ]);
     }
 
     /**

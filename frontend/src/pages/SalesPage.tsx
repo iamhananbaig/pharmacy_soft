@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
-import { formatDateTime, formatPKR } from '@/lib/format';
+import { formatDateTime, formatPKR, billFigures } from '@/lib/format';
 import { packBreakdown } from '@/lib/qty';
 import { CameraScanButton } from '@/components/CameraScanButton';
 import { useScanListener } from '@/hooks/useScanListener';
@@ -147,14 +147,13 @@ function SaleSheet({ id, onClose, onChanged }: { id: number | null; onClose: () 
                       {' · '}{l.batches.map((b) => b.batch_no || '—').join(', ')} {l.batches[0] && <span className="whitespace-nowrap"><ExpiryText date={l.batches[0].expiry_date} /></span>}</span>
                     {l.returned_qty > 0 && <span className="block text-xs text-amber-600 dark:text-amber-400">Returned {packBreakdown(l.returned_qty, [l.unit, { name: l.base_unit ?? 'loose', multiplier: 1 }])}</span>}
                   </span>
-                  <span className="shrink-0 text-right tabular-nums">{formatPKR(l.total)}{l.cost !== null && <span className="block whitespace-nowrap text-xs text-muted-foreground">cost {formatPKR(l.cost)}</span>}</span>
+                  <span className="shrink-0 text-right tabular-nums">{formatPKR(billFigures(sale).round(l.total))}{l.cost !== null && <span className="block whitespace-nowrap text-xs text-muted-foreground">cost {formatPKR(l.cost)}</span>}</span>
                 </li>
               ))}
             </ul>
             <div className="space-y-1">
-              {sale.discount_total > 0 && <Line l="Discount" r={`${formatPKR(-(sale.discount_total))}`} />}
+              {billFigures(sale).discount > 0 && <Line l="Discount" r={formatPKR(-billFigures(sale).discount)} />}
               {sale.tax_total > 0 && <Line l="Incl. sales tax" r={formatPKR(sale.tax_total)} />}
-              {sale.rounding !== 0 && <Line l="Rounding" r={formatPKR(sale.rounding)} />}
               <Line l={<b>Total</b>} r={<b>{formatPKR(sale.total)}</b>} />
               {sale.payments.map((p) => <Line key={p.method} l={`${p.label}${p.reference ? ` (${p.reference})` : ''}`} r={formatPKR(p.amount)} />)}
               {sale.amount_received !== null && <Line l="Cash received / change" r={`${formatPKR(sale.amount_received)} / ${formatPKR(sale.change)}`} />}
