@@ -40,7 +40,7 @@ export function MobileTabBar() {
               aria-current={active ? 'page' : undefined}
             >
               <Icon className="size-6" weight={active ? 'fill' : 'regular'} />
-              {item.label}
+              {item.short ?? item.label}
             </button>
           );
         })}

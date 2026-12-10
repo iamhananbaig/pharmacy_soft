@@ -72,7 +72,11 @@ class StockMoveController extends Controller
             // Bring up to the shelf minimum (at least one pack), in whole packs, oldest first.
             $pack = $product->units->firstWhere('is_purchase_unit', true) ?? $product->units->sortByDesc('multiplier')->first();
             $mult = $pack?->multiplier ?? 1;
-            $want = $reason === 'older_in_store' ? $oldestStored->reserve_qty : max(($min ?? 0) - $shelf, $mult);
+            // An older batch waiting: bring out about what the shelf holds now (or its minimum), not
+            // the whole delivery — the newer packs on the shelf can go back to the store.
+            $want = $reason === 'older_in_store'
+                ? min($oldestStored->reserve_qty, max($min ?? 0, $shelf, $mult))
+                : max(($min ?? 0) - $shelf, $mult);
             $want = (int) (ceil($want / $mult) * $mult);
             $suggest = [];
             foreach ($bs as $b) {

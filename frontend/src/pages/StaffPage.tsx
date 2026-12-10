@@ -255,7 +255,7 @@ export function StaffPage() {
                         <div className="text-xs text-muted-foreground">{s.email}</div>
                       </TableCell>
                       <TableCell><div className="flex flex-wrap gap-1">{s.roles.length ? s.roles.map((r) => <StatusBadge key={r} status={r} />) : <StatusBadge status="none" />}</div></TableCell>
-                      <TableCell className="text-sm">{s.branches.map((b) => b.code).join(', ') || <span className="text-muted-foreground">—</span>}</TableCell>
+                      <TableCell className="text-sm">{s.roles.includes('super-admin') || s.roles.includes('admin') ? <span className="text-muted-foreground">All</span> : s.branches.map((b) => b.code).join(', ') || <span className="text-muted-foreground">—</span>}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">{s.last_login_at ? formatDateTime(s.last_login_at) : 'Never'}</TableCell>
                       <TableCell><StatusBadge status={s.is_active ? 'Active' : 'Inactive'} /></TableCell>
                       <TableCell>

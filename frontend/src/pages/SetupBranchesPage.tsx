@@ -4,6 +4,7 @@ import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
 import type { PriceList } from '@/types/catalog';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { FormField } from '@/components/FormField';
@@ -11,6 +12,7 @@ import { PageSpinner } from '@/components/PageSpinner';
 import { Tip, Wizard } from '@/components/setup/Wizard';
 import { cn } from '@/lib/utils';
 import { CheckCircle, Circle } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 interface Branch {
   id: number; code: string; name: string; address: string | null; phone: string | null; licence_no: string | null;
@@ -28,6 +30,7 @@ export function SetupBranchesPage() {
   const [lists, setLists] = useState<PriceList[]>([]);
   const [b, setB] = useState<Branch | null>(null);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState({ code: '', name: '' });
 
   const load = useCallback(() => {
     api.get<Branch[] | { data: Branch[] }>('/branches').then((r) => setBranches((Array.isArray(r.data) ? r.data : r.data.data).filter((x) => x.is_active)))
@@ -39,6 +42,24 @@ export function SetupBranchesPage() {
   }, [load]);
 
   if (!branches) return <PageSpinner />;
+
+  const addBranch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const made = (await api.post<Branch>('/branches', { code: adding.code.trim().toUpperCase(), name: adding.name.trim() })).data;
+      await reload();
+      load();
+      setAdding({ code: '', name: '' });
+      setB({ ...made, address: made.address ?? null });
+      showToast(`${made.name} added — now its details`, 'success');
+      setStep(1);
+    } catch (err) {
+      showErrorToast(err, 'Could not add the branch');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async (patch: Partial<Branch>) => {
     if (!b || !canEdit) return true;
@@ -64,7 +85,7 @@ export function SetupBranchesPage() {
     if (ok) {
       showToast(`${b!.name} set up`, 'success');
       const next = branches.find((x) => x.id !== b!.id && (!x.address || !x.phone));
-      if (next && window.confirm(`${next.name} still needs its details. Set it up now?`)) { setB(next); setStep(1); return false; }
+      if (next && await confirmDialog(`${next.name} still needs its details. Set it up now?`)) { setB(next); setStep(1); return false; }
       navigate('/setup');
     }
     return ok;
@@ -87,7 +108,14 @@ export function SetupBranchesPage() {
               </button>
             );
           })}
-          <Tip>A new branch is added in Branches (Add branch); then come back here.</Tip>
+          {branches.length === 0 && <p className="text-sm">No branches yet. Every sale, stock and cash count belongs to a branch — add the first one.</p>}
+          {canEdit && (
+            <form onSubmit={addBranch} className="flex flex-wrap items-end gap-2 rounded-xl border border-dashed p-3">
+              <FormField label="Code (on bill numbers, e.g. GUL)"><Input value={adding.code} onChange={(e) => setAdding({ ...adding, code: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '') })} maxLength={10} required className="w-36 uppercase" /></FormField>
+              <FormField label="Name"><Input value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} required minLength={2} className="w-56" /></FormField>
+              <Button type="submit" disabled={busy} variant="outline">{branches.length ? 'Add another branch' : 'Add the branch'}</Button>
+            </form>
+          )}
         </div>
       )}
 

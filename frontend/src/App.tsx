@@ -5,6 +5,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { Layout } from '@/components/Layout';
 import { Toaster } from '@/components/ui/toast';
+import { ConfirmHost } from '@/components/ConfirmHost';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { PageSpinner } from '@/components/PageSpinner';
 import { LoginPage } from '@/pages/LoginPage';
@@ -75,6 +76,7 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <Toaster>
+          <ConfirmHost />
           <ErrorBoundary>
             <Routes>
               <Route path="/login" element={<LoginPage />} />

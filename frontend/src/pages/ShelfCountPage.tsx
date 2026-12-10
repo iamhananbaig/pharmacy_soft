@@ -14,6 +14,7 @@ import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { ExpiryText } from '@/components/ExpiryText';
 import { CheckCircle, MapPin, Printer, WarningCircle } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 interface SheetBatch { id: number; batch_no: string; expiry_date: string | null; days_left: number | null; expired: boolean; expected: number; expected_shelf: number; expected_reserve: number }
 interface SheetRow {
@@ -75,7 +76,7 @@ export function ShelfCountPage() {
   const post = async () => {
     const lines = done.map(({ b }) => ({ batch_id: b.id, location: twoPlaces ? place : undefined, expected: expectedHere(b), counted: counted(b)! }));
     const missing = all.length - lines.length;
-    if (!window.confirm(`Post the count of ${lines.length} batch${lines.length === 1 ? '' : 'es'}?${missing ? `\n${missing} not counted will be left as they are.` : ''}\nDifferences become a stock adjustment in your name.`)) return;
+    if (!await confirmDialog(`Post the count of ${lines.length} batch${lines.length === 1 ? '' : 'es'}?${missing ? `\n${missing} not counted will be left as they are.` : ''}\nDifferences become a stock adjustment in your name.`)) return;
     setBusy(true);
     try {
       const r = (await api.post<CountResult>('/stock/counts', { lines, note: note.trim() || null })).data;

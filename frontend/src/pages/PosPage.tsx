@@ -19,6 +19,7 @@ import { CustomerPicker } from '@/components/sales/CustomerPicker';
 import { ItemHistorySheet } from '@/components/sales/ItemHistorySheet';
 import { cn } from '@/lib/utils';
 import { Barcode, Keyboard, MapPin, Printer, Trash, User, WarningCircle, X } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 interface Line { key: string; product: PosProduct; unitId: number; quantity: number; discount: string; batch: { id: number; label: string } | null; scannedBatchId?: number | null }
 interface Draft { ref: string; lines: Line[]; customerId: number | null; contactId: number | null; patient: string; doctor: string }
@@ -47,6 +48,12 @@ function defaultUnit(product: PosProduct): PosUnit {
  * ↑ ↓ Enter. Everything is priced by the server (quote), so totals here are what is charged.
  * The bill is kept in this browser until it's saved, and saving twice can't sell twice.
  */
+/** "Pack ×30" — tells apart two products of the same name sold in different pack sizes. */
+const packsLabel = (units: { name: string; multiplier: number }[]) => {
+  const big = [...units].sort((a, b) => b.multiplier - a.multiplier)[0];
+  return big && big.multiplier > 1 ? `${big.name} ×${big.multiplier}` : '';
+};
+
 export function PosPage() {
   const { branch, hasPermission } = useAuth();
   const canDiscount = hasPermission('sales:discount');
@@ -218,7 +225,7 @@ export function PosPage() {
       const msg = getErrorMessage(err, 'The bill was not saved');
       if (!status) {
         showToast('No connection — the bill was NOT saved. Press Pay again when back online (it will not be charged twice).', 'error');
-      } else if (status === 422 && canOverride && /limit|on hold|overdue/i.test(msg) && window.confirm(`${msg}\n\nAllow this credit sale anyway?`)) {
+      } else if (status === 422 && canOverride && /limit|on hold|overdue/i.test(msg) && await confirmDialog(`${msg}\n\nAllow this credit sale anyway?`)) {
         setBusy(false);
         await pay(true);
         return;
@@ -237,11 +244,11 @@ export function PosPage() {
 
   // Keyboard map.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = async (e: KeyboardEvent) => {
       const k = e.key;
       const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
       if (k === 'F2') { e.preventDefault(); searchInput.current?.focus(); return; }
-      if (k === 'F4') { e.preventDefault(); if (!lines.length || window.confirm('Clear this bill?')) clearBill(); return; }
+      if (k === 'F4') { e.preventDefault(); if (!lines.length || await confirmDialog('Clear this bill?')) clearBill(); return; }
       if (k === 'F8') { e.preventDefault(); setMethod('cash'); setSplit(null); receivedInput.current?.focus(); return; }
       if (k === 'F12') { e.preventDefault(); setPicking(true); return; }
       if (k === 'F3' && lines[selected]) {
@@ -307,7 +314,10 @@ export function PosPage() {
                     className={cn('flex items-center justify-between gap-3 rounded px-3 py-2 text-sm', i === activeResult && 'bg-muted', r.sellable === 0 && 'opacity-60')}>
                     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => addLine(r, chosen)}>
                       <span className="font-medium">{r.name}</span> {r.is_prescription && <StatusBadge status="Rx" variant="outline" />}
-                      <span className="block truncate text-xs text-muted-foreground">{[r.generic, r.manufacturer].filter(Boolean).join(' · ')}{r.rack && <b className="text-foreground"> · <MapPin className="inline size-3" /> {r.rack}</b>}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {r.rack && <b className="mr-1 text-foreground"><MapPin className="inline size-3" /> {r.rack}</b>}
+                        {[r.generic, r.manufacturer, packsLabel(r.units)].filter(Boolean).join(' · ')}
+                      </span>
                       <span className={cn('block text-xs', r.sellable ? 'text-muted-foreground' : 'text-destructive')}>{r.sellable ? `In stock: ${packBreakdown(r.sellable, r.units)}${r.in_reserve ? ` (${packBreakdown(r.in_reserve, r.units)} in back store)` : ''}` : 'Out of stock'}</span>
                     </button>
                     {/* Every pack with its price: click one (or ← → then Enter) to sell a whole box, a strip or loose. */}
@@ -333,10 +343,20 @@ export function PosPage() {
           {lines.length === 0 ? (
             <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 p-6 text-center text-muted-foreground">
               <Barcode className="size-10" /><div>Scan a pack or search to start a bill</div>
-              {lastSale && <div className="mt-2 text-sm">Last bill {lastSale.number} · {formatPKR(lastSale.total)}{lastSale.change ? ` · change ${formatPKR(lastSale.change)}` : ''} <Button variant="link" size="sm" onClick={reprint}><Printer className="size-4 mr-1" />Print again</Button></div>}
+              {lastSale && lastSale.change > 0 && (
+                <div className="mt-3 rounded-xl bg-accent/10 px-6 py-3 text-center">
+                  <div className="text-sm text-muted-foreground">Give change</div>
+                  <div className="text-3xl font-semibold tabular-nums">{formatPKR(lastSale.change)}</div>
+                </div>
+              )}
+              {lastSale && <div className="mt-2 text-sm">Last bill {lastSale.number} · {formatPKR(lastSale.total)} <Button variant="link" size="sm" onClick={reprint}><Printer className="size-4 mr-1" />Print again</Button></div>}
             </div>
           ) : (
-            <table className="w-full text-sm">
+            <table className="w-full table-fixed text-sm">
+              <colgroup>
+                <col className="w-8" /><col /><col className="w-32" /><col className="w-20" /><col className="w-24" />
+                {canDiscount && <col className="w-20" />}<col className="w-28" /><col className="w-11" />
+              </colgroup>
               <thead className="sticky top-0 bg-muted/80 text-xs text-muted-foreground backdrop-blur">
                 <tr><th className="w-8 p-2 text-left">#</th><th className="p-2 text-left">Medicine</th><th className="p-2 text-left">Unit</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Rate</th>{canDiscount && <th className="p-2 text-right">Disc %</th>}<th className="p-2 text-right">Amount</th><th className="w-8" /></tr>
               </thead>
@@ -356,8 +376,8 @@ export function PosPage() {
                         {lq?.warnings.map((w) => <div key={w} className={cn('text-xs', short ? 'text-destructive' : 'text-amber-600 dark:text-amber-400')}>{w}</div>)}
                       </td>
                       <td className="p-2">
-                        <NativeSelect className="h-8 w-24" value={String(l.unitId)} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, unitId: Number(e.target.value) } : x)))}>
-                          {l.product.units.map((u) => <NativeSelectOption key={u.id} value={String(u.id)}>{u.name}</NativeSelectOption>)}
+                        <NativeSelect className="h-8 w-full" value={String(l.unitId)} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, unitId: Number(e.target.value) } : x)))}>
+                          {l.product.units.map((u) => <NativeSelectOption key={u.id} value={String(u.id)}>{u.name}{u.multiplier > 1 ? ` ×${u.multiplier}` : ''}</NativeSelectOption>)}
                         </NativeSelect>
                       </td>
                       <td className="p-2 text-right"><Input className="h-8 w-16 text-right" inputMode="numeric" value={l.quantity} onFocus={(e) => e.target.select()}
@@ -365,7 +385,7 @@ export function PosPage() {
                       <td className="p-2 pt-3.5 text-right tabular-nums">{lq ? formatPKR(lq.unit_price) : '…'}</td>
                       {canDiscount && <td className="p-2 text-right"><Input className="h-8 w-14 text-right" inputMode="decimal" value={l.discount} placeholder="0" onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, discount: e.target.value } : x)))} /></td>}
                       <td className="p-2 pt-3.5 text-right font-medium tabular-nums">{lq ? formatPKR(lq.total) : '…'}</td>
-                      <td className="p-1"><Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); removeLine(i); }} aria-label="Remove line"><Trash className="size-4" /></Button></td>
+                      <td className="p-2 pl-0"><Button variant="ghost" size="icon" className="size-8" onClick={(e) => { e.stopPropagation(); removeLine(i); }} aria-label="Remove line"><Trash className="size-4" /></Button></td>
                     </tr>
                   );
                 })}
@@ -405,7 +425,7 @@ export function PosPage() {
 
         <div className="space-y-1 rounded-xl border bg-card p-3 text-sm">
           <Row label={`Items (${lines.length})`} value={formatPKR(quote?.subtotal ?? 0)} />
-          {(quote?.discount_total ?? 0) > 0 && <Row label="Discount" value={`− ${formatPKR(quote!.discount_total)}`} />}
+          {(quote?.discount_total ?? 0) > 0 && <Row label="Discount" value={`${formatPKR(-(quote!.discount_total))}`} />}
           {(quote?.tax_total ?? 0) > 0 && <Row label="Incl. sales tax" value={formatPKR(quote!.tax_total)} muted />}
           {(quote?.rounding ?? 0) !== 0 && <Row label="Rounding" value={`${quote!.rounding > 0 ? '+' : '−'} ${formatPKR(Math.abs(quote!.rounding))}`} muted />}
           <div className="flex items-baseline justify-between border-t pt-2"><span className="font-medium">Total</span><span className="text-3xl font-bold tabular-nums">{formatPKR(total)}</span></div>
@@ -459,7 +479,7 @@ export function PosPage() {
             {busy ? 'Saving…' : `Pay ${formatPKR(total)}`} <Kbd className="ml-2">Ctrl S</Kbd>
           </Button>
           <div className="flex justify-between text-xs text-muted-foreground">
-            <button type="button" className="underline" onClick={() => { if (!lines.length || window.confirm('Clear this bill?')) clearBill(); }}>New bill (F4)</button>
+            <button type="button" className="underline" onClick={async () => { if (!lines.length || await confirmDialog('Clear this bill?')) clearBill(); }}>New bill (F4)</button>
             {lastSale && <button type="button" className="underline" onClick={reprint}>Reprint {lastSale.number} (Ctrl P)</button>}
           </div>
         </div>

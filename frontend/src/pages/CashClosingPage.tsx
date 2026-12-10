@@ -49,11 +49,11 @@ export function CashClosingPage() {
             <div key={d.user_id} className="space-y-1 rounded-xl border bg-card p-4 text-sm">
               <div className="flex items-center justify-between"><span className="font-semibold">{d.name}</span>{d.closing ? <StatusBadge status="Closed" /> : <StatusBadge status="Open" variant="outline" />}</div>
               <R l={`Bills (${d.sales_count})`} r={formatPKR(d.gross_amount - d.voided_amount)} />
-              {d.voided_count > 0 && <R l={`Voided (${d.voided_count})`} r={`− ${formatPKR(d.voided_amount)}`} muted />}
+              {d.voided_count > 0 && <R l={`Voided (${d.voided_count})`} r={`${formatPKR(-(d.voided_amount))}`} muted />}
               {d.non_cash.map((m) => <R key={m.method} l={`${m.label} (not in drawer)`} r={formatPKR(m.amount)} muted />)}
               {d.credit_amount > 0 && <R l="On account (not in drawer)" r={formatPKR(d.credit_amount)} muted />}
               <R l="Cash sales" r={formatPKR(d.cash_sales)} />
-              {d.refunds > 0 && <R l="Cash refunds" r={`− ${formatPKR(d.refunds)}`} />}
+              {d.refunds > 0 && <R l="Cash refunds" r={`${formatPKR(-(d.refunds))}`} />}
               {d.receipts > 0 && <R l="Cash received on accounts" r={`+ ${formatPKR(d.receipts)}`} />}
               <div className="border-t pt-1"><R l={<b>Cash expected</b>} r={<b>{formatPKR(d.expected_cash)}</b>} /></div>
               {d.pending_voids > 0 && <p className="text-xs text-destructive">{d.pending_voids} void request(s) waiting — settle them before closing.</p>}

@@ -23,6 +23,7 @@ import { EditCell } from '@/components/purchasing/EditCell';
 import { expiryInput, rupeeText } from '@/lib/purchasing';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Barcode, MapPin, CheckCircle, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
+import { confirmDialog, promptDialog } from '@/components/ConfirmHost';
 
 /** Barcode digits, a GS1 string or a product code — looked up exactly; anything else is a name search. */
 const looksLikeCode = (q: string) => /^\d{6,}$/.test(q) || q.startsWith('(') || q.startsWith(']') || q.includes('\x1D') || /^P\d{3,}$/i.test(q);
@@ -117,9 +118,9 @@ export function GrnPage() {
   const act = async (action: 'post' | 'delete' | 'reverse') => {
     let reason = '';
     if (action === 'reverse') {
-      reason = window.prompt('Reverse this GRN? Its stock comes back out and the amount owed is cancelled.\n\nReason:')?.trim() ?? '';
+      reason = (await promptDialog('Reverse this GRN? Its stock comes back out and the amount owed is cancelled.\n\nReason:'))?.trim() ?? '';
       if (reason.length < 3) return;
-    } else if (!window.confirm(action === 'post'
+    } else if (!await confirmDialog(action === 'post'
       ? `Post ${grn.number} into stock? ${grn.lines.length} lines, ${formatPKR(grn.total)} owed to ${grn.supplier.name}.`
       : 'Delete this draft? Its lines are thrown away.')) return;
     setBusy(true);
@@ -273,7 +274,7 @@ export function GrnPage() {
         </div>
         <div className="w-full max-w-sm space-y-2 rounded-xl border bg-card p-3 text-sm">
           <Row label={`Items (${grn.lines.length})`} value={formatPKR(grn.subtotal)} />
-          <Row label="Invoice discount" value={draft ? <MoneyInput value={grn.discount} onSave={(v) => updateHeader({ discount: v })} /> : `− ${formatPKR(grn.discount)}`} />
+          <Row label="Invoice discount" value={draft ? <MoneyInput value={grn.discount} onSave={(v) => updateHeader({ discount: v })} /> : `${formatPKR(-(grn.discount))}`} />
           <Row label="Advance tax / other" hint="Owed to the supplier, not part of stock cost" value={draft ? <MoneyInput value={grn.other_charges} onSave={(v) => updateHeader({ other_charges: v })} /> : formatPKR(grn.other_charges)} />
           <div className="border-t pt-2"><Row label={<b>Total payable</b>} value={<b className="text-base">{formatPKR(grn.total)}</b>} /></div>
           {draft && (

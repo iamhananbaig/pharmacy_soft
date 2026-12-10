@@ -389,7 +389,7 @@ credit), amount, reference`.
 ## sale_returns · sale_return_items
 `sale_returns`: `branch_id, sale_id (RESTRICT), number (RET-…), client_ref (unique per
 branch), reason, refund_method, total, user_id, timestamps`. Items: `sale_return_id,
-sale_item_id, base_qty, amount`. Stock goes back with `sale-return` movements.
+sale_item_id, base_qty, amount`. Stock goes back with `sale-return` movements. `rounding` (signed paisa): a cash refund is paid in whole rupees when bills are rounded — `total` is what was paid out, the items keep the exact amounts.
 
 ## void_requests
 `sale_id, requested_by, reason, status (pending · approved · rejected), reviewed_by,

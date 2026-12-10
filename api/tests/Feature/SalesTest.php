@@ -205,6 +205,27 @@ class SalesTest extends TestCase
         $this->postJson("/api/v1/sales/{$sale->json('id')}/void-requests", ['reason' => 'Mistake'], $this->br1())->assertStatus(422);
     }
 
+    public function test_short_list_suggests_fast_sellers_without_a_minimum_level(): void
+    {
+        $this->getJson('/api/v1/purchasing/suggestions', $this->br1())->assertOk()->assertJsonCount(0, 'items');
+        // 330 of 350 tablets sold in a month: 20 left is under two weeks of sales.
+        $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 3], ['product_unit_id' => $this->units['Strip'], 'quantity' => 3]])->assertCreated();
+        $res = $this->getJson('/api/v1/purchasing/suggestions', $this->br1())->assertOk()->assertJsonCount(1, 'items');
+        $this->assertSame(['selling', 330, 310, 4], [$res->json('items.0.reason'), $res->json('items.0.sold_30d'), $res->json('items.0.need'), $res->json('items.0.quantity')]);
+    }
+
+    public function test_a_cash_refund_is_rounded_to_the_rupee(): void
+    {
+        // 7 tablets at Rs 3.30 = Rs 23.10, paid Rs 23 after rounding.
+        $sale = $this->sell([['product_unit_id' => $this->units['Tablet'], 'quantity' => 7]])->assertCreated()->assertJsonPath('total', 2300);
+        // 3 back: Rs 9.90 → Rs 10 in cash; the report keeps 9.90 and the 10 paisa as rounding.
+        $this->postJson("/api/v1/sales/{$sale->json('id')}/returns", ['refund_method' => 'cash', 'items' => [['sale_item_id' => $sale->json('lines.0.id'), 'base_qty' => 3]]], $this->br1())
+            ->assertCreated()->assertJsonPath('total', 1000);
+        $day = $this->getJson('/api/v1/reports/day-end', $this->br1())->assertOk();
+        $this->assertSame([990, -20], [$day->json('sales.returns'), $day->json('sales.rounding')]);
+        $this->assertSame(2300 - 1000, $day->json('cash.expected'));
+    }
+
     public function test_void_request_is_approved_by_a_manager_and_puts_everything_back(): void
     {
         $cashier = $this->makeUser(['cashier'], ['BR1']);

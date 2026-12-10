@@ -100,9 +100,10 @@ class BackStoreTest extends TestCase
         $this->assertSame(0, $this->batch('NEW')->reserve_qty);
         $grn = $this->receive(2, 'OLD', '06/2028');
 
-        // The older batch sits in the back store while the shelf has the newer one.
+        // The older batch sits in the back store while the shelf has the newer one: bring out a
+        // shelf's worth (the 1 box the shelf holds), not the whole delivery.
         $refill = $this->getJson('/api/v1/stock/refill', $this->br1())->assertOk();
-        $this->assertSame(['older_in_store', [['batch_id' => $this->batch('OLD')->id, 'qty' => 200]]], [$refill->json('0.reason'), $refill->json('0.suggest')]);
+        $this->assertSame(['older_in_store', [['batch_id' => $this->batch('OLD')->id, 'qty' => 100]]], [$refill->json('0.reason'), $refill->json('0.suggest')]);
 
         // Moving it doesn't stop the GRN being reversed; the reversal takes it from wherever it is.
         $this->postJson('/api/v1/stock/moves', ['to' => 'shelf', 'items' => [['batch_id' => $this->batch('OLD')->id, 'qty' => 50]]], $this->br1())->assertOk();

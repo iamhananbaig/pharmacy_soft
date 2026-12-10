@@ -27,7 +27,7 @@ export interface SaleSummary {
   items: number; total: number; credit_amount: number; payment: string; voided_at: string | null; has_returns: boolean;
 }
 export interface SaleLine {
-  id: number; product: { id: number; code: string; name: string }; unit: { id: number; name: string; multiplier: number };
+  id: number; product: { id: number; code: string; name: string }; unit: { id: number; name: string; multiplier: number }; base_unit?: string;
   quantity: number; base_qty: number; returned_qty: number; unit_price: number; price_source: string;
   discount_percent: number; discount_amount: number; tax_amount: number; total: number; cost: number | null; above_mrp: boolean;
   batches: { batch_no: string; expiry_date: string | null; qty: number; returned_qty: number }[];

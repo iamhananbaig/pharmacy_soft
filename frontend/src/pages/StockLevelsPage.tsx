@@ -57,9 +57,15 @@ export function StockLevelsPage() {
     }
   }, [page, status, search, branch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
-  useEffect(() => { setPage(1); setEdits({}); }, [search, status, branch?.id]);
+  // Unsaved edits are kept per product, so searching or paging doesn't lose them; a branch switch does.
+  useEffect(() => { setPage(1); }, [search, status, branch?.id]);
+  useEffect(() => { setEdits({}); }, [branch?.id]);
 
-  const value = (r: StockRow): Edit => edits[r.product_id] ?? { min: r.min_stock ? String(r.min_stock) : '', max: r.max_stock === null ? '' : String(r.max_stock), rack: r.rack ?? '', shelf: r.shelf_min === null ? '' : String(r.shelf_min) };
+  // Levels are typed in the pack you buy (Box, Pack…) — shops think in packs — and stored in base units.
+  const packOf = (r: StockRow) => r.units.find((u) => u.is_purchase_unit) ?? [...r.units].sort((a, b) => b.multiplier - a.multiplier)[0];
+  const per = (r: StockRow) => packOf(r)?.multiplier ?? 1;
+  const inPacks = (base: number, r: StockRow) => String(Math.round((base / per(r)) * 100) / 100);
+  const value = (r: StockRow): Edit => edits[r.product_id] ?? { min: r.min_stock ? inPacks(r.min_stock, r) : '', max: r.max_stock === null ? '' : inPacks(r.max_stock, r), rack: r.rack ?? '', shelf: r.shelf_min === null ? '' : inPacks(r.shelf_min, r) };
   const twoPlaces = !!branch?.has_back_store;
   const set = (r: StockRow, patch: Partial<Edit>) => setEdits((e) => ({ ...e, [r.product_id]: { ...value(r), ...patch } }));
 
@@ -67,7 +73,7 @@ export function StockLevelsPage() {
     setSaving(true);
     try {
       const items = Object.entries(edits).map(([id, e]) => ({ product_id: Number(id), min_stock: Number(e.min) || 0, max_stock: e.max === '' ? null : Number(e.max), rack: e.rack.trim() || null, ...(twoPlaces && { shelf_min: e.shelf === '' ? null : Number(e.shelf) }) }));
-      const r = await api.put<{ changed: number }>('/stock/levels', { items });
+      const r = await api.put<{ changed: number }>('/stock/levels', { in_purchase_units: true, items });
       showToast(`${r.data.changed} product(s) updated`, 'success');
       setEdits({});
       load();
@@ -121,11 +127,11 @@ export function StockLevelsPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
-      <PageHeader title="Stock levels" description={`Minimum and maximum stock for ${branch?.name ?? 'this branch'}. At or below the minimum, a product shows as low stock.`}
+      <PageHeader title="Stock levels" description={`Minimum and maximum stock for ${branch?.name ?? 'this branch'}. In the pack you buy. At or below the minimum, a product shows as low stock and goes on the short list.`}
         action={<label className={cn(buttonVariants({ variant: 'outline' }), 'cursor-pointer')}><FileArrowUp className="size-4 sm:mr-1" /><span className="hidden sm:inline">Import from Excel</span>
           <input type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => { if (e.target.files?.[0]) openFile(e.target.files[0]); e.target.value = ''; }} /></label>} />
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex-1 min-w-48"><SearchInput value={search} onChange={(v) => { if (!dirty || window.confirm('Discard unsaved changes?')) setSearch(v); }} placeholder="Product…" /></div>
+        <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="Product…" /></div>
         <FilterSelect label="Products" value={status} onChange={setStatus} options={[{ value: 'in_stock', label: 'In stock' }, { value: 'low', label: 'Low stock' }, { value: 'out', label: 'Out of stock' }]} />
         {dirty > 0 && <Button onClick={save} disabled={saving} className="bg-accent hover:bg-accent/90 text-accent-foreground"><FloppyDisk className="size-4 mr-1" />Save {dirty}</Button>}
       </div>
@@ -143,21 +149,21 @@ export function StockLevelsPage() {
                 const unit = r.units.slice().sort((a, b) => a.multiplier - b.multiplier)[0]?.name;
                 return (
                   <TableRow key={r.product_id}>
-                    <TableCell><div className="text-sm font-medium">{r.name}</div><div className="text-xs text-muted-foreground">{r.code} · in {unit}s</div></TableCell>
+                    <TableCell><div className="text-sm font-medium">{r.name}</div><div className="text-xs text-muted-foreground">{r.code} · levels in {packOf(r)?.name ?? unit}s</div></TableCell>
                     <TableCell className={cn('text-sm', r.status === 'low' && 'text-amber-600 dark:text-amber-400', r.status === 'out' && 'text-destructive')}>{qtyText(r.sellable, r.units)}{r.in_reserve > 0 && <div className="text-xs text-muted-foreground">{packBreakdown(r.in_reserve, r.units)} in back store</div>}</TableCell>
                     <TableCell>
                       <Input type="number" min={0} value={v.min} onChange={(e) => set(r, { min: e.target.value })} className={cn(changed && 'border-accent')} />
-                      {Number(v.min) > 0 && <div className="text-[10px] text-muted-foreground mt-0.5">{packBreakdown(Number(v.min), r.units)}</div>}
+                      {Number(v.min) > 0 && per(r) > 1 && <div className="text-[10px] text-muted-foreground mt-0.5">{packBreakdown(Math.round(Number(v.min) * per(r)), r.units)} = {Math.round(Number(v.min) * per(r))} {unit}s</div>}
                     </TableCell>
                     <TableCell>
                       <Input type="number" min={0} value={v.max} onChange={(e) => set(r, { max: e.target.value })} className={cn(changed && 'border-accent')} />
-                      {Number(v.max) > 0 && <div className="text-[10px] text-muted-foreground mt-0.5">{packBreakdown(Number(v.max), r.units)}</div>}
+                      {Number(v.max) > 0 && per(r) > 1 && <div className="text-[10px] text-muted-foreground mt-0.5">= {Math.round(Number(v.max) * per(r))} {unit}s</div>}
                     </TableCell>
                     <TableCell><Input value={v.rack} maxLength={30} onChange={(e) => set(r, { rack: e.target.value })} className={cn(changed && 'border-accent')} /></TableCell>
                     {twoPlaces && (
                       <TableCell>
                         <Input type="number" min={0} value={v.shelf} onChange={(e) => set(r, { shelf: e.target.value })} className={cn(changed && 'border-accent')} />
-                        {Number(v.shelf) > 0 && <div className="text-[10px] text-muted-foreground mt-0.5">{packBreakdown(Number(v.shelf), r.units)}</div>}
+                        {Number(v.shelf) > 0 && per(r) > 1 && <div className="text-[10px] text-muted-foreground mt-0.5">= {Math.round(Number(v.shelf) * per(r))} {unit}s</div>}
                       </TableCell>
                     )}
                   </TableRow>
@@ -165,7 +171,7 @@ export function StockLevelsPage() {
               })}
             </TableBody>
           </Table>
-          {data && <Pager page={data.current_page} lastPage={data.last_page} total={data.total} onChange={(p) => { if (!dirty || window.confirm('Discard unsaved changes?')) { setEdits({}); setPage(p); } }} />}
+          {data && <Pager page={data.current_page} lastPage={data.last_page} total={data.total} onChange={setPage} />}
         </>
       )}
 

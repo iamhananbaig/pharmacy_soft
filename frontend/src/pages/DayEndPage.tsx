@@ -114,8 +114,8 @@ function DayView({ d }: { d: DayEnd }) {
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <Section title="Sales">
           <Row l="Gross (before discount)" r={formatPKR(s.gross)} />
-          {s.discount > 0 && <Row l="Discounts" r={`− ${formatPKR(s.discount)}`} />}
-          {s.returns > 0 && <Row l={`Returns (${s.returns_count})`} r={`− ${formatPKR(s.returns)}`} />}
+          {s.discount > 0 && <Row l="Discounts" r={`${formatPKR(-(s.discount))}`} />}
+          {s.returns > 0 && <Row l={`Returns (${s.returns_count})`} r={`${formatPKR(-(s.returns))}`} />}
           <Row l={<b>Net sales</b>} r={<b>{formatPKR(s.net)}</b>} line />
           {s.rounding !== 0 && <Row l="Bill rounding" r={formatPKR(s.rounding)} muted />}
           {s.credit > 0 && <Row l="Sold on account" r={formatPKR(s.credit)} muted />}
@@ -150,7 +150,7 @@ function DayView({ d }: { d: DayEnd }) {
         {d.purchases && (
           <Section title="Purchasing">
             <Row l={`Goods received (${d.purchases.received_count})`} r={formatPKR(d.purchases.received_amount)} />
-            {d.purchases.reversed_count > 0 && <Row l={`Reversed (${d.purchases.reversed_count})`} r={`− ${formatPKR(d.purchases.reversed_amount)}`} />}
+            {d.purchases.reversed_count > 0 && <Row l={`Reversed (${d.purchases.reversed_count})`} r={`${formatPKR(-(d.purchases.reversed_amount))}`} />}
             <Row l={`Paid to suppliers (${d.purchases.supplier_payments_count})`} r={formatPKR(d.purchases.supplier_payments)} />
             {d.purchases.supplier_payments_cash > 0 && <Row l="of which cash" r={formatPKR(d.purchases.supplier_payments_cash)} muted />}
           </Section>
@@ -160,7 +160,7 @@ function DayView({ d }: { d: DayEnd }) {
           <Section title="Stock corrections">
             {d.stock.adjustments === 0 ? <p className="text-muted-foreground">None.</p> : <>
               <Row l={`Corrections (${d.stock.adjustments})`} r="" />
-              {d.stock.lost_value > 0 && <Row l="Lost, damaged, expired (at cost)" r={`− ${formatPKR(d.stock.lost_value)}`} />}
+              {d.stock.lost_value > 0 && <Row l="Lost, damaged, expired (at cost)" r={`${formatPKR(-(d.stock.lost_value))}`} />}
               {d.stock.written_off > 0 && <Row l="of which expired" r={formatPKR(d.stock.written_off)} muted />}
               {d.stock.found_value > 0 && <Row l="Found (at cost)" r={`+ ${formatPKR(d.stock.found_value)}`} />}
             </>}

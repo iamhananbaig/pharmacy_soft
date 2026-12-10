@@ -35,7 +35,7 @@ export function SetupShopPage() {
       setReceipt(r.data.receipt as unknown as ReceiptSettings);
     }).catch((err) => showErrorToast(err, 'Failed to load settings'));
   }, []);
-  const bytes = useMemo(() => (receipt && general ? encodeReceipt(sampleReceipt(receipt, general.pharmacy_name)) : null), [receipt, general]);
+  const bytes = useMemo(() => (receipt && general ? encodeReceipt(sampleReceipt(receipt, general.pharmacy_name, sales?.invoice_prefix)) : null), [receipt, general, sales?.invoice_prefix]);
 
   if (!general || !sales || !receipt) return <PageSpinner />;
 
@@ -98,16 +98,16 @@ export function SetupShopPage() {
             <Input className="max-w-40 uppercase" maxLength={10} value={sales.invoice_prefix} onChange={(e) => setSales({ ...sales, invoice_prefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
           </FormField>
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Highest discount % a cashier may give"><Input type="number" min={0} max={100} value={sales.max_discount_percent} onChange={(e) => setSales({ ...sales, max_discount_percent: Number(e.target.value) })} /></FormField>
+            <FormField label="Highest discount % staff may give without a manager"><Input type="number" min={0} max={100} value={sales.max_discount_percent} onChange={(e) => setSales({ ...sales, max_discount_percent: Number(e.target.value) })} /></FormField>
             <FormField label="Selling above the printed MRP">
               <NativeSelect className="w-full" value={sales.above_mrp} onChange={(e) => setSales({ ...sales, above_mrp: e.target.value })}>
-                <NativeSelectOption value="block">Block it (recommended)</NativeSelectOption>
-                <NativeSelectOption value="warn">Warn, but allow</NativeSelectOption>
+                <NativeSelectOption value="warn">Warn, allow and flag it (recommended)</NativeSelectOption>
+                <NativeSelectOption value="block">Block the sale</NativeSelectOption>
               </NativeSelect>
             </FormField>
           </div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={sales.round_to_rupee} onChange={(e) => setSales({ ...sales, round_to_rupee: e.target.checked })} />Round bills to the whole rupee (loose tablets make paisa)</label>
-          <Tip>Bigger discounts need a manager: give the “discount override” permission to their role in Roles & Permissions.</Tip>
+          <Tip>Who may discount at all is set by role: pharmacists and managers can, cashiers can't (give their role the “discounts” permission in Roles & Permissions if they should). Above this limit, only roles with “discount override” can go higher.</Tip>
         </div>
       )}
 

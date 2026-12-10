@@ -24,12 +24,16 @@ final class Sequence
         });
     }
 
-    /** Next number of a branch document, e.g. `GRN-BR1-00042` (one counter per prefix and branch). */
+    /**
+     * Next number of a branch document, laid out like a bill: `GRN-BR1-2612-7` — prefix, branch
+     * code, year + month, then a counter per prefix and branch that restarts each month.
+     */
     public static function document(string $prefix, Branch $branch): string
     {
-        $n = self::next(strtolower($prefix).'.'.$branch->id);
+        $month = now()->format('ym');
+        $n = self::next(strtolower($prefix).".{$branch->id}.{$month}");
 
-        return sprintf('%s-%s-%05d', $prefix, $branch->code, $n);
+        return "{$prefix}-{$branch->code}-{$month}-{$n}";
     }
 
     /**

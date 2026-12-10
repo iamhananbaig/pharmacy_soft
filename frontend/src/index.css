@@ -61,7 +61,7 @@
     --secondary-foreground: oklch(0.21 0.006 285.885);
     --muted: oklch(0.967 0.001 286.375);
     --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.596 0.145 163);
+    --accent: oklch(0.53 0.13 163); /* emerald ~700: white text on it passes AA (≈5.4:1) */
     --accent-foreground: oklch(0.985 0 0);
     --destructive: oklch(0.577 0.245 27.325);
     --border: oklch(0.922 0 0);

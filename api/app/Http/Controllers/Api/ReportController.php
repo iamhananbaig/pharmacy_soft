@@ -60,6 +60,10 @@ class ReportController extends Controller
             'daily' => $this->reports->salesBy('day', $ids, $today->copy()->subDays(29)->toDateString(), $t, $cost),
             'top_products' => $this->reports->salesBy('product', $ids, $monthStart, $t, $cost)->take(8)->values(),
             'payments_today' => $this->reports->payments($ids, $t, $t)->map(fn ($p) => [...$p, 'label' => PaymentMethods::label($p['method'])]),
+            // Money customers paid on their accounts today (not a sale, but it is taken).
+            'receipts_today' => DB::table('customer_payments')->whereIn('branch_id', $ids)->whereNull('voided_at')->whereDate('created_at', $t)
+                ->groupBy('method')->selectRaw('method, SUM(amount) as amount')->get()
+                ->map(fn ($r) => ['method' => $r->method, 'label' => PaymentMethods::label($r->method), 'amount' => (int) $r->amount])->values(),
             'branches' => $branches->count() > 1 ? $branches->map(fn (Branch $b) => [
                 'id' => $b->id, 'code' => $b->code, 'name' => $b->name,
                 'today' => $this->reports->salesSummary([$b->id], $t, $t, $cost)['net'],

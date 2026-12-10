@@ -60,6 +60,8 @@ export interface Suggestion {
   product_id: number; code: string; name: string;
   units: (UnitRef & { is_purchase_unit: boolean })[];
   sellable: number; on_order: number; min_stock: number; max_stock: number | null; need: number;
+  /** min_level = at or below its minimum; selling = no level set, but stock runs out within two weeks. */
+  reason?: 'min_level' | 'selling'; sold_30d?: number | null;
   product_unit_id: number; quantity: number;
   supplier: { id: number; name: string } | null;
   unit_cost: number | null;

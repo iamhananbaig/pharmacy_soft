@@ -220,6 +220,7 @@ class StockImportService
                 $product = $matches->first();
             } elseif ($matches->count() > 1) {
                 $problems['product'] = "Several products match “{$name}”: ".$matches->map(fn ($p) => "{$p->code} ({$this->packs($p)})")->implode(', ').'. Pick one, or use the code.';
+                $problems['candidates'] = $matches->pluck('id')->all();
             } else {
                 $problems['product'] = 'Unknown product “'.trim($name.' '.$text('strength', 50)).'”.'.$this->suggest($name);
             }

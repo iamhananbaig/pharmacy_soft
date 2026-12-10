@@ -143,6 +143,7 @@ export function BranchesPage() {
                 {b.opening_date && <div>{b.opening_date > today() ? 'Opens' : 'Opened'} {fmtDate(b.opening_date)}</div>}
                 {b.phone && <div>{b.phone}</div>}
                 {b.licence_no && <div>Licence {b.licence_no}</div>}
+                {b.has_back_store && <div>Has a back store</div>}
                 {b.price_list_id && <div>Prices: {priceLists.find((l) => l.id === b.price_list_id)?.name ?? 'override list'}</div>}
               </div>
             </li>
@@ -155,7 +156,7 @@ export function BranchesPage() {
           <DialogHeader><DialogTitle>{editing === 'new' ? 'Add branch' : 'Edit branch'}</DialogTitle></DialogHeader>
           <form onSubmit={save} className="space-y-4">
             <div className="grid grid-cols-3 gap-3">
-              <FormField label="Code" required>
+              <FormField label="Code (capitals, digits, hyphen; on bill numbers)" required>
                 <Input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} maxLength={10} pattern="[A-Z0-9\-]+" required autoFocus />
               </FormField>
               <div className="col-span-2">

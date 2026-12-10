@@ -14,6 +14,7 @@ import { CameraScanButton } from '@/components/CameraScanButton';
 import { Tip, Wizard } from '@/components/setup/Wizard';
 import { cn } from '@/lib/utils';
 import { CheckCircle, Printer, WarningCircle } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 const STEPS = ['Receipt printer', 'Barcode scanner', 'Camera (optional)'];
 
@@ -30,6 +31,7 @@ export function SetupTillPage() {
   const [setup, setSetup] = useState<TillSetup>(getTillSetup());
   const [receipt, setReceipt] = useState<ReceiptSettings | null>(null);
   const [name, setName] = useState('');
+  const [prefix, setPrefix] = useState('');
   const [printed, setPrinted] = useState(false);
   const { state, name: printerName } = usePrinterStatus();
   const [scan, setScan] = useState<ScanTest | null>(null);
@@ -38,7 +40,8 @@ export function SetupTillPage() {
   const keys = useRef<number[]>([]);
 
   useEffect(() => {
-    api.get<{ receipt: ReceiptSettings }>('/settings/till').then((r) => setReceipt(r.data.receipt)).catch(() => undefined);
+    api.get<{ receipt: ReceiptSettings; sales: { invoice_prefix: string } }>('/settings/till')
+      .then((r) => { setReceipt(r.data.receipt); setPrefix(r.data.sales.invoice_prefix); }).catch(() => undefined);
     api.get<Record<string, { pharmacy_name?: string }>>('/settings').then((r) => setName(r.data.general?.pharmacy_name ?? '')).catch(() => undefined);
   }, []);
   useEffect(() => { if (step === 1) box.current?.focus(); }, [step]);
@@ -48,7 +51,7 @@ export function SetupTillPage() {
   const testPrint = async () => {
     if (!receipt) return;
     try {
-      await printReceipt(sampleReceipt(receipt, name));
+      await printReceipt(sampleReceipt(receipt, name, prefix));
       setPrinted(true);
     } catch (err) {
       showErrorToast(err, 'Test print failed');
@@ -72,9 +75,9 @@ export function SetupTillPage() {
     if (gapMs < 40) update({ scanner: true });
   };
 
-  const onNext = () => {
+  const onNext = async () => {
     if (step === 0 && !setup.printed) {
-      return window.confirm('The test receipt hasn’t been confirmed. Carry on without a working printer?');
+      return await confirmDialog('The test receipt hasn’t been confirmed. Carry on without a working printer?');
     }
     if (step === STEPS.length - 1) {
       update({ done_at: new Date().toISOString() });

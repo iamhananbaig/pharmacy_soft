@@ -25,6 +25,7 @@ import { ExpiryText } from '@/components/ExpiryText';
 import { ReceiptDialog } from '@/components/sales/ReceiptDialog';
 import { cn } from '@/lib/utils';
 import { ArrowUUpLeft, Printer, Prohibit } from '@phosphor-icons/react';
+import { promptDialog } from '@/components/ConfirmHost';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 
@@ -68,7 +69,7 @@ export function SalesPage() {
         <>
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Customer / patient</TableHead><TableHead>Items</TableHead><TableHead>Paid by</TableHead><TableHead className="text-right">Total</TableHead><TableHead>Cashier</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Customer / patient</TableHead><TableHead>Items</TableHead><TableHead>Paid by</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="pl-6">Cashier</TableHead></TableRow></TableHeader>
               <TableBody>
                 {data.data.map((s) => (
                   <TableRow key={s.id} className={cn('cursor-pointer', s.voided_at && 'opacity-60')} onClick={() => setOpenId(s.id)}>
@@ -79,7 +80,7 @@ export function SalesPage() {
                     <TableCell className="text-right tabular-nums">{formatPKR(s.total)}
                       {s.voided_at && <div><StatusBadge status="Voided" variant="destructive" /></div>}
                       {s.has_returns && !s.voided_at && <div><StatusBadge status="Returns" variant="outline" /></div>}</TableCell>
-                    <TableCell className="text-sm">{s.cashier}</TableCell>
+                    <TableCell className="pl-6 text-sm">{s.cashier}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -107,7 +108,7 @@ function SaleSheet({ id, onClose, onChanged }: { id: number | null; onClose: () 
 
   const requestVoid = async () => {
     if (!sale) return;
-    const reason = window.prompt(`Void ${sale.number} (${formatPKR(sale.total)})? Everything goes back into stock.\n\nReason:`)?.trim();
+    const reason = (await promptDialog(`Void ${sale.number} (${formatPKR(sale.total)})? Everything goes back into stock.\n\nReason:`))?.trim();
     if (!reason || reason.length < 3) return;
     try {
       const r = await api.post<{ status: string; sale: Sale }>(`/sales/${sale.id}/void-requests`, { reason });
@@ -140,18 +141,18 @@ function SaleSheet({ id, onClose, onChanged }: { id: number | null; onClose: () 
             <ul className="divide-y rounded-lg border">
               {sale.lines.map((l) => (
                 <li key={l.id} className="flex justify-between gap-2 px-3 py-2">
-                  <span>
+                  <span className="min-w-0">
                     <span className="font-medium">{l.product.name}</span>{l.above_mrp && <StatusBadge status="Above MRP" variant="outline" className="ml-1" />}
                     <span className="block text-xs text-muted-foreground">{l.quantity} {l.unit.name} × {formatPKR(l.unit_price)}{l.discount_percent ? ` −${l.discount_percent}%` : ''}
-                      {' · '}{l.batches.map((b) => b.batch_no || '—').join(', ')} {l.batches[0] && <ExpiryText date={l.batches[0].expiry_date} />}</span>
-                    {l.returned_qty > 0 && <span className="block text-xs text-amber-600 dark:text-amber-400">Returned {packBreakdown(l.returned_qty, [l.unit, { name: 'loose', multiplier: 1 }])}</span>}
+                      {' · '}{l.batches.map((b) => b.batch_no || '—').join(', ')} {l.batches[0] && <span className="whitespace-nowrap"><ExpiryText date={l.batches[0].expiry_date} /></span>}</span>
+                    {l.returned_qty > 0 && <span className="block text-xs text-amber-600 dark:text-amber-400">Returned {packBreakdown(l.returned_qty, [l.unit, { name: l.base_unit ?? 'loose', multiplier: 1 }])}</span>}
                   </span>
-                  <span className="text-right tabular-nums">{formatPKR(l.total)}{l.cost !== null && <span className="block text-xs text-muted-foreground">cost {formatPKR(l.cost)}</span>}</span>
+                  <span className="shrink-0 text-right tabular-nums">{formatPKR(l.total)}{l.cost !== null && <span className="block whitespace-nowrap text-xs text-muted-foreground">cost {formatPKR(l.cost)}</span>}</span>
                 </li>
               ))}
             </ul>
             <div className="space-y-1">
-              {sale.discount_total > 0 && <Line l="Discount" r={`− ${formatPKR(sale.discount_total)}`} />}
+              {sale.discount_total > 0 && <Line l="Discount" r={`${formatPKR(-(sale.discount_total))}`} />}
               {sale.tax_total > 0 && <Line l="Incl. sales tax" r={formatPKR(sale.tax_total)} />}
               {sale.rounding !== 0 && <Line l="Rounding" r={formatPKR(sale.rounding)} />}
               <Line l={<b>Total</b>} r={<b>{formatPKR(sale.total)}</b>} />
@@ -217,16 +218,18 @@ function ReturnDialog({ sale, open, onClose, onDone }: { sale: Sale; open: boole
         <ul className="space-y-2 text-sm">
           {items.map(({ line: l, open: left, base }) => (
             <li key={l.id} className={cn('flex items-center justify-between gap-2', left === 0 && 'opacity-50')}>
-              <span className="min-w-0">{l.product.name}<span className="block text-xs text-muted-foreground">can return {packBreakdown(left, l.unit.multiplier > 1 ? [l.unit, { name: 'loose', multiplier: 1 }] : [l.unit])}</span></span>
+              <span className="min-w-0">{l.product.name}<span className="block text-xs text-muted-foreground">can return {packBreakdown(left, l.unit.multiplier > 1 ? [l.unit, { name: l.base_unit ?? 'loose', multiplier: 1 }] : [l.unit])}</span></span>
               <span className="flex shrink-0 gap-1">
                 <Input className={cn('h-8 w-16 text-right', base > left && 'border-destructive')} inputMode="numeric" disabled={left === 0} value={qty[l.id]?.n ?? ''} placeholder="0"
                   onChange={(e) => setQty({ ...qty, [l.id]: { n: e.target.value, loose: qty[l.id]?.loose ?? false } })} />
                 {l.unit.multiplier > 1 && (
                   <NativeSelect className="h-8 w-24" value={qty[l.id]?.loose ? 'loose' : 'unit'} disabled={left === 0} onChange={(e) => setQty({ ...qty, [l.id]: { n: qty[l.id]?.n ?? '', loose: e.target.value === 'loose' } })}>
                     <NativeSelectOption value="unit">{l.unit.name}</NativeSelectOption>
-                    <NativeSelectOption value="loose">Loose</NativeSelectOption>
+                    <NativeSelectOption value="loose">{l.base_unit ?? 'Loose'}</NativeSelectOption>
                   </NativeSelect>
                 )}
+                {/* Keep the quantity boxes in one column when a line has no pack choice. */}
+                {l.unit.multiplier === 1 && <span className="h-8 w-24 rounded-md border border-transparent px-2 text-xs leading-8 text-muted-foreground">{l.unit.name}</span>}
               </span>
             </li>
           ))}

@@ -21,6 +21,7 @@ import { ProductSearch } from '@/components/ProductSearch';
 import { Pager } from '@/components/Pager';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Barcode, CheckCircle, FileArrowUp, LockSimple, LockSimpleOpen, PencilSimple, Plus, Trash, WarningCircle } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 interface ImportSummary {
   id: number; name: string; status: 'draft' | 'posted' | 'reversed';
@@ -34,7 +35,16 @@ interface ImportRow {
   batch_no: string; expiry_date: string | null; quantity: number;
   unit_cost: number | null; mrp: number | null; rack: string | null;
   errors: string[]; warnings: string[];
+  /** Several products matched the name: pick one. */
+  candidates?: { id: number; code: string; name: string; packs: string }[];
 }
+
+/** What the file said for a row, in words: money as rupees (it arrives in paisa), labels for the fields. */
+const RAW_LABELS: Record<string, string> = { code: 'Code', name: 'Product', strength: 'Strength', unit: 'Unit', quantity: 'Qty', batch_no: 'Batch', expiry: 'Expiry', unit_cost: 'Cost', mrp: 'MRP', rack: 'Rack', location: 'Place' };
+const rawText = (raw: Record<string, unknown>) => Object.entries(raw)
+  .filter(([k, v]) => v !== null && v !== '' && RAW_LABELS[k])
+  .map(([k, v]) => `${RAW_LABELS[k]} ${(k === 'unit_cost' || k === 'mrp') && typeof v === 'number' ? formatPKR(v) : String(v)}`)
+  .join(' · ');
 /** GET /stock-imports/{id}: the summary with `rows` paginated and the total in `row_count`. */
 type Detail = Omit<ImportSummary, 'rows'> & { rows: Paginated<ImportRow>; row_count: number };
 
@@ -74,7 +84,7 @@ export function OpeningStockPage() {
   useEffect(() => { setOpenId(null); setCreating(false); load(); }, [load, branch?.id]);
 
   const toggleLock = async () => {
-    if (!window.confirm(locked ? `Reopen opening stock for ${branch?.code}?` : `Lock opening stock for ${branch?.code}? Do this once the branch has gone live.`)) return;
+    if (!await confirmDialog(locked ? `Reopen opening stock for ${branch?.code}?` : `Lock opening stock for ${branch?.code}? Do this once the branch has gone live.`)) return;
     try {
       await api.put('/stock-imports/lock', { locked: !locked });
       setLocked(!locked);
@@ -100,7 +110,7 @@ export function OpeningStockPage() {
           {canLock && <Button variant="outline" size="sm" onClick={toggleLock}>{locked ? 'Unlock' : 'Lock'}</Button>}
         </div>
       )}
-      {imports.length === 0 ? <EmptyState title="No opening stock yet" description="Start a new import from a spreadsheet, or by scanning" /> : (
+      {imports.length === 0 ? <EmptyState title="No opening stock yet" description="Start a new import from a spreadsheet (there's a sample sheet), or by scanning" /> : (
         <ul className="space-y-2">
           {imports.map((i) => (
             <li key={i.id}>
@@ -198,11 +208,12 @@ function NewImport({ onCancel, onCreated }: { onCancel: () => void; onCreated: (
             <span className="font-medium">From a spreadsheet (.xlsx / .csv)</span>
             <span className="text-xs text-muted-foreground">Product (barcode, code or name + strength), unit, quantity, batch, expiry, cost, MRP, location</span>
             <input type="file" accept=".xlsx,.csv" className="hidden" disabled={busy} onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
+            <a href="/samples/opening-stock-sample.csv" download className="text-sm text-primary underline">Download a sample sheet</a>
           </label>
           <button type="button" onClick={() => create(false)} disabled={busy || name.trim().length < 2} className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center hover:bg-muted/40">
             <Barcode className="size-9 text-muted-foreground" />
             <span className="font-medium">By scanning packs</span>
-            <span className="text-xs text-muted-foreground">2D codes fill in batch and expiry automatically</span>
+            <span className="text-xs text-muted-foreground">Scan each pack and type the quantity, batch and expiry (2D codes fill batch and expiry in)</span>
           </button>
         </div>
       ) : (
@@ -231,6 +242,22 @@ function NewImport({ onCancel, onCreated }: { onCancel: () => void; onCreated: (
               ))}
             </div>
           </div>
+          {rows.length > 0 && (
+            <div className="overflow-x-auto rounded-xl border">
+              <div className="px-3 pt-2 text-xs text-muted-foreground">First rows as read ({rows.length} in the file):</div>
+              <table className="w-full text-sm">
+                <thead><tr>{FIELDS.filter((f) => mapping[f.key] !== undefined).map((f) => <th key={f.key} className="p-2 text-left text-xs font-medium text-muted-foreground">{f.label}</th>)}</tr></thead>
+                <tbody>
+                  {rows.slice(0, 5).map((r, i) => (
+                    <tr key={i} className="border-t">{FIELDS.filter((f) => mapping[f.key] !== undefined).map((f) => {
+                      const v = (r as Record<string, unknown>)[f.key];
+                      return <td key={f.key} className="p-2">{(f.key === 'unit_cost' || f.key === 'mrp') && typeof v === 'number' ? formatPKR(v) : String(v ?? '')}</td>;
+                    })}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <Button onClick={() => create(true)} disabled={busy || rows.length === 0 || name.trim().length < 2} className="bg-accent hover:bg-accent/90 text-accent-foreground">
             Load {rows.length} rows and check them
           </Button>
@@ -287,7 +314,7 @@ function ImportDetailView({ id, onBack, locked }: { id: number; onBack: () => vo
       reverse: 'Reverse this import and take its stock back out?',
       delete: 'Delete this draft? Its rows are thrown away.',
     }[action];
-    if (!window.confirm(question)) return;
+    if (!await confirmDialog(question)) return;
     setBusy(true);
     try {
       if (action === 'delete') await api.delete(`/stock-imports/${id}`);
@@ -358,7 +385,7 @@ function ImportDetailView({ id, onBack, locked }: { id: number; onBack: () => vo
                       {r.errors.map((e) => <div key={e} className="flex items-start gap-1 text-xs text-destructive"><WarningCircle className="size-3.5 mt-0.5 shrink-0" />{e}</div>)}
                       {r.warnings.map((w) => <div key={w} className="text-xs text-amber-600 dark:text-amber-400">{w}</div>)}
                     </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap">{r.quantity} {r.unit?.name ?? ''}</TableCell>
+                    <TableCell className="text-sm whitespace-nowrap">{r.errors.some((e) => e.startsWith('Quantity')) && r.raw?.quantity !== undefined ? <span className="text-destructive">“{String(r.raw.quantity)}”</span> : r.quantity} {r.unit?.name ?? ''}</TableCell>
                     <TableCell className="text-sm">{r.batch_no || '—'}</TableCell>
                     <TableCell className="text-sm whitespace-nowrap">{r.expiry_date ? <ExpiryText date={r.expiry_date} /> : '—'}</TableCell>
                     {canCost && <TableCell className="text-right text-sm">{r.unit_cost !== null ? formatPKR(r.unit_cost) : '—'}</TableCell>}
@@ -386,14 +413,14 @@ function ImportDetailView({ id, onBack, locked }: { id: number; onBack: () => vo
 }
 
 function RowDialog({ importId, row, canCost, onClose, onSaved }: { importId: number; row: ImportRow | null; canCost: boolean; onClose: () => void; onSaved: () => void }) {
-  const [product, setProduct] = useState<{ id: number; name: string } | null>(null);
+  const [product, setProduct] = useState<{ id: number; name: string; code?: string } | null>(null);
   const [units, setUnits] = useState<{ id: number; name: string; multiplier: number }[]>([]);
   const [f, setF] = useState({ unit: '', batch_no: '', expiry_date: '', quantity: '', unit_cost: '', mrp: '', rack: '' });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!row) return;
-    setProduct(row.product ? { id: row.product.id, name: row.product.name } : null);
+    setProduct(row.product ? { id: row.product.id, name: row.product.name, code: row.product.code } : null);
     setF({
       unit: row.unit ? String(row.unit.id) : '', batch_no: row.batch_no, expiry_date: row.expiry_date ?? '', quantity: String(row.quantity || ''),
       unit_cost: row.unit_cost !== null ? String(row.unit_cost / 100) : '', mrp: row.mrp !== null ? String(row.mrp / 100) : '', rack: row.rack ?? '',
@@ -405,10 +432,12 @@ function RowDialog({ importId, row, canCost, onClose, onSaved }: { importId: num
   }, [product]);
 
   const pick = (p: Product) => {
-    setProduct({ id: p.id, name: p.display_name });
+    setProduct({ id: p.id, name: p.display_name, code: p.code });
     const purchase = p.units.find((u) => u.is_purchase_unit && u.is_active);
     setF((x) => ({ ...x, unit: purchase ? String(purchase.id) : '' }));
   };
+
+  const pickId = (id: number) => api.get<Product>(`/products/${id}`).then((r) => pick(r.data)).catch((err) => showErrorToast(err, 'Could not load the product'));
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -435,13 +464,26 @@ function RowDialog({ importId, row, canCost, onClose, onSaved }: { importId: num
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Row {row?.row_no}</DialogTitle>
-          {row?.raw && <DialogDescription>File said: {Object.entries(row.raw).filter(([, v]) => v !== null && v !== '').map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}</DialogDescription>}
+          {row?.raw && <DialogDescription>The file said: {rawText(row.raw)}</DialogDescription>}
         </DialogHeader>
         <form onSubmit={save} className="space-y-3">
           <FormField label="Product" required>
             {product ? (
-              <div className="flex items-center justify-between rounded-md border px-2 py-1 text-sm"><span>{product.name}</span><Button type="button" variant="ghost" size="sm" onClick={() => setProduct(null)}>Change</Button></div>
-            ) : <ProductSearch onPick={pick} autoFocus />}
+              <div className="flex items-center justify-between rounded-md border px-2 py-1 text-sm"><span>{product.name} <span className="text-xs text-muted-foreground">{product.code}</span></span><Button type="button" variant="ghost" size="sm" onClick={() => setProduct(null)}>Change</Button></div>
+            ) : (
+              <div className="space-y-2">
+                {row?.candidates && row.candidates.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    {row.candidates.map((c) => (
+                      <Button key={c.id} type="button" variant="outline" className="h-auto justify-start py-2 text-left" onClick={() => pickId(c.id)}>
+                        <span><b>{c.name}</b> <span className="text-xs text-muted-foreground">{c.code} · {c.packs}</span></span>
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                <ProductSearch onPick={pick} autoFocus={!row?.candidates?.length} />
+              </div>
+            )}
           </FormField>
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Unit" required>

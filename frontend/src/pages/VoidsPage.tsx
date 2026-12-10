@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { FilterSelect } from '@/components/ReportFilters';
 import { Pager } from '@/components/Pager';
+import { promptDialog } from '@/components/ConfirmHost';
 
 const VARIANT = { pending: 'outline', approved: 'destructive', rejected: 'secondary' } as const;
 
@@ -28,7 +29,7 @@ export function VoidsPage() {
   useEffect(() => { load(); }, [load, branch?.id]);
 
   const review = async (v: VoidRequestRow, action: 'approve' | 'reject') => {
-    const note = window.prompt(action === 'approve' ? `Void ${v.sale.number} (${formatPKR(v.sale.total)})? Stock goes back. Note (optional):` : `Reject the void of ${v.sale.number}? Note (optional):`);
+    const note = await promptDialog(action === 'approve' ? `Void ${v.sale.number} (${formatPKR(v.sale.total)})? Stock goes back. Note (optional):` : `Reject the void of ${v.sale.number}? Note (optional):`);
     if (note === null) return;
     try {
       await api.post(`/void-requests/${v.id}/${action}`, { note: note.trim() || null });

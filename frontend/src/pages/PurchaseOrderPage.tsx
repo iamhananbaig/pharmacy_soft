@@ -19,6 +19,7 @@ import { ProductSearch } from '@/components/ProductSearch';
 import { PoBadge } from '@/components/purchasing/PoBadge';
 import { rupeeText } from '@/lib/purchasing';
 import { ArrowLeft, Copy, Printer, Trash, TrayArrowDown } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 interface DraftLine { key: string; product: { id: number; code: string; name: string; units: UnitRef[] }; unitId: number; quantity: string; bonus: string; cost: string }
 
@@ -88,7 +89,7 @@ export function PurchaseOrderPage() {
   };
 
   const action = async (what: 'send' | 'close') => {
-    if (what === 'close' && !window.confirm(po.lines.some((l) => l.received_base > 0)
+    if (what === 'close' && !await confirmDialog(po.lines.some((l) => l.received_base > 0)
       ? 'Close this order? What has not arrived yet is no longer expected.' : 'Cancel this order?')) return;
     if (dirty && !(await saveOrder())) return;
     setBusy(true);

@@ -9,11 +9,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Items brought back from a sale: stock goes back to the batches they came from. */
 class SaleReturn extends Model
 {
-    protected $fillable = ['branch_id', 'sale_id', 'number', 'client_ref', 'reason', 'refund_method', 'total', 'user_id'];
+    protected $fillable = ['branch_id', 'sale_id', 'number', 'client_ref', 'reason', 'refund_method', 'total', 'rounding', 'user_id'];
 
     protected function casts(): array
     {
-        return ['total' => 'integer'];
+        return ['total' => 'integer', 'rounding' => 'integer'];
     }
 
     public function sale(): BelongsTo

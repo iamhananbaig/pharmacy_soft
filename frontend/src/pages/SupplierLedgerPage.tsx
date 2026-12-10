@@ -18,6 +18,7 @@ import { PageSpinner } from '@/components/PageSpinner';
 import { Pager } from '@/components/Pager';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Money, Scales } from '@phosphor-icons/react';
+import { promptDialog } from '@/components/ConfirmHost';
 
 interface LedgerResponse {
   supplier: { id: number; name: string; phone: string | null; payment_terms_days: number };
@@ -45,7 +46,7 @@ export function SupplierLedgerPage() {
   if (!data) return <PageSpinner />;
 
   const voidPayment = async (e: LedgerEntry) => {
-    const reason = window.prompt(`Void this payment of ${formatPKR(-e.amount)}? It stays on record and the amount is owed again.\n\nReason:`)?.trim();
+    const reason = (await promptDialog(`Void this payment of ${formatPKR(-e.amount)}? It stays on record and the amount is owed again.\n\nReason:`))?.trim();
     if (!reason || reason.length < 3) return;
     try {
       await api.post(`/supplier-payments/${e.reference_id}/void`, { reason });

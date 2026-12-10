@@ -100,7 +100,7 @@ export function BackStorePage() {
                   </div>
                 </div>
                 <Button disabled={busy || suggested === 0} onClick={() => move('shelf', r.suggest, r.product.name)} className="bg-accent hover:bg-accent/90 text-accent-foreground">
-                  <ArrowUp className="size-4 mr-1" />Moved to shelf
+                  <ArrowUp className="size-4 mr-1" />Mark as moved to shelf
                 </Button>
               </div>
             );

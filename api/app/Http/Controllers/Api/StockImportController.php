@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
+use App\Models\Product;
 use App\Models\Setting;
 use App\Models\StockImport;
 use App\Models\StockImportRow;
@@ -76,6 +77,12 @@ class StockImportController extends Controller
                     'in_reserve' => $r->in_reserve,
                     'errors' => $r->errors ?? [],
                     'warnings' => $r->warnings ?? [],
+                    // Several products matched the name: offer them to pick from.
+                    'candidates' => ! $r->product_id && ! empty($r->raw['_problems']['candidates'])
+                        ? Product::with(['units' => fn ($q) => $q->where('is_active', true)])->whereIn('id', $r->raw['_problems']['candidates'])->get()
+                            ->map(fn (Product $p) => ['id' => $p->id, 'code' => $p->code, 'name' => $p->displayName(),
+                                'packs' => $p->units->sortBy('multiplier')->map(fn ($u) => "{$u->name} ×{$u->multiplier}")->implode(' · ')])->values()
+                        : [],
                 ]),
         ];
     }

@@ -20,6 +20,15 @@ import { ProductDialog } from '@/components/ProductDialog';
 /** "Tablet ×1 · Strip ×10 · Box ×100" */
 const packText = (p: Product) => p.units.filter((u) => u.is_active).map((u) => `${u.name} ×${u.multiplier}`).join(' · ');
 
+/**
+ * A pack without its own price sells at the price worked out from a priced pack (as the
+ * till does): show that, marked "≈", instead of a dash that reads as "no price".
+ */
+function derived(units: { multiplier: number; price: number | null }[], u: { multiplier: number }): string {
+  const from = units.filter((x) => x.price !== null).sort((a, b) => b.multiplier - a.multiplier)[0];
+  return from ? `≈${formatPKR(Math.round((from.price! / from.multiplier) * u.multiplier))}` : '—';
+}
+
 export function ProductsPage() {
   const { hasPermission } = useAuth();
   const canEdit = hasPermission('products:edit');
@@ -86,7 +95,7 @@ export function ProductsPage() {
                   {canEdit && <Button variant="outline" size="sm" className="h-9" onClick={() => open(p)} aria-label="Edit"><PencilSimple className="size-4" /></Button>}
                 </div>
                 <div className="flex flex-wrap gap-x-3 text-xs">
-                  {p.units.map((u) => <span key={u.id}>{u.name} ×{u.multiplier}: <b>{u.price !== null ? formatPKR(u.price) : '—'}</b></span>)}
+                  {p.units.map((u) => <span key={u.id}>{u.name} ×{u.multiplier}: <b>{u.price !== null ? formatPKR(u.price) : derived(p.units, u)}</b></span>)}
                 </div>
               </li>
             ))}
@@ -116,7 +125,7 @@ export function ProductsPage() {
                       {p.units.some((u) => u.barcodes.length) && <Barcode className="inline size-3.5 ml-1 text-muted-foreground" aria-label="Has barcode" />}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {p.units.map((u) => <div key={u.id}>{u.name}: {u.price !== null ? formatPKR(u.price) : <span className="text-muted-foreground">—</span>}</div>)}
+                      {p.units.map((u) => <div key={u.id}>{u.name}: {u.price !== null ? formatPKR(u.price) : <span className="text-muted-foreground">{derived(p.units, u)}</span>}</div>)}
                     </TableCell>
                     <TableCell><StatusBadge status={p.is_active ? 'Active' : 'Inactive'} /></TableCell>
                     {canEdit && <TableCell><Button variant="ghost" size="sm" onClick={() => open(p)} aria-label="Edit"><PencilSimple className="size-4" /></Button></TableCell>}

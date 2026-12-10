@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { FormField } from '@/components/FormField';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { LockSimple, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 interface Role { id: number; name: string; is_system: boolean; all_permissions: boolean; permissions: string[]; users_count: number }
 interface PermissionGroup { group: string; permissions: { name: string; description: string }[] }
@@ -59,8 +60,8 @@ export function RolesPage() {
 
   const isDirty = !!editing && (editing.permissions.length !== draft.length || draft.some((p) => !editing.permissions.includes(p)));
 
-  const close = () => {
-    if (isDirty && !window.confirm('Discard your unsaved changes?')) return;
+  const close = async () => {
+    if (isDirty && !await confirmDialog('Discard your unsaved changes?')) return;
     setEditing(null);
   };
 
@@ -94,7 +95,7 @@ export function RolesPage() {
   };
 
   const remove = async (role: Role) => {
-    if (!window.confirm(`Delete the role "${role.name}"?`)) return;
+    if (!await confirmDialog(`Delete the role "${role.name}"?`)) return;
     try {
       await api.delete(`/roles/${role.id}`);
       showToast(`Deleted ${role.name}`, 'success');

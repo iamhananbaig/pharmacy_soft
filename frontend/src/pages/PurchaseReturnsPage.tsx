@@ -21,6 +21,7 @@ import { Pager } from '@/components/Pager';
 import { SupplierSelect } from '@/components/purchasing/SupplierSelect';
 import { rupeeText } from '@/lib/purchasing';
 import { ArrowLeft, Plus, Trash } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 interface BatchPick {
   id: number; batch_no: string; expiry_date: string | null; expired: boolean; qty_on_hand: number; unit_cost: number | null;
@@ -134,7 +135,7 @@ function NewReturn({ onDone }: { onDone: (r: PurchaseReturn | null) => void }) {
   const total = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (l.price === '' ? 0 : toPaisa(l.price)), 0);
 
   const submit = async () => {
-    if (!window.confirm(`Return ${lines.length} line(s) to the supplier? Stock goes out now${total ? ` and ${formatPKR(total)} comes off what you owe` : ''}.`)) return;
+    if (!await confirmDialog(`Return ${lines.length} line(s) to the supplier? Stock goes out now${total ? ` and ${formatPKR(total)} comes off what you owe` : ''}.`)) return;
     setBusy(true);
     try {
       const r = await api.post<PurchaseReturn>('/purchase-returns', {

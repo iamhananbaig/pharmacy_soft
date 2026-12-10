@@ -2,9 +2,11 @@ import { format } from 'date-fns';
 
 /**
  * Money is stored in **paisa** (integer). Shows whole rupees without decimals,
- * otherwise two decimals: 125000 → "Rs.1,250", 1250 → "Rs.12.50".
+ * otherwise two decimals: 125000 → "Rs.1,250", 1250 → "Rs.12.50", -25 → "−Rs.0.25".
  */
 export function formatPKR(paisa: number, { receipt = false } = {}): string {
+  // One way to show a minus everywhere: "−Rs.143.75" (not "Rs.-143.75" or "– Rs.143.75").
+  if (paisa < 0) return `−${formatPKR(-paisa, { receipt })}`;
   const rupees = paisa / 100;
   const text = rupees.toLocaleString('en-PK', {
     minimumFractionDigits: Number.isInteger(rupees) ? 0 : 2,

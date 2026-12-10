@@ -9,6 +9,7 @@ import { Tip, Wizard } from '@/components/setup/Wizard';
 import type { SetupStatus } from '@/pages/SetupPage';
 import { cn } from '@/lib/utils';
 import { CheckCircle, Circle, DownloadSimple, LockSimple, Stack } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 const STEPS = ['Pick the branch', 'Count the stock', 'Load and fix', 'Post', 'Lock'];
 
@@ -33,7 +34,7 @@ export function SetupOpeningStockPage() {
   const here = rows.find((r) => r.branch_id === branch?.id);
 
   const lock = async () => {
-    if (!window.confirm(`Lock opening stock for ${branch?.name}? After this, stock comes in only through goods received and adjustments.`)) return false;
+    if (!await confirmDialog(`Lock opening stock for ${branch?.name}? After this, stock comes in only through goods received and adjustments.`)) return false;
     setBusy(true);
     try {
       await api.put('/stock-imports/lock', { locked: true });

@@ -64,7 +64,7 @@ class PurchasingTest extends TestCase
             ['product_id' => $this->productId, 'supplier_id' => $this->supplierId, 'quantity' => 4],
         ]], $this->br1())->assertCreated()->json('orders');
         $this->assertCount(1, $orders);
-        $this->assertSame(['draft', 'PO-BR1-00001'], [$orders[0]['status'], $orders[0]['number']]);
+        $this->assertSame(['draft', 'PO-BR1-'.now()->format('ym').'-1'], [$orders[0]['status'], $orders[0]['number']]);
 
         // The draft order covers it: no longer suggested. Another branch has its own list.
         $this->assertSame([], $this->getJson('/api/v1/purchasing/suggestions', $this->br1())->json('items'));
@@ -118,7 +118,7 @@ class PurchasingTest extends TestCase
         $line = $this->postJson("/api/v1/grns/{$again}/items", ['product_id' => $this->productId, 'quantity' => 1], $this->br1())->assertCreated();
         $this->assertSame([28000, 2], [$line->json('grn.lines.0.unit_cost'), $line->json('grn.lines.0.discount_percent')]);
         $this->assertSame(33000, $line->json('grn.lines.0.mrp'));
-        $this->assertStringContainsString('already received on GRN-BR1-00001', $line->json('grn.errors.0'));
+        $this->assertStringContainsString('already received on GRN-BR1-'.now()->format('ym').'-1', $line->json('grn.errors.0'));
 
         $history = $this->getJson("/api/v1/stock/products/{$this->productId}/purchases", $this->br1())->assertOk();
         $this->assertSame([10, 1, 'Muller & Phipps'], [$history->json('purchases.0.quantity'), $history->json('purchases.0.bonus_qty'), $history->json('purchases.0.supplier')]);
@@ -187,14 +187,14 @@ class PurchasingTest extends TestCase
         $return = $this->postJson('/api/v1/purchase-returns', ['supplier_id' => $this->supplierId, 'reason' => 'damaged', 'items' => [
             ['batch_id' => $batch->id, 'product_unit_id' => $this->units['Box'], 'quantity' => 2],
         ]], $this->br1())->assertCreated();
-        $this->assertSame(['PR-BR1-00001', 25455, 50910], [$return->json('number'), $return->json('lines.0.unit_price'), $return->json('total')]);
+        $this->assertSame(['PR-BR1-'.now()->format('ym').'-1', 25455, 50910], [$return->json('number'), $return->json('lines.0.unit_price'), $return->json('total')]);
         $this->assertSame(900, $batch->refresh()->qty_on_hand);
         $this->postJson('/api/v1/purchase-returns', ['supplier_id' => $this->supplierId, 'reason' => 'damaged', 'items' => [
             ['batch_id' => $batch->id, 'quantity' => 901],
         ]], $this->br1())->assertStatus(422);
 
         $payment = $this->postJson('/api/v1/supplier-payments', ['supplier_id' => $this->supplierId, 'amount' => 100000, 'method' => 'cheque', 'reference' => 'CHQ 123'], $this->br1())
-            ->assertCreated()->assertJsonPath('number', 'PAY-BR1-00001');
+            ->assertCreated()->assertJsonPath('number', 'PAY-BR1-'.now()->format('ym').'-1');
         $this->postJson('/api/v1/supplier-ledger', ['supplier_id' => $this->supplierId, 'type' => 'opening', 'amount' => 5000, 'description' => 'Before go-live'], $this->br1())
             ->assertCreated()->assertJsonPath('balance', 280000 - 50910 - 100000 + 5000);
         $this->postJson('/api/v1/supplier-ledger', ['supplier_id' => $this->supplierId, 'type' => 'opening', 'amount' => 5000, 'description' => 'Twice'], $this->br1())->assertStatus(422);

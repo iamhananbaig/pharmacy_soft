@@ -19,6 +19,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Pager } from '@/components/Pager';
 import { cn } from '@/lib/utils';
 import { FloppyDisk, GearSix, Plus } from '@phosphor-icons/react';
+import { confirmDialog } from '@/components/ConfirmHost';
 
 type Filter = 'all' | 'priced' | 'missing';
 
@@ -76,8 +77,8 @@ export function PriceListsPage() {
   const selectedIsMain = lists.find((l) => l.id === selectedId)?.is_main;
   useEffect(() => { if (selectedIsMain !== undefined) setFilter(selectedIsMain ? 'all' : 'priced'); }, [selectedId, selectedIsMain]);
 
-  const leaveWith = (fn: () => void) => {
-    if (dirty && !window.confirm(`Discard ${dirty} unsaved price change(s)?`)) return;
+  const leaveWith = async (fn: () => void) => {
+    if (dirty && !await confirmDialog(`Discard ${dirty} unsaved price change(s)?`)) return;
     setEdits({});
     fn();
   };

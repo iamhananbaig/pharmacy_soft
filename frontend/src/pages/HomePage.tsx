@@ -8,6 +8,7 @@ import { formatPKR, parseLocal } from '@/lib/format';
 import type { Dashboard, SalesSummary } from '@/types/reports';
 import { PageHeader } from '@/components/PageHeader';
 import { SetupCard } from '@/components/setup/SetupCard';
+import { CounterHome } from '@/components/CounterHome';
 import { BranchFilter } from '@/components/BranchFilter';
 import { useBranchChoice } from '@/hooks/useBranchChoice';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -62,10 +63,19 @@ export function HomePage() {
         <Card className="max-w-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Storefront className="size-5" /> No branch</CardTitle>
-            <CardDescription>You are not assigned to any branch yet. Ask an admin to add you to one.</CardDescription>
+            <CardDescription>
+              {hasPermission('branches:manage') && user?.all_branches
+                ? 'There are no branches yet. Every sale, stock and cash count belongs to a branch — create the first one.'
+                : 'You are not assigned to any branch yet. Ask an admin to add you to one.'}
+            </CardDescription>
           </CardHeader>
+          {hasPermission('branches:manage') && user?.all_branches && (
+            <div className="px-6 pb-6"><Link to="/setup/branches" className="inline-flex h-9 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:bg-accent/90">Create the first branch</Link></div>
+          )}
         </Card>
       )}
+
+      {branch && !canReports && <CounterHome />}
 
       {dash && <DashboardView d={dash} />}
 
@@ -107,7 +117,13 @@ function DashboardView({ d }: { d: Dashboard }) {
 
       <div className="grid gap-3 lg:grid-cols-3">
         <div className="viz-root rounded-xl border bg-card p-4 lg:col-span-2">
-          <div className="mb-2 text-sm font-medium">Last 30 days</div>
+          <div className="mb-2 flex items-center justify-between text-sm">
+            <span className="font-medium">Last 30 days</span>
+            <span className="flex gap-3 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--series-revenue)' }} />Sales</span>
+              {d.month.profit !== null && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--series-profit)' }} />Profit</span>}
+            </span>
+          </div>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={daily} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={3}>
@@ -138,11 +154,14 @@ function DashboardView({ d }: { d: Dashboard }) {
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border bg-card p-4 text-sm">
           <div className="text-muted-foreground">Taken today</div>
-          {d.payments_today.length === 0 ? <div className="mt-1">—</div> : d.payments_today.map((p) => (
+          {d.payments_today.length === 0 && !d.receipts_today?.length ? <div className="mt-1">—</div> : d.payments_today.map((p) => (
             <div key={p.method} className="flex justify-between"><span>{p.label}</span><span className="tabular-nums">{formatPKR(p.net)}</span></div>
           ))}
+          {d.receipts_today?.map((p) => (
+            <div key={`r-${p.method}`} className="flex justify-between text-muted-foreground"><span>{p.label} from accounts</span><span className="tabular-nums">{formatPKR(p.amount)}</span></div>
+          ))}
         </div>
-        {d.receivables && <Kpi title="Customers owe" value={formatPKR(d.receivables.balance)} sub={<>{d.receivables.customers} accounts{d.receivables.overdue > 0 && <span className="text-destructive"> · {formatPKR(d.receivables.overdue)} overdue</span>}</>} to="/receivables" />}
+        {d.receivables && <Kpi title="Customers owe" value={formatPKR(d.receivables.balance)} sub={<>{d.receivables.customers} account{d.receivables.customers === 1 ? '' : 's'}{d.receivables.overdue > 0 && <span className="text-destructive"> · {formatPKR(d.receivables.overdue)} overdue</span>}</>} to="/receivables" />}
         {d.payables !== null && <Kpi title="We owe suppliers" value={formatPKR(d.payables)} sub={d.scope === 'all' ? 'all branches' : 'this branch'} to="/supplier-balances" />}
         {d.stock && <Kpi title="Stock at cost" value={formatPKR(d.stock.value)} sub={<>{d.stock.expired > 0 && <span className="text-destructive">{formatPKR(d.stock.expired)} expired · </span>}written off this month {formatPKR(d.stock.written_off_month)}</>} to="/reports?tab=stock" />}
       </div>

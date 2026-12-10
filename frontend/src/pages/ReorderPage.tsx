@@ -69,10 +69,10 @@ export function ReorderPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
-      <PageHeader title="Short list" description="Products at or below their minimum level, and how much to order (stock already on order is taken off)" />
+      <PageHeader title="Short list" description="Products at or below their minimum level, or (with no level set) selling faster than their stock lasts — and how much to order. Stock already on order is taken off." />
 
       {!items ? <TableSkeleton columns={6} /> : items.length === 0 ? (
-        <EmptyState title="Nothing to order" description="No product is at or below its minimum. Set minimum levels on the Stock levels page." />
+        <EmptyState title="Nothing to order" description="Nothing is below its minimum level or selling faster than the stock lasts." />
       ) : (
         <>
           <div className="overflow-x-auto rounded-xl border">
@@ -82,7 +82,7 @@ export function ReorderPage() {
                   {canOrder && <TableHead className="w-8" />}
                   <TableHead className="min-w-48">Product</TableHead>
                   <TableHead>In stock</TableHead>
-                  <TableHead>Min / max</TableHead>
+                  <TableHead>Why</TableHead>
                   <TableHead>On order</TableHead>
                   <TableHead>Order</TableHead>
                   <TableHead>Supplier</TableHead>
@@ -100,7 +100,9 @@ export function ReorderPage() {
                       {canOrder && <TableCell><input type="checkbox" className="size-4" checked={p.checked} onChange={(e) => set(s.product_id, { checked: e.target.checked })} aria-label="Order this" /></TableCell>}
                       <TableCell><div className="font-medium">{s.name}</div><div className="text-xs text-muted-foreground">{s.code}</div></TableCell>
                       <TableCell className={cn('text-sm', s.sellable === 0 && 'text-destructive')}>{s.sellable ? packBreakdown(s.sellable, s.units) : 'Out'}</TableCell>
-                      <TableCell className="text-sm">{packBreakdown(s.min_stock, s.units)}{s.max_stock ? ` / ${packBreakdown(s.max_stock, s.units)}` : ''}</TableCell>
+                      <TableCell className="text-sm">{s.reason === 'selling'
+                        ? <span className="text-muted-foreground">sold {packBreakdown(s.sold_30d ?? 0, s.units)} in 30 days</span>
+                        : <>min {packBreakdown(s.min_stock, s.units)}{s.max_stock ? ` / max ${packBreakdown(s.max_stock, s.units)}` : ''}</>}</TableCell>
                       <TableCell className="text-sm">{s.on_order ? packBreakdown(s.on_order, s.units) : '—'}</TableCell>
                       <TableCell>
                         <div className="flex gap-1">

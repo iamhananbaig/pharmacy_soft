@@ -14,6 +14,7 @@ export interface Dashboard {
   daily: SalesRow[];
   top_products: SalesRow[];
   payments_today: PaymentRow[];
+  receipts_today?: { method: string; label: string; amount: number }[];
   branches: { id: number; code: string; name: string; today: number; month: SalesSummary }[];
   receivables: { customers: number; balance: number; overdue: number } | null;
   payables: number | null;

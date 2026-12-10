@@ -54,6 +54,8 @@ export function ProductImportPage() {
   const [preview, setPreview] = useState<{ summary: Summary; rows: PreviewRow[] } | null>(null);
   const [statusFilter, setStatusFilter] = useState<PreviewRow['status'] | ''>('');
   const [busy, setBusy] = useState(false);
+  // A company's own price list rarely names the company on every row: one maker for all of them.
+  const [maker, setMaker] = useState('');
 
   useEffect(() => {
     api.get<PriceList[]>('/price-lists').then((r) => {
@@ -98,9 +100,10 @@ export function ProductImportPage() {
         if (v === undefined) continue;
         row[f.key] = f.key === 'price' ? priceCell(v) : text(v);
       }
+      if (!row.manufacturer && maker.trim()) row.manufacturer = maker.trim();
       return row;
     }).filter((r) => text(r.name as Cell) !== '');
-  }, [data, headerRow, mapping]);
+  }, [data, headerRow, mapping, maker]);
 
   const send = async (commit: boolean) => {
     setBusy(true);
@@ -173,6 +176,11 @@ export function ProductImportPage() {
                 </FormField>
               ))}
             </div>
+            {mapping.manufacturer === undefined && (
+              <FormField label="Manufacturer for every row (the file has no manufacturer column)">
+                <Input value={maker} onChange={(e) => setMaker(e.target.value)} placeholder="e.g. Nutrifactor" className="max-w-sm" />
+              </FormField>
+            )}
             <p className="text-xs text-muted-foreground">Use the retail price (MRP), not the trade price. Pack sizes like “10x10” become Tablet / Strip ×10 / Box ×100.</p>
           </div>
 
@@ -213,7 +221,7 @@ export function ProductImportPage() {
             ))}
           </div>
           <p className="text-sm text-muted-foreground">
-            Importing will add <b>{preview.summary.new}</b> products and set <b>{preview.summary.update}</b> prices on <b>{listName}</b>. Duplicates and rows with errors are skipped — fix them in the file and import again if needed.
+            Importing will add <b>{preview.summary.new}</b> new product{preview.summary.new === 1 ? '' : 's'} and set <b>{preview.rows.filter((r) => (r.status === 'new' || r.status === 'update') && r.price_to !== null).length}</b> price{preview.rows.length === 1 ? '' : 's'} on <b>{listName}</b> ({preview.summary.update} of them changed prices of products you already have). Duplicates and rows with errors are skipped — fix them in the file and import again if needed.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setPreview(null)}><ArrowLeft className="size-4 mr-1" />Back to columns</Button>

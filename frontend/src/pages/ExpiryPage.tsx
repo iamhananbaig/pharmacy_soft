@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExpiryText } from '@/components/ExpiryText';
 import { Pager } from '@/components/Pager';
 import { Barcode, CheckSquareOffset, Trash } from '@phosphor-icons/react';
+import { promptDialog } from '@/components/ConfirmHost';
 
 interface ExpiryRow extends BatchRow { rack: string | null; product: { id: number; code: string; name: string; units: { name: string; multiplier: number }[] } }
 
@@ -49,7 +50,7 @@ export function ExpiryPage() {
   useEffect(() => { setPage(1); setSelected([]); }, [within, search, branch?.id]);
 
   const writeOff = async () => {
-    const note = window.prompt(`Write off ${selected.length} batch(es)? Their whole remaining stock is removed.\n\nNote (optional, e.g. "sent for destruction"):`);
+    const note = await promptDialog(`Write off ${selected.length} batch(es)? Their whole remaining stock is removed.\n\nNote (optional, e.g. "sent for destruction"):`);
     if (note === null) return;
     setBusy(true);
     try {

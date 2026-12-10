@@ -9,6 +9,8 @@ export interface NavItem {
   icon: Icon;
   /** Shown in the phone bottom bar (most-used pages for counter staff). */
   mobileTab?: boolean;
+  /** Shorter label for the phone bottom bar. */
+  short?: string;
   /** Sidebar section. */
   group: NavGroup;
 }
@@ -21,7 +23,7 @@ export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'Pu
 export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Home', permission: [], icon: House, mobileTab: true, group: 'Home' },
   { path: '/pos', label: 'POS', permission: ['sales:create'], icon: CashRegister, mobileTab: true, group: 'Sell' },
-  { path: '/stock-check', label: 'Price & stock check', permission: ['products:view'], icon: Scan, mobileTab: true, group: 'Sell' },
+  { path: '/stock-check', label: 'Price & stock check', short: 'Price check', permission: ['products:view'], icon: Scan, mobileTab: true, group: 'Sell' },
   { path: '/sales', label: 'Sales', permission: ['sales:create', 'sales:view', 'sales:return'], icon: Receipt, group: 'Sell' },
   { path: '/voids', label: 'Void requests', permission: ['sales:create', 'sales:void-approve'], icon: Prohibit, group: 'Sell' },
   { path: '/cash-closing', label: 'Cash closing', permission: ['cash:close'], icon: Coins, group: 'Sell' },

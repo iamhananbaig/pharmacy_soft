@@ -95,7 +95,10 @@ class ReportService
     {
         $t = $this->salesAggregates($this->events($branchIds, $from, $to))->first();
         $rounding = (int) DB::table('sales')->whereIn('branch_id', $branchIds)->whereNull('voided_at')
-            ->where('created_at', '>=', $from)->where('created_at', '<', $this->after($to))->sum('rounding');
+            ->where('created_at', '>=', $from)->where('created_at', '<', $this->after($to))->sum('rounding')
+            // A cash refund rounded up pays out more: the shop's rounding goes down by it.
+            - (int) DB::table('sale_returns')->whereIn('branch_id', $branchIds)
+                ->where('created_at', '>=', $from)->where('created_at', '<', $this->after($to))->sum('rounding');
         $voided = DB::table('sales')->whereIn('branch_id', $branchIds)->whereNotNull('voided_at')
             ->where('created_at', '>=', $from)->where('created_at', '<', $this->after($to))->selectRaw('COUNT(*) as n, COALESCE(SUM(total), 0) as amount')->first();
 

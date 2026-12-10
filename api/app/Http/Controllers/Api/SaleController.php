@@ -220,7 +220,7 @@ class SaleController extends Controller
     private function detail(Sale $s, Request $request): array
     {
         $canCost = $request->user()->can('stock:view-cost');
-        $s->load(['cashier:id,name', 'customer', 'contact', 'payments', 'items.product', 'items.unit', 'items.batches.batch', 'returns.user:id,name', 'voidRequests.requester:id,name', 'voidRequests.reviewer:id,name']);
+        $s->load(['cashier:id,name', 'customer', 'contact', 'payments', 'items.product.units', 'items.unit', 'items.batches.batch', 'returns.user:id,name', 'voidRequests.requester:id,name', 'voidRequests.reviewer:id,name']);
         $pending = $s->voidRequests->firstWhere('status', VoidRequest::PENDING);
 
         return [
@@ -243,6 +243,8 @@ class SaleController extends Controller
                 'id' => $i->id,
                 'product' => ['id' => $i->product->id, 'code' => $i->product->code, 'name' => $i->product->displayName()],
                 'unit' => ['id' => $i->unit->id, 'name' => $i->unit->name, 'multiplier' => $i->unit->multiplier],
+                // The smallest unit ("Tablet"), for returning part of a pack.
+                'base_unit' => $i->product->units->firstWhere('multiplier', 1)?->name ?? 'loose',
                 'quantity' => $i->quantity,
                 'base_qty' => $i->base_qty,
                 'returned_qty' => $i->returned_qty,

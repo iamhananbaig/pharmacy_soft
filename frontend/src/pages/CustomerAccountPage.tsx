@@ -18,6 +18,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { CustomerDialog } from '@/pages/CustomersPage';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Money, PencilSimple, Plus, Printer, Scales } from '@phosphor-icons/react';
+import { promptDialog } from '@/components/ConfirmHost';
 
 interface Entry {
   id: number; entry_date: string; type: string; amount: number; balance_after: number; description: string; branch: string;
@@ -56,7 +57,7 @@ export function CustomerAccountPage() {
   if (!c || !st) return <PageSpinner />;
 
   const voidPayment = async (e: Entry) => {
-    const reason = window.prompt(`Void this payment of ${formatPKR(-e.amount)}? The amount will be owed again.\n\nReason:`)?.trim();
+    const reason = (await promptDialog(`Void this payment of ${formatPKR(-e.amount)}? The amount will be owed again.\n\nReason:`))?.trim();
     if (!reason || reason.length < 3) return;
     try { await api.post(`/customer-payments/${e.reference_id}/void`, { reason }); showToast('Payment voided', 'success'); load(); } catch (err) { showErrorToast(err, 'Failed'); }
   };

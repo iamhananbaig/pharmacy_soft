@@ -35,7 +35,7 @@ export function TillSettingsPage() {
       setName(String(r.data.general?.pharmacy_name ?? ''));
     }).catch((err) => showErrorToast(err, 'Failed to load settings'));
   }, []);
-  const bytes = useMemo(() => (receipt ? encodeReceipt(sample(receipt, name)) : null), [receipt, name]);
+  const bytes = useMemo(() => (receipt ? encodeReceipt(sample(receipt, name, sales?.invoice_prefix)) : null), [receipt, name, sales?.invoice_prefix]);
 
   if (!sales || !receipt) return null;
   const now = new Date();
@@ -70,7 +70,7 @@ export function TillSettingsPage() {
               </div>
             </FormField>
             <div className="grid grid-cols-2 gap-3">
-              <FormField label="Highest discount % without a manager"><Input type="number" min={0} max={100} disabled={!canEdit} value={sales.max_discount_percent} onChange={(e) => setSales({ ...sales, max_discount_percent: Number(e.target.value) })} /></FormField>
+              <FormField label="Highest discount % without a manager (for roles allowed to discount)"><Input type="number" min={0} max={100} disabled={!canEdit} value={sales.max_discount_percent} onChange={(e) => setSales({ ...sales, max_discount_percent: Number(e.target.value) })} /></FormField>
               <FormField label="Price above the batch MRP">
                 <NativeSelect className="w-full" disabled={!canEdit} value={sales.above_mrp} onChange={(e) => setSales({ ...sales, above_mrp: e.target.value })}>
                   <NativeSelectOption value="warn">Warn, allow and flag</NativeSelectOption>
@@ -104,7 +104,7 @@ export function TillSettingsPage() {
             <h2 className="font-semibold">Thermal printer on this computer</h2>
             <p className="text-sm text-muted-foreground">Pair a USB-serial or Bluetooth ESC/POS printer here. Without one, receipts go to the browser’s print dialog (a USB receipt printer installed in Windows works that way).</p>
             <PrinterConnectPanel />
-            <Button variant="outline" size="sm" onClick={() => printReceipt(sample(receipt, name)).catch((err) => showErrorToast(err, 'Test print failed'))}>Print a test receipt</Button>
+            <Button variant="outline" size="sm" onClick={() => printReceipt(sample(receipt, name, sales.invoice_prefix)).catch((err) => showErrorToast(err, 'Test print failed'))}>Print a test receipt</Button>
           </section>
         </div>
         <div className="rounded-xl bg-muted p-3">{bytes && <SlipPreview bytes={bytes} />}</div>

@@ -20,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Behind nginx (and Nginx Proxy Manager) in production.
         $middleware->trustProxies(at: '*');
+        // There is no login page to send guests to: always answer 401 JSON (even without Accept: json).
+        $middleware->redirectGuestsTo(fn () => null);
         // Android: minimum app version, blocked devices, last seen.
         $middleware->api(append: [CheckAppClient::class]);
         $middleware->alias([

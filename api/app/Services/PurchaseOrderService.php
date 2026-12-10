@@ -140,10 +140,44 @@ class PurchaseOrderService
             ->selectRaw('COALESCE(s.sellable, 0) as sellable, COALESCE(o.on_order, 0) as on_order')
             ->get();
 
-        $products = Product::with(['units' => fn ($q) => $q->where('is_active', true)])->whereIn('id', $rows->pluck('product_id'))->get()->keyBy('id');
+        // Products without a minimum level are judged by what they sold in the last 30 days:
+        // below two weeks of sales (stock + on order) → order up to a month of sales.
+        $sold = DB::table('sale_items as si')->join('sales as sa', 'sa.id', '=', 'si.sale_id')
+            ->where('sa.branch_id', $branch->id)->whereNull('sa.voided_at')->where('sa.created_at', '>=', now()->subDays(30))
+            ->groupBy('si.product_id')->selectRaw('si.product_id, SUM(si.base_qty - si.returned_qty) as sold')
+            ->havingRaw('SUM(si.base_qty - si.returned_qty) > 0')->pluck('sold', 'product_id');
+        $withLevel = DB::table('branch_products')->where('branch_id', $branch->id)->where('min_stock', '>', 0)->pluck('product_id')->flip();
+        $velocityIds = $sold->keys()->reject(fn ($id) => isset($withLevel[$id]))->values();
+        if ($velocityIds->isNotEmpty()) {
+            $stockNow = DB::table('batches')->where('branch_id', $branch->id)->whereIn('product_id', $velocityIds)
+                ->where(fn ($q) => $q->whereNull('expiry_date')->orWhere('expiry_date', '>=', $today))
+                ->groupBy('product_id')->selectRaw('product_id, SUM(qty_on_hand) as q')->pluck('q', 'product_id');
+            $ordered = DB::query()->fromSub($onOrder, 'o')->whereIn('product_id', $velocityIds)->pluck('on_order', 'product_id');
+            $preferred = DB::table('supplier_products as sp')->join('suppliers as sup', 'sup.id', '=', 'sp.supplier_id')
+                ->whereIn('sp.product_id', $velocityIds)->where('sp.is_preferred', true)
+                ->select('sp.product_id', 'sp.supplier_id', 'sup.name as supplier_name', 'sp.last_cost')->get()->keyBy('product_id');
+            foreach ($velocityIds as $id) {
+                $have = (int) ($stockNow[$id] ?? 0) + (int) ($ordered[$id] ?? 0);
+                $perDay = (int) $sold[$id] / 30;
+                $sp = $preferred[$id] ?? null;
+                if ($have >= $perDay * 14 || ($supplierId !== null && ($supplierId === 0 ? $sp !== null : $sp?->supplier_id != $supplierId))) {
+                    continue;
+                }
+                $rows->push((object) [
+                    'product_id' => $id, 'min_stock' => 0, 'max_stock' => (int) $sold[$id], 'sold_30d' => (int) $sold[$id],
+                    'supplier_id' => $sp?->supplier_id, 'supplier_name' => $sp?->supplier_name, 'last_cost' => $sp?->last_cost,
+                    'sellable' => (int) ($stockNow[$id] ?? 0), 'on_order' => (int) ($ordered[$id] ?? 0),
+                ]);
+            }
+        }
+
+        $products = Product::with(['units' => fn ($q) => $q->where('is_active', true)])->whereIn('id', $rows->pluck('product_id'))->where('is_active', true)->get()->keyBy('id');
 
         return $rows->map(function ($r) use ($products) {
-            $product = $products[$r->product_id];
+            $product = $products[$r->product_id] ?? null;
+            if (! $product) {
+                return null;
+            }
             $unit = $this->purchaseUnit($product);
             $target = $r->max_stock !== null && $r->max_stock > 0 ? (int) $r->max_stock : 2 * (int) $r->min_stock;
             $need = $target - (int) $r->sellable - (int) $r->on_order;
@@ -160,6 +194,9 @@ class PurchaseOrderService
                 'on_order' => (int) $r->on_order,
                 'min_stock' => (int) $r->min_stock,
                 'max_stock' => $r->max_stock !== null ? (int) $r->max_stock : null,
+                // Why it is here: below its minimum level, or (no level set) selling faster than stock lasts.
+                'reason' => isset($r->sold_30d) ? 'selling' : 'min_level',
+                'sold_30d' => $r->sold_30d ?? null,
                 'need' => $need,
                 'product_unit_id' => $unit->id,
                 'quantity' => (int) ceil($need / $unit->multiplier),
