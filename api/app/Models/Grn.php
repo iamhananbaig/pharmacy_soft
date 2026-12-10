@@ -29,6 +29,11 @@ class Grn extends Model
         return $this->hasMany(GrnItem::class)->orderBy('id');
     }
 
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);

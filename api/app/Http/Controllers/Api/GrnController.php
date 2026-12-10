@@ -35,7 +35,7 @@ class GrnController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
-        return Grn::with(['supplier:id,name', 'creator:id,name', 'purchaseOrder:id,number', 'items.unit'])
+        return Grn::with(['supplier:id,name', 'creator:id,name', 'purchaseOrder:id,number', 'items.unit', 'branch:id,code,name'])
             ->where('branch_id', $this->branch($request)->id)
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->supplier_id))
@@ -230,6 +230,8 @@ class GrnController extends Controller
         return [
             'id' => $g->id,
             'number' => $g->number,
+            // Shown as a tag beside the number (GRN numbers don't carry the branch).
+            'branch' => $g->branch ? ['id' => $g->branch->id, 'code' => $g->branch->code, 'name' => $g->branch->name] : null,
             'status' => $g->status,
             'to_shelf' => (bool) $g->to_shelf,
             'supplier' => ['id' => $g->supplier->id, 'name' => $g->supplier->name],

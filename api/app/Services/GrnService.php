@@ -59,7 +59,7 @@ class GrnService
                 'branch_id' => $branch->id,
                 'supplier_id' => $supplier->id,
                 'purchase_order_id' => $order?->id,
-                'number' => Sequence::document('GRN', $branch),
+                'number' => Sequence::monthly('GRN'),
                 'supplier_invoice_no' => $header['supplier_invoice_no'] ?? null,
                 'invoice_date' => $header['invoice_date'] ?? today()->toDateString(),
                 'notes' => $header['notes'] ?? null,

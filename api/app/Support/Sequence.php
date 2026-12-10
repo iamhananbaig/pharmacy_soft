@@ -37,6 +37,19 @@ final class Sequence
     }
 
     /**
+     * Next number of a document numbered across all branches: `GRN-2612-7` — prefix, year +
+     * month, then one counter for the whole business that restarts each month (the branch is
+     * shown beside it, not in it).
+     */
+    public static function monthly(string $prefix): string
+    {
+        $month = now()->format('ym');
+        $n = self::next(strtolower($prefix).".all.{$month}");
+
+        return "{$prefix}-{$month}-{$n}";
+    }
+
+    /**
      * Next sale invoice number, e.g. `IW-BR1-2612-7`: prefix (setting `sales.invoice_prefix`),
      * branch code, year + month, then a counter that restarts each month per branch. The
      * counter doesn't depend on the prefix, so changing the prefix mid-month can't repeat a number.

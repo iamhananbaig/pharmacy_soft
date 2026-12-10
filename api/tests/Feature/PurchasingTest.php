@@ -118,7 +118,7 @@ class PurchasingTest extends TestCase
         $line = $this->postJson("/api/v1/grns/{$again}/items", ['product_id' => $this->productId, 'quantity' => 1], $this->br1())->assertCreated();
         $this->assertSame([28000, 2], [$line->json('grn.lines.0.unit_cost'), $line->json('grn.lines.0.discount_percent')]);
         $this->assertSame(33000, $line->json('grn.lines.0.mrp'));
-        $this->assertStringContainsString('already received on GRN-BR1-'.now()->format('ym').'-1', $line->json('grn.errors.0'));
+        $this->assertStringContainsString('already received on GRN-'.now()->format('ym').'-1', $line->json('grn.errors.0'));
 
         $history = $this->getJson("/api/v1/stock/products/{$this->productId}/purchases", $this->br1())->assertOk();
         $this->assertSame([10, 1, 'Muller & Phipps'], [$history->json('purchases.0.quantity'), $history->json('purchases.0.bonus_qty'), $history->json('purchases.0.supplier')]);

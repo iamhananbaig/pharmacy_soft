@@ -154,6 +154,7 @@ export function GrnPage() {
 
       <div className="flex flex-wrap items-end gap-3">
         <StatusBadge status={grn.status} variant={GRN_STATUS_VARIANT[grn.status]} />
+        {grn.branch && <StatusBadge status={grn.branch.code} variant="outline" />}
         {draft ? (
           <>
             <FormField label="Supplier invoice no."><HeaderInput value={grn.supplier_invoice_no ?? ''} onSave={(v) => updateHeader({ supplier_invoice_no: v || null })} className="w-40" /></FormField>

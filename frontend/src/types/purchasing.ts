@@ -36,6 +36,8 @@ export const GRN_STATUS_VARIANT = { draft: 'outline', posted: 'default', reverse
 
 export interface GrnSummary {
   id: number; number: string; status: GrnStatus;
+  /** GRN numbers don't carry the branch: it is shown as a tag beside them. */
+  branch: { id: number; code: string; name: string } | null;
   supplier: { id: number; name: string };
   purchase_order: { id: number; number: string } | null;
   supplier_invoice_no: string | null; invoice_date: string | null;

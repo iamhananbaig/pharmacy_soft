@@ -64,7 +64,7 @@ export function GrnsPage() {
               <TableBody>
                 {data.data.map((g) => (
                   <TableRow key={g.id} className={cn('cursor-pointer', g.status === 'reversed' && 'opacity-60')} onClick={() => navigate(`/grns/${g.id}`)}>
-                    <TableCell className="font-mono text-xs">{g.number}{g.purchase_order && <div className="text-muted-foreground">{g.purchase_order.number}</div>}</TableCell>
+                    <TableCell className="font-mono text-xs">{g.number}{g.branch && <StatusBadge status={g.branch.code} variant="outline" className="ml-1.5 font-sans" />}{g.purchase_order && <div className="text-muted-foreground">{g.purchase_order.number}</div>}</TableCell>
                     <TableCell>{g.supplier.name}</TableCell>
                     <TableCell className="text-sm">{g.supplier_invoice_no ?? '—'}{g.invoice_date && <div className="text-xs text-muted-foreground">{formatDate(g.invoice_date)}</div>}</TableCell>
                     <TableCell>{g.items}</TableCell>
