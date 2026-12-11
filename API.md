@@ -435,14 +435,20 @@ branches the user may use (403 otherwise). Without `?branch_id` reports cover ev
 user may use. Amounts in paisa. Nothing posts before the books' start date or into a closed
 month (422). Entries are never edited — `reverse` posts the opposite entry.
 
-**Automatic entries** (`App\Services\Bookkeeper`, inside each document's transaction, from the
-books' start date): sale (payments by method · sales · sales tax · rounding; cost of goods ·
-inventory), sale void, sale return, customer payment / void / opening / adjustment, GRN (inventory ·
-advance tax · payables) and its reversal, purchase return (difference from cost → Purchase return
-differences), supplier payment / void / opening / adjustment, stock adjustment · write-off · shelf
-count (Stock loss & damage, Expired stock), opening stock and its reversal, cash closing difference
-(Cash over / short). Undo entries are built from the document, so undoing a document from before the
-start is right too. Automatic entries can't be reversed by hand.
+**Automatic entries** (`App\Services\Bookkeeper`, from the books' start date). **Sales, voids and
+refunds post once a day**: per branch and day, one `sales-day` voucher (each payment method to its
+account net of the bank fee kept on `sale_payments.fee` · Bank charges · sales · sales tax · rounding;
+cost of goods · inventory), one `voids-day` (the opposite of the voided bills) and one `returns-day`
+(refunds by method · sales returns · tax; stock back at cost). They post nightly (`accounts:post-sales`,
+00:15, up to yesterday), on demand (`POST /accounts/post-sales`) and before a month is closed; each
+bill / void / return keeps its voucher (`sales.journal_entry_id`, `sales.void_journal_entry_id`,
+`sale_returns.journal_entry_id`), so nothing posts twice. Everything else posts inside its document's
+transaction: customer payment / void / opening / adjustment, GRN (inventory · advance tax · payables)
+and its reversal, purchase return (difference from cost → Purchase return differences), supplier
+payment / void / opening / adjustment, stock adjustment · write-off · shelf count (Stock loss & damage,
+Expired stock), opening stock and its reversal, cash closing difference (Cash over / short), card /
+wallet payout (settlement). Undo entries are built from the document, so undoing a document from
+before the start is right too. Automatic entries can't be reversed by hand.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -457,7 +463,9 @@ start is right too. Automatic entries can't be reversed by hand.
 | GET | `/accounts/profit-loss` | `accounts:view` | `?from&to&branch_id&by=month` → `{ from, to, months, sections: [{ key: income\|cost_of_sales\|expenses, label, rows: [{ account, depth, amount, months[] }], total, months[] }], gross_profit, net_profit, net_months[] }`. Cost of sales = the top group holding Cost of goods sold. Month by month: ≤ 24 months. |
 | GET | `/accounts/balance-sheet` | `accounts:view` | `?to&branch_id` → `{ to, year_start, sections: [{ key: asset\|liability\|equity, label, rows: [{ account, depth, amount }], total }], profit_this_year, profit_earlier, balanced }`. No closing entries: this year's (July–June) and earlier years' profit appear in equity. One branch alone may not balance when an entry spans branches. |
 | GET | `/accounts/cash-book` | `accounts:view` | `?from&to&branch_id` → `{ rows: [{ account, opening, in, out, closing }], totals }` for every cash, bank and wallet account. |
-| GET | `/accounts/books-check` | `accounts:view` | `?branch_id` → `{ rows: [{ key: receivables\|payables\|inventory\|till_suspense, label, books, records, difference }], balanced, start_date }` — the books against customer balances, supplier balances and stock at cost; `till_suspense` = till takings of a method with no account set. |
+| GET | `/accounts/books-check` | `accounts:view` | `?branch_id` → `{ rows: [{ key: receivables\|payables\|inventory\|till_suspense, label, books, records, difference }], balanced, start_date, pending: { days, sales, voids, returns } }` — the books against customer balances, supplier balances and stock at cost; `till_suspense` = till takings of a method with no account set. |
+| GET | `/accounts/pending-sales` | `accounts:view` | `?branch_id` → branch-days whose bills, voids or returns aren't in the books yet: `[{ branch_id, date, sales, voids, returns }]` |
+| POST | `/accounts/post-sales` | `accounts:post` | `{ until? (default today) }` → `{ vouchers: [{ id, number, type, memo, total }] }` — posts the waiting days now (what comes in later today posts tonight). |
 | GET | `/accounts/money` | `accounts:view \| suppliers:payments \| customers:payments` | Accounts a payment can go through: `[{ id, code, name, kind, branch_id }]` (cash, bank, wallet, other non-app assets). |
 | GET | `/accounts/drawers` | `accounts:post \| suppliers:payments` | `?branch_id` → cashiers whose drawer cash can come out of: `[{ id, name }]` |
 | GET | `/settlements/open` | `accounts:view` | Card / wallet takings the bank still owes: `?method&branch_id&all` → `{ methods: [{ method, label, account, fee_percent }], method, days: [{ branch, date, takings (net of fees), refunds, settled, open, age_days }], total_open }`. Only methods that go to an account other than a bank. |
@@ -466,6 +474,7 @@ start is right too. Automatic entries can't be reversed by hand.
 | POST | `/settlements/{id}/reverse` | `accounts:post` | `{ reason }` — its days are open again. |
 | GET | `/journal` | `accounts:view` | Day book, paginated, newest first. `?from&to&branch_id&type&account_id&search` (number, narration, payee, reference). Entry: `{ id, number (JV-2612-7), entry_date, type, type_label, is_manual, branch, memo, payee, reference, source_type, source_id, total, reversal_of, reversed_by, drawer_user, created_by, created_at, lines: [{ account, branch_id, debit, credit, memo }] }` |
 | GET | `/journal/{id}` | `accounts:view` | One entry with its lines. |
+| GET | `/journal/{id}/documents` | `accounts:view` | What a daily voucher holds: `{ kind: sales\|voids\|returns\|null, rows: [{ id, number, time, customer?, methods? \| method?, sale_number?, total }], total }` |
 | POST | `/journal` | `accounts:post` | `{ type, entry_date (≤ today), branch_id, memo?, payee?, reference? }` plus — `expense`: `account_id` (expense), `paid_from_id` (cash / bank / wallet), `amount`; `drawer_user_id?` on expense / drawings / transfer out of this branch's cash = out of that cashier's drawer; `transfer`: `from_id`, `to_id`, `amount`; `capital` / `drawings`: `account_id` (money account), `amount`; `journal` / `opening`: `lines: [{ account_id, debit, credit, memo? }]` (debits = credits). Groups and inactive accounts are refused; Inventory, Accounts receivable and Accounts payable only in the opening entry. A branch's cash account always books to that branch. → 201 |
 | POST | `/journal/{id}/reverse` | `accounts:post` | `{ reason, date? }` → 201 the reversing entry. Only manual entries, once; a reversal can't be reversed. |
 

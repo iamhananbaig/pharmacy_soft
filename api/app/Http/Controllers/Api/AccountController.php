@@ -6,8 +6,10 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AccountResource;
 use App\Models\Account;
+use App\Models\Branch;
 use App\Models\JournalEntry;
 use App\Models\User;
+use App\Services\Bookkeeper;
 use App\Support\AccountsAccess;
 use App\Support\AccountsConfig;
 use App\Support\Activity;
@@ -148,6 +150,10 @@ class AccountController extends Controller
             $lock = $data['locked_through'];
             if ($lock !== null && ($lock !== date('Y-m-t', strtotime($lock)) || $lock >= today()->startOfMonth()->toDateString())) {
                 throw new BusinessRuleException('Close whole months that have ended: pick the last day of a past month.');
+            }
+            // Sales, voids and refunds of those days go into the books before they close.
+            if ($lock !== null && $lock > (AccountsConfig::lockedThrough() ?? '')) {
+                app(Bookkeeper::class)->postPending($lock);
             }
             $clean['locked_through'] = $lock ?? '';
         }
@@ -294,7 +300,13 @@ class AccountController extends Controller
         $rows = array_map(fn ($r) => [...$r, 'difference' => $r['books'] - $r['records']], $rows);
         $debit = $totals->sum('debit');
 
-        return ['rows' => $rows, 'balanced' => $debit === $totals->sum('credit'), 'start_date' => AccountsConfig::startDate()];
+        $pending = Bookkeeper::pending($ids);
+
+        return [
+            'rows' => $rows, 'balanced' => $debit === $totals->sum('credit'), 'start_date' => AccountsConfig::startDate(),
+            // Bills, voids and returns not yet in the books: customers, stock and cash differ by them until they post.
+            'pending' => ['days' => count($pending), 'sales' => array_sum(array_column($pending, 'sales')), 'voids' => array_sum(array_column($pending, 'voids')), 'returns' => array_sum(array_column($pending, 'returns'))],
+        ];
     }
 
     /**
@@ -475,5 +487,27 @@ class AccountController extends Controller
         }
 
         return $sum;
+    }
+
+    /** Days whose sales, voids or refunds aren't in the books yet (`?branch_id`) → `[{ branch_id, date, sales, voids, returns }]`. */
+    public function pendingSales(Request $request): array
+    {
+        return Bookkeeper::pending(AccountsAccess::branchIds($request));
+    }
+
+    /** Posts them now, up to `until` (default today — the rest of today follows tonight) → `{ vouchers: [{ id, number, type, memo, total }] }`. */
+    public function postSales(Request $request, Bookkeeper $books): array
+    {
+        $until = $request->validate(['until' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today']])['until'] ?? today()->toDateString();
+        $ids = AccountsAccess::branchIds($request);
+        $posted = [];
+        foreach (Bookkeeper::pending($ids, $until) as $day) {
+            $posted = [...$posted, ...$books->postDay(Branch::findOrFail($day['branch_id']), $day['date'])];
+        }
+        if ($posted) {
+            Activity::log('accounts.sales-posted', 'Posted '.count($posted).' daily sales / void / refund voucher(s) up to '.$until, null);
+        }
+
+        return ['vouchers' => array_map(fn ($e) => ['id' => $e->id, 'number' => $e->number, 'type' => $e->type, 'memo' => $e->memo, 'total' => $e->total], $posted)];
     }
 }

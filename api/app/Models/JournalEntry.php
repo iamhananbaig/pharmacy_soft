@@ -43,6 +43,9 @@ class JournalEntry extends Model
         'stock-opening-reversal' => 'Opening stock reversed',
         'cash-closing' => 'Cash closing difference',
         'settlement' => 'Card / wallet payout',
+        'sales-day' => 'Day’s sales',
+        'voids-day' => 'Day’s voids',
+        'returns-day' => 'Day’s refunds',
     ];
 
     protected $fillable = ['number', 'entry_date', 'branch_id', 'type', 'memo', 'payee', 'reference', 'source_type', 'source_id', 'reversal_of_id', 'drawer_user_id', 'total', 'created_by'];

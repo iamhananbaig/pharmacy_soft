@@ -15,7 +15,7 @@ import { todayISO, TYPE_LABEL, type Account } from '@/types/accounts';
 
 interface Row { account: Account; debit: number; credit: number }
 interface TB { to: string; rows: Row[]; total_debit: number; total_credit: number }
-interface Check { rows: { key: string; label: string; books: number; records: number; difference: number }[]; balanced: boolean; start_date: string | null }
+interface Check { rows: { key: string; label: string; books: number; records: number; difference: number }[]; balanced: boolean; start_date: string | null; pending: { days: number; sales: number; voids: number; returns: number } }
 
 /** Every account's balance on its debit or credit side, as of a date: the two columns must agree. */
 export function TrialBalancePage() {
@@ -72,6 +72,12 @@ export function TrialBalancePage() {
               </div>
             ))}
           </div>
+          {check.pending.days > 0 && (
+            <p className="mt-2 text-sm text-amber-600">
+              {check.pending.sales} bill(s), {check.pending.voids} void(s) and {check.pending.returns} return(s) aren’t in the books yet — they post after midnight (or Vouchers → Post sales now).
+              Until then customers, stock and cash differ by them.
+            </p>
+          )}
           <p className="mt-2 text-xs text-muted-foreground">A difference usually means the opening entry didn’t match the customer, supplier or stock figures on the start date. Fix it with another opening entry.</p>
         </section>
       )}

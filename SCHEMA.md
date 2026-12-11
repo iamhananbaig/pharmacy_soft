@@ -462,6 +462,10 @@ account_id, entry_date)`.
 wallet a payment went through; `supplier_payments.drawer_user_id` (→ users, null): cash out of that
 cashier's drawer; `cash_closings.payouts`: what left the drawer that day (in `expected_cash`).
 
+`sales.journal_entry_id` / `sales.void_journal_entry_id` / `sale_returns.journal_entry_id` (→ journal_entries,
+null): the daily sales / voids / refunds voucher that holds the bill, its void or the return (null =
+not posted yet, or before the books start).
+
 `sale_payments.fee` (paisa): what the bank / provider keeps of a card or wallet payment, at the
 method's % on the day of the sale. `settlements`: `number (unique, STL-YYMM-n), method,
 clearing_account_id · bank_account_id (→ accounts), settlement_date, received, written_off,

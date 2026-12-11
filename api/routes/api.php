@@ -288,6 +288,8 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/accounts/opening-reference', [AccountController::class, 'openingReference'])->middleware('permission:accounts:view');
     Route::get('/accounts/trial-balance', [AccountController::class, 'trialBalance'])->middleware('permission:accounts:view');
     Route::get('/accounts/books-check', [AccountController::class, 'booksCheck'])->middleware('permission:accounts:view');
+    Route::get('/accounts/pending-sales', [AccountController::class, 'pendingSales'])->middleware('permission:accounts:view');
+    Route::post('/accounts/post-sales', [AccountController::class, 'postSales'])->middleware('permission:accounts:post');
     Route::get('/accounts/profit-loss', [AccountController::class, 'profitLoss'])->middleware('permission:accounts:view');
     Route::get('/accounts/balance-sheet', [AccountController::class, 'balanceSheet'])->middleware('permission:accounts:view');
     Route::get('/accounts/cash-book', [AccountController::class, 'cashBook'])->middleware('permission:accounts:view');
@@ -302,6 +304,7 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/journal', [JournalController::class, 'index'])->middleware('permission:accounts:view');
     Route::post('/journal', [JournalController::class, 'store'])->middleware('permission:accounts:post');
     Route::get('/journal/{entry}', [JournalController::class, 'show'])->middleware('permission:accounts:view');
+    Route::get('/journal/{entry}/documents', [JournalController::class, 'documents'])->middleware('permission:accounts:view');
     Route::post('/journal/{entry}/reverse', [JournalController::class, 'reverse'])->middleware('permission:accounts:post');
 
     // Activity log

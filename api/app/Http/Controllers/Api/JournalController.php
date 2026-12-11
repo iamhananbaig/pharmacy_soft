@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\JournalEntryResource;
 use App\Models\Account;
 use App\Models\JournalEntry;
+use App\Models\Sale;
+use App\Models\SaleReturn;
 use App\Services\JournalService;
 use App\Support\AccountsAccess;
 use App\Support\ChartOfAccounts;
@@ -164,5 +166,29 @@ class JournalController extends Controller
         $reversal = $this->journal->reverse($entry, $data['date'] ?? today()->toDateString(), trim($data['reason']));
 
         return (new JournalEntryResource($reversal->load(['branch:id,code,name', 'creator:id,name', 'reversalOf:id,number'])))->response()->setStatusCode(201);
+    }
+
+    /**
+     * The documents a daily voucher holds — bills (sales / voids) or returns (refunds) — with
+     * their totals: `{ kind: sales|voids|returns|null, rows: [{ id, number, time, customer, total, methods }], total }`.
+     */
+    public function documents(Request $request, JournalEntry $entry): array
+    {
+        AccountsAccess::branch($request, $entry->branch_id);
+        $kind = ['sales-day' => 'sales', 'voids-day' => 'voids', 'returns-day' => 'returns'][$entry->type] ?? null;
+        if ($kind === 'returns') {
+            $rows = SaleReturn::with('sale:id,number')->where('journal_entry_id', $entry->id)->orderBy('id')->get()
+                ->map(fn ($r) => ['id' => $r->id, 'number' => $r->number, 'sale_number' => $r->sale?->number, 'time' => $r->created_at->toIso8601String(), 'method' => $r->refund_method, 'total' => $r->total]);
+        } elseif ($kind) {
+            $rows = Sale::with(['payments:id,sale_id,method,amount', 'customer:id,name'])->where($kind === 'sales' ? 'journal_entry_id' : 'void_journal_entry_id', $entry->id)->orderBy('id')->get()
+                ->map(fn ($s) => [
+                    'id' => $s->id, 'number' => $s->number, 'time' => $s->created_at->toIso8601String(), 'customer' => $s->customer?->name,
+                    'methods' => $s->payments->map(fn ($p) => ['method' => $p->method, 'amount' => $p->amount])->values(), 'total' => $s->total,
+                ]);
+        } else {
+            $rows = collect();
+        }
+
+        return ['kind' => $kind, 'rows' => $rows->values(), 'total' => (int) $rows->sum('total')];
     }
 }

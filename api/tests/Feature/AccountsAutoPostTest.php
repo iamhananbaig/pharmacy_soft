@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\Batch;
 use App\Models\JournalEntry;
 use App\Models\PriceList;
+use App\Models\Sale;
 use App\Support\AccountsConfig;
 use App\Support\ChartOfAccounts;
 use Illuminate\Support\Str;
@@ -90,8 +91,13 @@ class AccountsAutoPostTest extends TestCase
         $cash = $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 1]])->assertCreated();
         $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]], ['payments' => [['method' => 'card', 'amount' => 6600]]])->assertCreated();
         $credit = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 3]], ['customer_id' => $customer, 'payments' => [['method' => 'credit', 'amount' => 9900]]])->assertCreated();
-        $entry = JournalEntry::where('source_type', 'Sale')->where('source_id', $cash->json('id'))->firstOrFail();
-        $this->assertSame(['sale', 58000], [$entry->type, $entry->total]); // 330 sale + 250 cost
+        // Nothing in the books until the day is posted: one voucher for the day's sales.
+        $this->assertSame(0, $this->balance('sales'));
+        $this->assertSame(['sales-day'], array_column($this->postJson('/api/v1/accounts/post-sales', [], $this->admin())->assertOk()->json('vouchers'), 'type'));
+        $entry = JournalEntry::where('type', 'sales-day')->firstOrFail();
+        $this->assertSame(3, Sale::where('journal_entry_id', $entry->id)->count());
+        $docs = $this->getJson("/api/v1/journal/{$entry->id}/documents", $this->admin())->assertOk();
+        $this->assertSame(['sales', 3, 33000 + 6600 + 9900], [$docs->json('kind'), count($docs->json('rows')), $docs->json('total')]);
         $this->assertSame(33000 + 6600 + 9900, $this->balance('sales'));
         $this->assertSame(25000 + 5000 + 7500, $this->balance('cogs'));
         $this->assertSame(6600, collect($this->getJson('/api/v1/accounts', $this->admin())->json())->firstWhere('code', '1300')['balance']);
@@ -100,8 +106,10 @@ class AccountsAutoPostTest extends TestCase
         $line = $this->getJson("/api/v1/sales/{$credit->json('id')}", $this->br1())->json('lines.0.id');
         $this->postJson("/api/v1/sales/{$credit->json('id')}/returns", ['items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $this->br1())->assertCreated();
         $this->postJson("/api/v1/sales/{$cash->json('id')}/void-requests", ['reason' => 'Wrong item'], $this->br1())->assertCreated();
-        $this->assertSame(1, JournalEntry::where('type', 'sale-void')->count());
         $this->postJson('/api/v1/customer-payments', ['customer_id' => $customer, 'amount' => 2000, 'method' => 'cash'], $this->br1())->assertCreated();
+        // The day's voids and refunds: one voucher each; posting again adds nothing.
+        $this->assertSame(['voids-day', 'returns-day'], array_column($this->postJson('/api/v1/accounts/post-sales', [], $this->admin())->json('vouchers'), 'type'));
+        $this->assertSame([], $this->postJson('/api/v1/accounts/post-sales', [], $this->admin())->json('vouchers'));
         $this->assertSame(9900 - 3300 - 2000, $this->balance('receivables'));
         $this->assertSame(-3300, $this->balance('sales_returns')); // takes away from income
 
@@ -147,6 +155,7 @@ class AccountsAutoPostTest extends TestCase
     {
         $this->receive(1, 'A', 25000);
         $sale = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->assertCreated();
+        Sale::whereKey($sale->json('id'))->update(['created_at' => now()->subDay()]); // sold before the books start
         $this->assertSame(0, JournalEntry::count());
 
         // The books start today with the opening entry typed from the app's figures.
@@ -161,8 +170,11 @@ class AccountsAutoPostTest extends TestCase
         ]], $this->admin())->assertCreated();
 
         // Voiding the earlier sale today takes it back out of the books.
+        Sale::whereKey($sale->json('id'))->update(['created_at' => now()]); // voids are same-day only
+        Sale::whereKey($sale->json('id'))->update(['journal_entry_id' => JournalEntry::first()->id]); // as if in the opening entry
         $this->postJson("/api/v1/sales/{$sale->json('id')}/void-requests", ['reason' => 'Mistake'], $this->br1())->assertCreated();
-        $void = JournalEntry::where('type', 'sale-void')->firstOrFail();
+        $this->postJson('/api/v1/accounts/post-sales', [], $this->admin())->assertOk();
+        $void = JournalEntry::where('type', 'voids-day')->firstOrFail();
         $this->assertSame(3300 + 2500, $void->total);
         $check = collect($this->getJson('/api/v1/accounts/books-check', $this->admin())->json('rows'))->keyBy('key');
         $this->assertSame([0, 0], [$check['inventory']['difference'], $check['payables']['difference']]);
@@ -170,7 +182,31 @@ class AccountsAutoPostTest extends TestCase
         // A till method with no account set goes to "to sort out" and shows on the books check.
         AccountsConfig::put(['method_accounts' => []]);
         $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]], ['payments' => [['method' => 'card', 'amount' => 3300]]])->assertCreated();
+        $this->assertSame(['days' => 1, 'sales' => 1, 'voids' => 0, 'returns' => 0], $this->getJson('/api/v1/accounts/books-check', $this->admin())->json('pending'));
+        $this->postJson('/api/v1/accounts/post-sales', [], $this->admin())->assertOk();
         $check = collect($this->getJson('/api/v1/accounts/books-check', $this->admin())->json('rows'))->keyBy('key');
         $this->assertSame(3300, $check['till_suspense']['books']);
+    }
+
+    public function test_days_post_overnight_and_before_a_month_closes(): void
+    {
+        $this->putJson('/api/v1/accounts/settings', ['start_date' => today()->subMonths(2)->startOfMonth()->toDateString()], $this->admin())->assertOk();
+        $this->receive(2, 'A', 25000);
+        $lastMonth = $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 1]])->json('id');
+        Sale::whereKey($lastMonth)->update(['created_at' => today()->subMonth()->startOfMonth()->addDays(9)->setTime(11, 0)]);
+        $yesterday = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json('id');
+        Sale::whereKey($yesterday)->update(['created_at' => now()->subDay()]);
+        $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->assertCreated(); // today: waits for tonight
+
+        // Closing last month posts its waiting day first.
+        $this->putJson('/api/v1/accounts/settings', ['locked_through' => today()->startOfMonth()->subDay()->toDateString()], $this->admin())->assertOk();
+        $this->assertNotNull(Sale::find($lastMonth)->journal_entry_id);
+        $this->assertNull(Sale::find($yesterday)->journal_entry_id);
+
+        // The nightly run posts up to yesterday, not today.
+        $this->artisan('accounts:post-sales')->assertSuccessful();
+        $this->assertNotNull(Sale::find($yesterday)->journal_entry_id);
+        $this->assertSame([today()->toDateString()], array_column($this->getJson('/api/v1/accounts/pending-sales', $this->admin())->json(), 'date'));
+        $this->assertSame(2, JournalEntry::where('type', 'sales-day')->count());
     }
 }

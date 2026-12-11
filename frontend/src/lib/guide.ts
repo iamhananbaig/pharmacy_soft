@@ -436,11 +436,12 @@ export const GUIDE: GuideSection[] = [
       {
         title: 'How the books work',
         blocks: [
-          { p: 'The Accounts menu keeps double-entry books for every branch. Sales, returns, voids, goods received, purchase returns, customer and supplier payments, stock adjustments and cash-closing differences post themselves the moment they are saved. The accountant only enters what the app can’t know: expenses, transfers, the owner’s money and corrections.' },
+          { p: 'The Accounts menu keeps double-entry books for every branch. Goods received, purchase returns, customer and supplier payments, stock adjustments and cash-closing differences post themselves the moment they are saved. Sales post once a day: after midnight each branch gets one “Day’s sales”, one “Day’s voids” and one “Day’s refunds” voucher for the day before. The accountant only enters what the app can’t know: expenses, transfers, the owner’s money and corrections.' },
           { list: [
             'Every entry (voucher, JV-…) has debits equal to credits, and belongs to a branch. Each branch has its own cash account.',
             'Entries are never edited or deleted. A mistake is put right with Reverse, which posts the opposite entry.',
             'Automatic entries are undone from their document: void the sale, reverse the GRN, void the payment.',
+            'Open a day’s sales, voids or refunds voucher to see every bill or return in it, with links to the bill. Vouchers → Post sales now posts what is waiting straight away (the rest of today follows after midnight). Closing a month posts its waiting days first.',
             'The financial year runs July to June.',
           ] },
         ],

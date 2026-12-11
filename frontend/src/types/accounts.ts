@@ -72,6 +72,16 @@ export const MANUAL_LABEL: Record<ManualType, string> = {
   expense: 'Expense', transfer: 'Transfer', capital: 'Owner capital', drawings: 'Owner drawings', journal: 'Journal voucher', opening: 'Opening entry',
 };
 
+/** Vouchers the app posts by itself. */
+export const AUTO_LABEL: Record<string, string> = {
+  'sales-day': 'Day’s sales', 'voids-day': 'Day’s voids', 'returns-day': 'Day’s refunds',
+  'customer-payment': 'Customer payment', 'customer-payment-void': 'Customer payment voided', 'customer-opening': 'Customer opening balance', 'customer-adjustment': 'Customer adjustment',
+  grn: 'Goods received', 'grn-reversal': 'GRN reversed', 'purchase-return': 'Purchase return',
+  'supplier-payment': 'Supplier payment', 'supplier-payment-void': 'Supplier payment voided', 'supplier-opening': 'Supplier opening balance', 'supplier-adjustment': 'Supplier adjustment',
+  'stock-adjustment': 'Stock adjustment', 'stock-opening': 'Opening stock', 'stock-opening-reversal': 'Opening stock reversed',
+  'cash-closing': 'Cash closing difference', settlement: 'Card / wallet payout',
+};
+
 export const isMoney = (a: Account) => a.kind === 'cash' || a.kind === 'bank' || a.kind === 'wallet';
 
 /** Accounts that can take entries (not groups), active. */

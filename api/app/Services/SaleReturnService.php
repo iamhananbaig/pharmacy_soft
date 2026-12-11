@@ -105,7 +105,6 @@ class SaleReturnService
             $rounding = $method === 'cash' && Setting::get('sales')['round_to_rupee'] ? (int) (round($total / 100) * 100 - $total) : 0;
             $total += $rounding;
             $return->update(['total' => $total, 'rounding' => $rounding]);
-            app(Bookkeeper::class)->saleReturn($return);
             if ($method === 'credit' && $total > 0) {
                 CustomerLedger::post($sale->customer, $branch, 'return', -$total, "{$return->number} (return on {$sale->number})", $return, $sale->customer_contact_id);
             }

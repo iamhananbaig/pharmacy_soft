@@ -19,11 +19,13 @@ use App\Models\SupplierLedgerEntry;
 use App\Models\SupplierPayment;
 use App\Support\AccountsConfig;
 use App\Support\ChartOfAccounts;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Posts the automatic entries: each document (sale, return, payment, GRN, stock change, cash
+ * Posts the automatic entries. Sales, voids and refunds post one summary voucher each per branch per
+ * day (`postDay`, nightly and on demand); every other document (payment, GRN, stock change, cash
  * closing) becomes one journal entry, written inside the document's own transaction. Nothing is
  * posted for a document dated before the books start.
  *
@@ -35,23 +37,116 @@ class Bookkeeper
 {
     public function __construct(private readonly JournalService $journal) {}
 
-    // ── Sales ──────────────────────────────────────────────────────────────────────────
+    // ── Sales: one voucher per branch per day each for sales, voids and refunds ──────────
 
-    /** Payments in (cash, card, … on account), sales and sales tax out, rounding; cost of the goods out of stock. */
-    public function sale(Sale $sale): ?JournalEntry
+    /**
+     * Posts a branch's day: its bills not yet posted (Sales), the bills voided that day (Voids) and
+     * the returns of that day (Refunds) — three summary vouchers at most. Each document keeps the
+     * voucher that holds it, so running this again posts only what came in since.
+     *
+     * @return list<JournalEntry>
+     */
+    public function postDay(Branch $branch, string $date): array
     {
-        return $this->post($sale->branch_id, $sale->created_at->toDateString(), 'sale', "Sale {$sale->number}", $sale, $this->saleLines($sale));
+        if (! JournalService::books($date)) {
+            return [];
+        }
+        $posted = [];
+        $code = $branch->code;
+        $label = Carbon::parse($date)->format('d-M-y');
+
+        $posted[] = DB::transaction(function () use ($branch, $date, $code, $label) {
+            $sales = Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereDate('created_at', $date)
+                ->whereNull('journal_entry_id')->orderBy('id')->lockForUpdate()->get();
+            $entry = $this->post($branch->id, $date, 'sales-day', "Sales {$label} — {$code}: {$sales->count()} bill".($sales->count() === 1 ? '' : 's'), null,
+                $sales->flatMap(fn (Sale $s) => $this->saleLines($s))->all());
+            $this->mark('sales', 'journal_entry_id', $sales->pluck('id')->all(), $entry);
+
+            return $entry;
+        });
+
+        $posted[] = DB::transaction(function () use ($branch, $date, $code, $label) {
+            $voids = Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereNotNull('voided_at')->whereDate('voided_at', $date)
+                ->whereNull('void_journal_entry_id')->orderBy('id')->lockForUpdate()->get();
+            $entry = $this->post($branch->id, $date, 'voids-day', "Voids {$label} — {$code}: {$voids->count()} bill".($voids->count() === 1 ? '' : 's'), null,
+                self::swap($voids->flatMap(fn (Sale $s) => $this->saleLines($s))->all()));
+            $this->mark('sales', 'void_journal_entry_id', $voids->pluck('id')->all(), $entry);
+
+            return $entry;
+        });
+
+        $posted[] = DB::transaction(function () use ($branch, $date, $code, $label) {
+            $returns = SaleReturn::with(['items.saleItem'])->where('branch_id', $branch->id)->whereDate('created_at', $date)
+                ->whereNull('journal_entry_id')->orderBy('id')->lockForUpdate()->get();
+            $entry = $this->post($branch->id, $date, 'returns-day', "Refunds {$label} — {$code}: {$returns->count()} return".($returns->count() === 1 ? '' : 's'), null,
+                $returns->flatMap(fn (SaleReturn $r) => $this->returnLines($r, $branch))->all());
+            $this->mark('sale_returns', 'journal_entry_id', $returns->pluck('id')->all(), $entry);
+
+            return $entry;
+        });
+
+        return array_values(array_filter($posted));
     }
 
-    public function saleVoid(Sale $sale): ?JournalEntry
+    /**
+     * Posts every day not yet posted, up to `$until` (default yesterday), all branches or one.
+     *
+     * @return list<JournalEntry>
+     */
+    public function postPending(?string $until = null, ?int $branchId = null): array
     {
-        return $this->post($sale->branch_id, today()->toDateString(), 'sale-void', "Sale {$sale->number} voided", $sale, self::swap($this->saleLines($sale)));
+        $until ??= today()->subDay()->toDateString();
+        $posted = [];
+        foreach (self::pending($branchId === null ? null : [$branchId], $until) as $day) {
+            $posted = [...$posted, ...$this->postDay(Branch::findOrFail($day['branch_id']), $day['date'])];
+        }
+
+        return $posted;
     }
 
-    public function saleReturn(SaleReturn $return): ?JournalEntry
+    /**
+     * Branch-days with bills, voids or returns not yet in the books (from the start date, up to `$until`):
+     * `[{ branch_id, date, sales, voids, returns }]`, oldest first.
+     *
+     * @param  int[]|null  $branchIds
+     */
+    public static function pending(?array $branchIds = null, ?string $until = null): array
     {
-        $return->loadMissing(['items.saleItem', 'sale']);
-        $branch = Branch::findOrFail($return->branch_id);
+        $start = AccountsConfig::startDate();
+        if (! $start) {
+            return [];
+        }
+        $until ??= today()->toDateString();
+        $count = fn ($q, string $col, string $key) => $q
+            ->when($branchIds !== null, fn ($w) => $w->whereIn('branch_id', $branchIds))
+            ->whereDate($col, '>=', $start)->whereDate($col, '<=', $until)
+            ->groupBy('branch_id', DB::raw("DATE({$col})"))->selectRaw("branch_id, DATE({$col}) as d, COUNT(*) as n, '{$key}' as k")->get();
+        $rows = collect([
+            ...$count(DB::table('sales')->whereNull('journal_entry_id'), 'created_at', 'sales'),
+            ...$count(DB::table('sales')->whereNotNull('voided_at')->whereNull('void_journal_entry_id'), 'voided_at', 'voids'),
+            ...$count(DB::table('sale_returns')->whereNull('journal_entry_id'), 'created_at', 'returns'),
+        ]);
+        $out = [];
+        foreach ($rows as $r) {
+            $k = "{$r->branch_id}|{$r->d}";
+            $out[$k] ??= ['branch_id' => (int) $r->branch_id, 'date' => (string) $r->d, 'sales' => 0, 'voids' => 0, 'returns' => 0];
+            $out[$k][$r->k] = (int) $r->n;
+        }
+
+        return collect($out)->sortBy([['date', 'asc'], ['branch_id', 'asc']])->values()->all();
+    }
+
+    /** Records which voucher holds these documents. */
+    private function mark(string $table, string $column, array $ids, ?JournalEntry $entry): void
+    {
+        if ($entry && $ids) {
+            DB::table($table)->whereIn('id', $ids)->update([$column => $entry->id]);
+        }
+    }
+
+    /** A return: refund out by its method, sales returns and their tax back; the goods back into stock at cost. */
+    private function returnLines(SaleReturn $return, Branch $branch): array
+    {
         $tax = 0;
         $gross = 0;
         foreach ($return->items as $item) {
@@ -60,7 +155,8 @@ class Bookkeeper
             $tax += $line->total > 0 ? (int) round($item->amount * $line->tax_amount / $line->total) : 0;
         }
         $cost = $this->movementValue('SaleReturn', $return->id);
-        $lines = [
+
+        return [
             [ChartOfAccounts::system('sales_returns'), $gross - $tax, 0],
             [ChartOfAccounts::system('sales_tax'), $tax, 0],
             $this->rounding(-$return->rounding),
@@ -68,8 +164,6 @@ class Bookkeeper
             [ChartOfAccounts::system('inventory'), $cost, 0],
             [ChartOfAccounts::system('cogs'), 0, $cost],
         ];
-
-        return $this->post($return->branch_id, $return->created_at->toDateString(), 'sale-return', "Return {$return->number} on {$return->sale->number}", $return, $lines);
     }
 
     private function saleLines(Sale $sale): array
@@ -248,22 +342,22 @@ class Bookkeeper
     /**
      * @param  list<array{0: Account, 1: int, 2: int}|null>  $lines  [account, debit, credit]; zero and null lines are dropped, same account + side merged
      */
-    private function post(int $branchId, string $date, string $type, string $memo, Model $source, array $lines, ?int $drawerUserId = null): ?JournalEntry
+    private function post(int $branchId, string $date, string $type, string $memo, ?Model $source, array $lines, ?int $drawerUserId = null): ?JournalEntry
     {
         if (! JournalService::books($date)) {
             return null;
         }
-        $merged = [];
+        // One line per account: debits and credits to the same account are netted.
+        $net = [];
+        $accounts = [];
         foreach (array_filter($lines) as [$account, $dr, $cr]) {
-            foreach ([[(int) $dr, 'debit'], [(int) $cr, 'credit']] as [$amount, $side]) {
-                if ($amount === 0) {
-                    continue;
-                }
-                // A negative amount belongs on the other side.
-                [$amount, $side] = $amount < 0 ? [-$amount, $side === 'debit' ? 'credit' : 'debit'] : [$amount, $side];
-                $key = "{$account->id}:{$side}";
-                $merged[$key] ??= ['account' => $account, 'debit' => 0, 'credit' => 0];
-                $merged[$key][$side] += $amount;
+            $net[$account->id] = ($net[$account->id] ?? 0) + (int) $dr - (int) $cr;
+            $accounts[$account->id] = $account;
+        }
+        $merged = [];
+        foreach ($net as $id => $amount) {
+            if ($amount !== 0) {
+                $merged[] = ['account' => $accounts[$id], 'debit' => max($amount, 0), 'credit' => max(-$amount, 0)];
             }
         }
         if (! $merged) {
@@ -273,7 +367,7 @@ class Bookkeeper
         return $this->journal->post([
             'branch' => Branch::findOrFail($branchId), 'date' => $date, 'type' => $type, 'memo' => $memo,
             'source' => $source, 'drawer_user_id' => $drawerUserId,
-        ], array_values($merged));
+        ], $merged);
     }
 
     /** Rounding added to a bill (+) is income; taken off (−) is a cost. */

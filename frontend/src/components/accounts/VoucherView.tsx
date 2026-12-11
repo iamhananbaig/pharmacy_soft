@@ -10,14 +10,23 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { promptDialog } from '@/components/ConfirmHost';
 import type { JournalEntry } from '@/types/accounts';
+
+interface Docs {
+  kind: 'sales' | 'voids' | 'returns' | null;
+  rows: { id: number; number: string; sale_number?: string | null; time: string; customer?: string | null; method?: string; methods?: { method: string; amount: number }[]; total: number }[];
+  total: number;
+}
 import { ArrowUUpLeft } from '@phosphor-icons/react';
 
 /** One voucher with its lines; manual ones can be reversed. */
 export function VoucherView({ id, onClose, onChanged, onOpen }: { id: number | null; onClose: () => void; onChanged?: () => void; onOpen?: (id: number) => void }) {
   const { hasPermission, user } = useAuth();
   const [entry, setEntry] = useState<JournalEntry | null>(null);
+  const [docs, setDocs] = useState<Docs | null>(null);
   useEffect(() => {
     setEntry(null);
+    setDocs(null);
+    if (id) api.get<Docs>(`/journal/${id}/documents`).then((r) => setDocs(r.data.kind ? r.data : null)).catch(() => {});
     if (id) api.get<JournalEntry>(`/journal/${id}`).then((r) => setEntry(r.data)).catch((err) => { showErrorToast(err, 'Failed to load the voucher'); onClose(); });
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -71,11 +80,33 @@ export function VoucherView({ id, onClose, onChanged, onOpen }: { id: number | n
                 </TableBody>
               </Table>
             </div>
+            {docs && (
+              <details className="rounded-lg border" open={docs.rows.length <= 15}>
+                <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                  {docs.kind === 'returns' ? 'Returns' : docs.kind === 'voids' ? 'Voided bills' : 'Bills'} in this voucher ({docs.rows.length}) · {formatPKR(docs.total)}
+                </summary>
+                <div className="max-h-72 overflow-y-auto border-t">
+                  <Table>
+                    <TableBody>
+                      {docs.rows.map((d) => (
+                        <TableRow key={d.id}>
+                          <TableCell className="whitespace-nowrap"><Link to={`/sales?search=${encodeURIComponent(d.sale_number ?? d.number)}`} className="font-mono text-xs hover:underline">{d.number}</Link>
+                            {d.sale_number && <span className="text-xs text-muted-foreground"> on {d.sale_number}</span>}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{new Date(d.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{d.customer && ` · ${d.customer}`}</TableCell>
+                          <TableCell className="text-xs">{d.methods ? d.methods.map((m) => m.method).join(' + ') : d.method}</TableCell>
+                          <TableCell className="text-right tabular-nums">{formatPKR(d.total)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </details>
+            )}
             <div className="text-xs text-muted-foreground">
               Posted {formatDateTime(entry.created_at)}{entry.created_by && ` by ${entry.created_by}`}
               {entry.reversal_of && <> · reverses <button className="underline" onClick={() => onOpen?.(entry.reversal_of!.id)}>{entry.reversal_of.number}</button></>}
               {entry.reversed_by && <> · reversed by <button className="underline" onClick={() => onOpen?.(entry.reversed_by!.id)}>{entry.reversed_by.number}</button></>}
-              {!entry.is_manual && entry.type !== 'reversal' && ' · posted automatically — undo it from its document'}
+              {!entry.is_manual && entry.type !== 'reversal' && (docs ? ' · posted automatically for the day — a bill voided or returned later goes into that day’s Voids / Refunds voucher' : ' · posted automatically — undo it from its document')}
             </div>
           </div>
         )}

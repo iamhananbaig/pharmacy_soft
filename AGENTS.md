@@ -54,7 +54,7 @@ api/                               Laravel 13 (PHP 8.4+)
   config/jwt.php                   token lifetimes, cookie flag
   database/migrations/  seeders/   RolesAndPermissionSeeder (idempotent), AdminSeeder, DemoDataSeeder (non-prod)
   routes/api.php                   all routes; `permission:` and `branch` middleware per route
-  routes/console.php               scheduled tasks (auth:prune-tokens)
+  routes/console.php               scheduled tasks (auth:prune-tokens, accounts:post-sales nightly)
   tests/Feature/                   PHPUnit on MySQL (pharmacy_test)
 frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/ui (base-mira, Phosphor icons)
   src/services/api.ts              Axios: in-memory access token, refresh on 401 (Web Locks), X-Branch-Id
@@ -156,8 +156,10 @@ OpenAPI docs: http://localhost:8000/api/docs.
   are control accounts: only automatic entries and the opening entry post to them. Each
   branch has a cash account (`ChartOfAccounts::cashFor`). Financial year July–June.
   Accounts routes aren't branch-scoped: `branch_id` comes with the request (`AccountsAccess`).
-  Every document that moves money or stock calls `Bookkeeper` inside its transaction (a new one
-  must too); undo entries are built from the document, not from its entry. Cash out of a cashier's
+  Sales, voids and returns post as daily summary vouchers per branch (`Bookkeeper::postDay`, nightly
+  `accounts:post-sales`, on demand, and before a month closes); every other document that moves
+  money or stock calls `Bookkeeper` inside its transaction (a new one must too); undo entries are
+  built from the document, not from its entry. Cash out of a cashier's
   drawer (`drawer_user_id`) lowers that drawer's expected cash (`CashDrawers::payouts`).
 - **Audit**: sensitive changes go through `Activity::log()` with before → after.
 

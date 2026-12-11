@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
-import { showErrorToast } from '@/lib/toast';
+import { showErrorToast, showToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
 import type { Paginated } from '@/types/auth';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,7 @@ import { BranchSelect, useAccounts } from '@/components/accounts/AccountsBits';
 import { VoucherDialog } from '@/components/accounts/VoucherDialog';
 import { VoucherView } from '@/components/accounts/VoucherView';
 import { cn } from '@/lib/utils';
-import { MANUAL_LABEL, todayISO, type AccountsSettings, type JournalEntry, type ManualType } from '@/types/accounts';
+import { AUTO_LABEL, MANUAL_LABEL, todayISO, type AccountsSettings, type JournalEntry, type ManualType } from '@/types/accounts';
 import { ArrowsLeftRight, Notebook, Receipt, UserCircle, Scales } from '@phosphor-icons/react';
 
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toLocaleDateString('en-CA'); };
@@ -51,6 +51,26 @@ export function VouchersPage() {
   }, [from, to, branchId, type, search, page]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
   useEffect(() => { api.get<AccountsSettings>('/accounts/settings').then((r) => setSettings(r.data)).catch(() => {}); }, []);
+  const [pending, setPending] = useState<{ branch_id: number; date: string; sales: number; voids: number; returns: number }[]>([]);
+  const [posting, setPosting] = useState(false);
+  const loadPending = useCallback(() => {
+    api.get<typeof pending>('/accounts/pending-sales').then((r) => setPending(r.data)).catch(() => setPending([]));
+  }, []);
+  useEffect(() => { loadPending(); }, [loadPending]);
+  const postSales = async () => {
+    setPosting(true);
+    try {
+      const r = await api.post<{ vouchers: { number: string }[] }>('/accounts/post-sales', {});
+      showToast(r.data.vouchers.length ? `Posted ${r.data.vouchers.length} voucher(s): ${r.data.vouchers.map((v) => v.number).join(', ')}` : 'Nothing to post', 'success');
+      loadPending();
+      load();
+    } catch (err) {
+      showErrorToast(err, 'Could not post the sales');
+    } finally {
+      setPosting(false);
+    }
+  };
+  const waiting = pending.reduce((s, d) => ({ sales: s.sales + d.sales, voids: s.voids + d.voids, returns: s.returns + d.returns }), { sales: 0, voids: 0, returns: 0 });
   useEffect(() => { setPage(1); }, [from, to, branchId, type, search]);
 
   const open = (id: number | null) => {
@@ -74,6 +94,16 @@ export function VouchersPage() {
         </div>
       )}
 
+      {pending.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-muted/40 p-3 text-sm">
+          <span className="flex-1">
+            Waiting for the books: {waiting.sales} bill{waiting.sales === 1 ? '' : 's'}{waiting.voids ? `, ${waiting.voids} void${waiting.voids === 1 ? '' : 's'}` : ''}{waiting.returns ? `, ${waiting.returns} return${waiting.returns === 1 ? '' : 's'}` : ''} on {pending.length} branch-day{pending.length === 1 ? '' : 's'}.
+            Each day posts as one Sales, one Voids and one Refunds voucher per branch — by itself after midnight.
+          </span>
+          {canPost && <Button variant="outline" onClick={postSales} disabled={posting}><Notebook className="size-4 mr-1" />Post sales now</Button>}
+        </div>
+      )}
+
       {canPost && (
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => setCreating('expense')} disabled={!accounts || !!notStarted} className="bg-accent hover:bg-accent/90 text-accent-foreground"><Receipt className="size-4 mr-1" />Expense</Button>
@@ -92,8 +122,13 @@ export function VouchersPage() {
         <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
         <NativeSelect value={type} onChange={(e) => setType(e.target.value)} className="w-44" aria-label="Type">
           <NativeSelectOption value="">All types</NativeSelectOption>
-          {Object.entries(MANUAL_LABEL).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}
-          <NativeSelectOption value="reversal">Reversal</NativeSelectOption>
+          <optgroup label="Entered by hand">
+            {Object.entries(MANUAL_LABEL).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}
+            <NativeSelectOption value="reversal">Reversal</NativeSelectOption>
+          </optgroup>
+          <optgroup label="Posted by the app">
+            {Object.entries(AUTO_LABEL).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}
+          </optgroup>
         </NativeSelect>
       </div>
 

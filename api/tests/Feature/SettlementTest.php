@@ -67,6 +67,9 @@ class SettlementTest extends TestCase
         $voided = $this->cardSale('Box', 1, 33000);
         $this->postJson("/api/v1/sales/{$voided}/void-requests", ['reason' => 'Card declined'], $this->br1())->assertCreated();
         $this->assertSame([660, 66, 660], SalePayment::orderBy('id')->pluck('fee')->all());
+        // Sales reach the books as one voucher per day (nightly, or now).
+        $this->assertSame(0, $this->balance('1300'));
+        $this->postJson('/api/v1/accounts/post-sales', [], $this->admin())->assertOk();
         // The bank owes takings less fees; fees are an expense the day of the sale (the void took its fee back).
         $this->assertSame(32340 + 3234, $this->balance('1300'));
         $this->assertSame(660 + 66, $this->balance('6160'));
