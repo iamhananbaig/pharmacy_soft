@@ -95,12 +95,12 @@ export function SetupBackStorePage() {
 
       {step === 1 && (
         <div className="space-y-3 text-sm">
-          <p>Right now the system thinks <b>everything is on the shelf</b>. Go to the store room and, for each product kept there, scan a pack and move what's there <b>To back store</b>.</p>
+          <p>Right now the system thinks <b>everything is on the shelf</b>. Go to the store room and, for each product kept there, add it to the list (search by name or scan a pack) with what is there, then <b>Move all to the back store</b>.</p>
           <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 p-3">
             <WarningCircle className="size-5 shrink-0 text-amber-600" weight="fill" />
             <span><b>Move it — don't count it.</b> A back-store count would treat these packs as newly found and add them a second time.</span>
           </div>
-          <MoveStockPanel title="Scan a product from the store room" />
+          <MoveStockPanel title="Products in the store room" defaultTo="store" />
         </div>
       )}
 

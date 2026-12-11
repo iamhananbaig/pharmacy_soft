@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
@@ -10,8 +10,9 @@ import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
-import { MoveStockPanel } from '@/components/MoveStockPanel';
-import { ArrowUp, MapPin } from '@phosphor-icons/react';
+import { MoveStockPanel, type MoveStockHandle } from '@/components/MoveStockPanel';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ListPlus, MapPin } from '@phosphor-icons/react';
 
 interface RefillRow {
   product: { id: number; code: string; name: string; units: UnitLike[] };
@@ -26,36 +27,36 @@ const REASON: Record<RefillRow['reason'], string> = { empty: 'Shelf empty', low:
 
 /**
  * Back store → shelf. The refill list says what to bring out (shelf empty, below its minimum,
- * or an older batch waiting in the back store); scan or search a product to move any batch.
+ * or an older batch waiting in the back store); its suggestions go onto the move list, where
+ * products found by name or scanned join them, and the whole list moves in one go.
  */
 export function BackStorePage() {
   const { branch } = useAuth();
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<RefillRow[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const panel = useRef<MoveStockHandle>(null);
 
   const load = useCallback(async () => {
     try {
-      setRows((await api.get<RefillRow[]>('/stock/refill', { params: { search: search.trim() || undefined } })).data);
+      const data = (await api.get<RefillRow[]>('/stock/refill', { params: { search: search.trim() || undefined } })).data;
+      setRows(data);
+      setPicked((p) => new Set([...p].filter((id) => data.some((r) => r.product.id === id))));
     } catch (err) {
       showErrorToast(err, 'Failed to load the refill list');
     }
   }, [search, branch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
-  const move = async (to: 'shelf' | 'store', items: { batch_id: number; qty: number }[], what: string) => {
-    if (!items.length) return;
-    setBusy(true);
-    try {
-      await api.post('/stock/moves', { to, items });
-      showToast(`${what} moved ${to === 'shelf' ? 'to the shelf' : 'to the back store'}`, 'success');
-      load();
-    } catch (err) {
-      showErrorToast(err, 'Could not move the stock');
-    } finally {
-      setBusy(false);
-    }
+  const addToList = (list: RefillRow[]) => {
+    const withQty = list.filter((r) => r.suggest.length > 0);
+    if (!withQty.length) return;
+    panel.current?.addSuggested(withQty.map((r) => ({ product_id: r.product.id, batches: r.suggest })));
+    setPicked(new Set());
+    showToast(`${withQty.length} product${withQty.length === 1 ? '' : 's'} added to the move list — check the amounts, then Move all`, 'success');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const toggle = (id: number) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   if (branch && !branch.has_back_store) {
     return (
@@ -71,11 +72,16 @@ export function BackStorePage() {
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Back store" description="What to bring to the shelf, and moving stock between the back store and the shelf." />
 
-      <MoveStockPanel onMoved={load} />
+      <MoveStockPanel ref={panel} onMoved={load} title="Move list" />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="text-sm font-medium flex-1">To bring to the shelf</div>
         <div className="min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="Product…" /></div>
+        {rows && rows.length > 0 && (
+          picked.size > 0
+            ? <Button onClick={() => addToList(rows.filter((r) => picked.has(r.product.id)))}><ListPlus className="size-4 mr-1" />Add {picked.size} selected to list</Button>
+            : <Button variant="outline" onClick={() => addToList(rows)}><ListPlus className="size-4 mr-1" />Add all to list</Button>
+        )}
       </div>
       {rows === null ? <TableSkeleton columns={4} /> : rows.length === 0 ? <EmptyState title="Shelves are stocked" description="Nothing needs bringing out of the back store" /> : (
         <div className="space-y-2">
@@ -83,6 +89,7 @@ export function BackStorePage() {
             const suggested = r.suggest.reduce((s, x) => s + x.qty, 0);
             return (
               <div key={r.product.id} className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
+                <Checkbox checked={picked.has(r.product.id)} onCheckedChange={() => toggle(r.product.id)} disabled={suggested === 0} aria-label={`Select ${r.product.name}`} className="size-5" />
                 <div className="min-w-56 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{r.product.name}</span>
@@ -99,8 +106,8 @@ export function BackStorePage() {
                     }).join(', ')}
                   </div>
                 </div>
-                <Button disabled={busy || suggested === 0} onClick={() => move('shelf', r.suggest, r.product.name)} className="bg-accent hover:bg-accent/90 text-accent-foreground">
-                  <ArrowUp className="size-4 mr-1" />Mark as moved to shelf
+                <Button variant="outline" disabled={suggested === 0} onClick={() => addToList([r])}>
+                  <ListPlus className="size-4 mr-1" />Add to list
                 </Button>
               </div>
             );

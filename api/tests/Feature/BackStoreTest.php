@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Batch;
 use App\Models\PriceList;
+use App\Support\Barcode;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -127,5 +128,23 @@ class BackStoreTest extends TestCase
 
         // A branch without a back store refuses moves.
         $this->postJson('/api/v1/stock/moves', ['to' => 'shelf', 'items' => [['batch_id' => $id, 'qty' => 1]]], $this->admin($this->branches['BR2']))->assertStatus(422);
+    }
+
+    public function test_one_move_list_moves_several_batches_and_a_sticker_scan_names_its_batch(): void
+    {
+        $this->receive(2, 'A', '12/2028');
+        $this->receive(3, 'B', '06/2029');
+        [$a, $b] = [$this->batch('A'), $this->batch('B')];
+
+        $this->getJson('/api/v1/stock/check?code='.Barcode::batch($b->id), $this->br1())->assertOk()->assertJsonPath('batch_id', $b->id);
+        $this->getJson("/api/v1/stock/check?product_id={$this->productId}", $this->br1())->assertOk()->assertJsonPath('batch_id', null);
+
+        $this->postJson('/api/v1/stock/moves', ['to' => 'shelf', 'items' => [['batch_id' => $a->id, 'qty' => 100], ['batch_id' => $b->id, 'qty' => 30]]], $this->br1())
+            ->assertOk()->assertJson(['moved' => 130, 'lines' => 2]);
+        $this->assertSame([100, 270], [$a->fresh()->reserve_qty, $b->fresh()->reserve_qty]);
+
+        // Too much on one line: nothing moves.
+        $this->postJson('/api/v1/stock/moves', ['to' => 'shelf', 'items' => [['batch_id' => $a->id, 'qty' => 50], ['batch_id' => $b->id, 'qty' => 999]]], $this->br1())->assertStatus(422);
+        $this->assertSame([100, 270], [$a->fresh()->reserve_qty, $b->fresh()->reserve_qty]);
     }
 }

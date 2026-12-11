@@ -243,7 +243,7 @@ class StockController extends Controller
 
     /**
      * Price & stock check (`products:view`): `?code=` (barcode, GS1, product code) or `?product_id=`.
-     * → product, scanned unit, GS1 data, this branch's price per unit, stock and batches
+     * → product, scanned unit, GS1 data, scanned batch (sticker), this branch's price per unit, stock and batches
      * (expiry, qty — no costs), rack, and sellable stock in the other branches.
      */
     public function check(Request $request, ProductFinder $finder, PricingService $pricing): array
@@ -269,6 +269,7 @@ class StockController extends Controller
             'product' => (new ProductResource($row))->resolve(),
             'product_unit_id' => $found['unit']?->id,
             'gs1' => $found['gs1'],
+            'batch_id' => ($found['batch'] ?? null)?->branch_id === $branch->id ? $found['batch']->id : null,
             'prices' => $row->units->map(fn ($u) => ['product_unit_id' => $u->id, 'name' => $u->name, 'multiplier' => $u->multiplier, 'price' => $prices[$u->id]['price'] ?? null])->values(),
             'batches' => $batches->map(fn (Batch $b) => $this->batchRow($b, false))->values(),
             'other_branches' => $this->otherBranches($branch, $product->id),

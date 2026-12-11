@@ -346,7 +346,14 @@ export const GUIDE: GuideSection[] = [
       {
         title: 'Back store',
         blocks: [
-          { p: 'If the branch keeps reserve stock in a store room, Back store shows what to bring to the shelf. Move it with one click when you refill the shelf.' },
+          { p: 'If the branch keeps reserve stock in a store room, Back store shows what to bring to the shelf, and moves stock between the back store and the shelf.' },
+          { steps: [
+            'Open Back store and pick the direction at the top of the move list: Back store → Shelf, or Shelf → Back store. One list goes one way.',
+            'Add products: search by name, generic or code, or scan a pack or batch sticker. Scanning the same product again adds another pack.',
+            'Or tick products on “To bring to the shelf” and press Add selected to list (or Add all to list) — the suggested amounts are filled in.',
+            'Check each batch’s quantity and pack (Box, Strip, Tablet…). A line in red asks for more than there is.',
+            'Press Move all. Everything on the list moves together.',
+          ] },
         ],
       },
       {
