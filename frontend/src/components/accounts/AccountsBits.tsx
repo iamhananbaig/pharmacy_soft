@@ -3,6 +3,7 @@ import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast } from '@/lib/toast';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Combobox, ComboboxCollection, ComboboxContent, ComboboxEmpty, ComboboxGroup, ComboboxInput, ComboboxItem, ComboboxLabel, ComboboxList } from '@/components/ui/combobox';
 import { TYPE_LABEL, type Account, type AccountType } from '@/types/accounts';
 
 /** The chart with balances (`branchId` null = every branch the user may see). */
@@ -32,21 +33,49 @@ export function BranchSelect({ value, onChange, allowAll = true, className }: {
   );
 }
 
-/** Pick an account, grouped by type. `filter` narrows the list (postable accounts only by default). */
-export function AccountPicker({ accounts, value, onChange, filter, placeholder = 'Pick an account…', className, required, ariaLabel }: {
+/**
+ * Pick an account, grouped by type, searchable: type part of the code or name. `filter` narrows the
+ * list (active accounts that take entries only, always). The list opens over everything, so it
+ * isn't clipped inside dialogs or scrolling tables.
+ */
+export function AccountPicker({ accounts, value, onChange, filter, placeholder = 'Pick an account…', className, ariaLabel }: {
   accounts: Account[]; value: number | null; onChange: (id: number | null) => void;
   filter?: (a: Account) => boolean; placeholder?: string; className?: string; required?: boolean; ariaLabel?: string;
 }) {
   const list = accounts.filter((a) => !a.is_group && a.is_active && (!filter || filter(a)));
-  const types = (Object.keys(TYPE_LABEL) as AccountType[]).filter((t) => list.some((a) => a.type === t));
+  const groups = (Object.keys(TYPE_LABEL) as AccountType[])
+    .map((t) => ({ value: TYPE_LABEL[t], items: list.filter((a) => a.type === t) }))
+    .filter((g) => g.items.length > 0);
+  const selected = list.find((a) => a.id === value) ?? null;
   return (
-    <NativeSelect className={className ?? 'w-full'} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} required={required} aria-label={ariaLabel}>
-      <NativeSelectOption value="">{placeholder}</NativeSelectOption>
-      {types.map((t) => (
-        <optgroup key={t} label={TYPE_LABEL[t]}>
-          {list.filter((a) => a.type === t).map((a) => <NativeSelectOption key={a.id} value={a.id}>{a.code} {a.name}</NativeSelectOption>)}
-        </optgroup>
-      ))}
-    </NativeSelect>
+    <Combobox<Account>
+      items={groups}
+      value={selected}
+      onValueChange={(a) => onChange(a?.id ?? null)}
+      itemToStringLabel={(a) => `${a.code} ${a.name}`}
+      isItemEqualToValue={(a, b) => a.id === b.id}
+      autoHighlight
+    >
+      <ComboboxInput className={className ?? 'w-full'} placeholder={placeholder} aria-label={ariaLabel} />
+      <ComboboxContent>
+        <ComboboxEmpty>No account matches</ComboboxEmpty>
+        <ComboboxList>
+          {(group: { value: string; items: Account[] }) => (
+            <ComboboxGroup key={group.value} items={group.items}>
+              <ComboboxLabel>{group.value}</ComboboxLabel>
+              <ComboboxCollection>
+                {(a: Account) => (
+                  <ComboboxItem key={a.id} value={a} className="text-sm">
+                    <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{a.code}</span>
+                    <span className="truncate">{a.name}</span>
+                    {a.branch && a.kind !== 'cash' && <span className="text-xs text-muted-foreground">{a.branch.code}</span>}
+                  </ComboboxItem>
+                )}
+              </ComboboxCollection>
+            </ComboboxGroup>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
