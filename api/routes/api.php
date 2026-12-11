@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\CashClosingController;
 use App\Http\Controllers\Api\CatalogImportController;
@@ -113,6 +114,12 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/catalog-import/commit', [CatalogImportController::class, 'commit'])->middleware('permission:catalog:import');
 
     // Price lists
+    // Backup & restore (whole database)
+    Route::get('/backups', [BackupController::class, 'index'])->middleware('permission:backups:manage');
+    Route::get('/backups/download', [BackupController::class, 'download'])->middleware('permission:backups:manage');
+    Route::get('/backups/{name}', [BackupController::class, 'show'])->middleware('permission:backups:manage');
+    Route::post('/backups/restore', [BackupController::class, 'restore']);
+
     Route::get('/deals', [DealController::class, 'index'])->middleware('permission:products:view|deals:manage');
     Route::post('/deals', [DealController::class, 'store'])->middleware('permission:deals:manage');
     Route::put('/deals/{deal}', [DealController::class, 'update'])->middleware('permission:deals:manage');

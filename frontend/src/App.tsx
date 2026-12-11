@@ -54,6 +54,7 @@ const SupplierBalancesPage = lazy(() => import('@/pages/SupplierBalancesPage').t
 const SupplierLedgerPage = lazy(() => import('@/pages/SupplierLedgerPage').then((m) => ({ default: m.SupplierLedgerPage })));
 const PosPage = lazy(() => import('@/pages/PosPage').then((m) => ({ default: m.PosPage })));
 const SalesPage = lazy(() => import('@/pages/SalesPage').then((m) => ({ default: m.SalesPage })));
+const BackupPage = lazy(() => import('@/pages/BackupPage').then((m) => ({ default: m.BackupPage })));
 const DealsPage = lazy(() => import('@/pages/DealsPage').then((m) => ({ default: m.DealsPage })));
 const DiscountApprovalsPage = lazy(() => import('@/pages/DiscountApprovalsPage').then((m) => ({ default: m.DiscountApprovalsPage })));
 const VoidsPage = lazy(() => import('@/pages/VoidsPage').then((m) => ({ default: m.VoidsPage })));
@@ -86,6 +87,7 @@ export default function App() {
                 <Route index element={page('/', <HomePage />)} />
                 <Route path="pos" element={page('/pos', <PosPage />)} />
                 <Route path="sales" element={page('/sales', <SalesPage />)} />
+                <Route path="backups" element={page('/backups', <BackupPage />)} />
                 <Route path="deals" element={page('/deals', <DealsPage />)} />
                 <Route path="approvals" element={page('/approvals', <DiscountApprovalsPage />)} />
                 <Route path="voids" element={page('/voids', <VoidsPage />)} />

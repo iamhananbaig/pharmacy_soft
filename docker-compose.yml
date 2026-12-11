@@ -44,6 +44,9 @@ x-api: &api
     RUN_MIGRATIONS: "false"
   extra_hosts:
     - "host.docker.internal:host-gateway"
+  volumes:
+    # Safety copies made before a restore from the web app (Admin → Backup & restore) survive rebuilds.
+    - backups:/var/www/html/storage/app/backups
 
 services:
   app:
@@ -88,3 +91,6 @@ services:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}   # from Cloudflare Zero Trust → Tunnels
     depends_on:
       - web
+
+volumes:
+  backups:

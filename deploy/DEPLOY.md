@@ -170,6 +170,15 @@ gunzip -c /backups/pharmacy_2026-12-09.sql.gz | mysql -u root -p pharmacy_restor
 mysql -u root -p -e 'SELECT COUNT(*) FROM pharmacy_restore_test.sales; DROP DATABASE pharmacy_restore_test'
 ```
 
+### From the web app
+
+**Admin → Backup & restore** (admins): **Download backup now** gives the whole database as one
+`.sql.gz` file — keep copies off the server (USB, Google Drive). The super-admin can **restore**
+such a file there: the current data is first saved as `before-restore-….sql.gz` in the `backups`
+volume (listed on the page), then replaced; migrations run after it, and everyone signs in again.
+Uploads up to 200 MB (nginx `client_max_body_size`, PHP `upload_max_filesize`). The nightly
+`mysqldump` above stays the main safety net — a web download is the extra, off-site copy.
+
 ## Everyday commands
 
 | | |

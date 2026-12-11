@@ -75,6 +75,7 @@ final class Permissions
         'Settings' => [
             'settings:view' => 'See settings',
             'settings:edit' => 'Change settings',
+            'backups:manage' => 'Download database backups (restoring is for the super-admin only)',
         ],
         'Audit' => [
             'activity:view' => 'See the activity log',

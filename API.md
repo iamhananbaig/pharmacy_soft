@@ -420,6 +420,14 @@ Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[]
 `inventory` — `{ opening_locked_branch_ids: number[] }`. Text fields accept `""` or `null`
 (stored as `""`).
 
+## Backup & restore
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/backups/download` | `backups:manage` | The whole database now, as `pharmacy-backup-YYYY-MM-DD-HHMMSS.sql.gz` (made by the app: one SQL statement per line). Audited. |
+| GET | `/backups` · `/backups/{name}` | `backups:manage` | Backups kept on the server (safety copies made before each restore) `[{ name, size, created_at }]`; download one. |
+| POST | `/backups/restore` | super-admin | multipart `file` (a backup from `/backups/download`, ≤200 MB), `confirm=RESTORE`. Refuses other or cut-off files (422) before touching anything; saves the current data as `before-restore-….sql.gz`, replaces every table, runs migrations → `{ restored, safety_copy }`. |
+
 ## Activity log
 
 | Method | Path | Permission | Notes |

@@ -18,7 +18,7 @@ RUN composer install --no-dev --no-interaction --no-progress --no-scripts --no-a
 COPY . .
 RUN composer dump-autoload --no-dev --optimize --classmap-authoritative \
     && php artisan package:discover --ansi \
-    && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/app/public \
+    && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/app/public storage/app/backups \
     && chown -R www-data:www-data storage bootstrap/cache
 
 COPY docker/php.ini /usr/local/etc/php/conf.d/zz-app.ini
