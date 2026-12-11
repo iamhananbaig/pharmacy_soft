@@ -125,7 +125,7 @@ class AccountController extends Controller
         ];
     }
 
-    /** `{ start_date?, locked_through? (last day of a past month, null = reopen everything), method_accounts? }` (`accounts:manage`). */
+    /** `{ start_date?, locked_through? (last day of a past month, null = reopen everything), method_accounts?, method_fees? (method => % kept by the bank, 0–20) }` (`accounts:manage`). */
     public function updateSettings(Request $request): array
     {
         $data = $request->validate([
@@ -133,6 +133,8 @@ class AccountController extends Controller
             'locked_through' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'method_accounts' => ['sometimes', 'array'],
             'method_accounts.*' => ['nullable', 'integer', 'exists:accounts,id'],
+            'method_fees' => ['sometimes', 'array'],
+            'method_fees.*' => ['nullable', 'numeric', 'min:0', 'max:20'],
         ]);
         $clean = [];
         if (isset($data['start_date'])) {
@@ -166,8 +168,20 @@ class AccountController extends Controller
             }
             $clean['method_accounts'] = $map;
         }
+        if (isset($data['method_fees'])) {
+            $fees = [];
+            foreach ($data['method_fees'] as $method => $pct) {
+                if (! in_array($method, AccountsConfig::METHODS, true)) {
+                    throw new BusinessRuleException("Unknown payment method: {$method}");
+                }
+                if ($pct !== null && (float) $pct > 0) {
+                    $fees[$method] = round((float) $pct, 2);
+                }
+            }
+            $clean['method_fees'] = $fees;
+        }
         $before = AccountsConfig::get();
-        $after = AccountsConfig::put($clean);
+        AccountsConfig::put($clean);
         if ($changes = Activity::diff(array_intersect_key($before, $clean), $clean)) {
             Activity::log('accounts.settings', 'Changed accounts settings', null, $changes);
         }

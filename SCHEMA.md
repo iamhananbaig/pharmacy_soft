@@ -462,7 +462,14 @@ account_id, entry_date)`.
 wallet a payment went through; `supplier_payments.drawer_user_id` (→ users, null): cash out of that
 cashier's drawer; `cash_closings.payouts`: what left the drawer that day (in `expected_cash`).
 
+`sale_payments.fee` (paisa): what the bank / provider keeps of a card or wallet payment, at the
+method's % on the day of the sale. `settlements`: `number (unique, STL-YYMM-n), method,
+clearing_account_id · bank_account_id (→ accounts), settlement_date, received, written_off,
+reference, notes, journal_entry_id, created_by, reversed_at, reversed_by, timestamps` — a payout
+from the bank; `settlement_days`: `settlement_id (CASCADE), branch_id, date, amount` — how much of
+each branch-day's takings it covered (a day may be covered by several payouts).
+
 Accounts settings live in `settings` under the key `accounts` (`start_date`,
-`locked_through`, `method_accounts`) — read through `App\Support\AccountsConfig`, not the
+`locked_through`, `method_accounts`, `method_fees`) — read through `App\Support\AccountsConfig`, not the
 general settings API.
 

@@ -14,6 +14,9 @@ import { isMoney, MANUAL_LABEL, todayISO, type Account, type JournalEntry, type 
 import { Plus, Trash } from '@phosphor-icons/react';
 
 interface Line { account_id: number | null; debit: string; credit: string; memo: string }
+/** Expense accounts the app fills from stock and sales — not for expenses typed by hand. */
+const COST_OF_SALES = ['cogs', 'stock_loss', 'expired_stock', 'purchase_return_diff'];
+
 const blank = (): Line => ({ account_id: null, debit: '', credit: '', memo: '' });
 
 interface OpeningRef {
@@ -148,7 +151,7 @@ export function VoucherDialog({ type, accounts, startDate, onClose, onSaved }: {
 
           {type === 'expense' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Expense" required><AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} filter={(a) => a.type === 'expense' && !a.system_key} required /></FormField>
+              <FormField label="Expense" required><AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} filter={(a) => a.type === 'expense' && !COST_OF_SALES.includes(a.system_key ?? '')} required /></FormField>
               <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></FormField>
               <FormField label="Paid from" required><AccountPicker accounts={accounts} value={otherId} onChange={setOtherId} filter={money} required /></FormField>
               <FormField label="Paid to"><Input value={payee} onChange={(e) => setPayee(e.target.value)} maxLength={120} placeholder="e.g. K-Electric, landlord" /></FormField>

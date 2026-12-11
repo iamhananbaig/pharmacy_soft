@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\Api\SettlementController;
 use App\Http\Controllers\Api\SetupController;
 use App\Http\Controllers\Api\StockAdjustmentController;
 use App\Http\Controllers\Api\StockController;
@@ -294,6 +295,10 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/accounts/drawers', [AccountController::class, 'drawers'])->middleware('permission:accounts:post|suppliers:payments');
     Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts:manage');
     Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts:view');
+    Route::get('/settlements/open', [SettlementController::class, 'open'])->middleware('permission:accounts:view');
+    Route::get('/settlements', [SettlementController::class, 'index'])->middleware('permission:accounts:view');
+    Route::post('/settlements', [SettlementController::class, 'store'])->middleware('permission:accounts:post');
+    Route::post('/settlements/{settlement}/reverse', [SettlementController::class, 'reverse'])->middleware('permission:accounts:post');
     Route::get('/journal', [JournalController::class, 'index'])->middleware('permission:accounts:view');
     Route::post('/journal', [JournalController::class, 'store'])->middleware('permission:accounts:post');
     Route::get('/journal/{entry}', [JournalController::class, 'show'])->middleware('permission:accounts:view');

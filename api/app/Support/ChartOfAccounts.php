@@ -59,7 +59,7 @@ final class ChartOfAccounts
         ['6130', 'Gas & water', 'expense', '6000', false, null, 'general'],
         ['6140', 'Internet & phone', 'expense', '6000', false, null, 'general'],
         ['6150', 'Repairs & maintenance', 'expense', '6000', false, null, 'general'],
-        ['6160', 'Bank charges', 'expense', '6000', false, null, 'general'],
+        ['6160', 'Bank charges', 'expense', '6000', false, 'bank_charges', 'general'],
         ['6170', 'Printing & stationery', 'expense', '6000', false, null, 'general'],
         ['6180', 'Transport & delivery', 'expense', '6000', false, null, 'general'],
         ['6190', 'Tea & refreshments', 'expense', '6000', false, null, 'general'],

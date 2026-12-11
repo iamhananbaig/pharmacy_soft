@@ -21,7 +21,8 @@ api/                               Laravel 13 (PHP 8.4+)
                                    Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports),
                                    DayEnd (day-end summary), Setup (Getting started status), Device, Deal, HeldBill (bills on hold),
                                    DiscountRequest (discounts over the branch limit → manager),
-                                   Account (chart, accounts settings, ledger, trial balance), Journal (vouchers)
+                                   Account (chart, accounts settings, ledger, trial balance), Journal (vouchers),
+                                   Settlement (card / wallet payouts)
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
@@ -38,6 +39,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    PurchaseOrderService (POs + reorder suggestions), GrnService (receiving),
                                    PurchaseReturnService, ReportService (report queries), SaleService (quote + sell), DealService (deals on a bill), SaleReturnService, VoidService, JournalService (the only way into the books),
                                    Bookkeeper (automatic entries for every document),
+                                   SettlementService (card / wallet payouts against open takings),
                                    Fiscal/ (FiscalProvider, NoopFiscalProvider — bound in AppServiceProvider)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
@@ -63,7 +65,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Vouchers, ChartOfAccounts + AccountLedger,
-                                   TrialBalance (+ books check), ProfitLoss, BalanceSheet, CashBank, AccountsSettings
+                                   TrialBalance (+ books check), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
                                    (start date, closed months, till method accounts; components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Backup, Guide (staff user guide; text in lib/guide.ts — keep it in step with the screens), Login, NotFound; Setup + SetupShop/Branches/Catalogue/
                                    OpeningStock/Till/Staff/BackStore/Stickers/Balances (guided setups, components/setup/Wizard)

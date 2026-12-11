@@ -22,7 +22,7 @@ class JournalService
 {
     /**
      * @param  array{branch: Branch, date: string, type: string, memo: string, payee?: ?string, reference?: ?string, source?: ?Model, drawer_user_id?: ?int, manual?: bool, reversal_of_id?: ?int}  $h
-     * @param  array<int, array{account: Account, debit?: int, credit?: int, memo?: ?string}>  $lines  amounts in paisa
+     * @param  array<int, array{account: Account, debit?: int, credit?: int, memo?: ?string, branch_id?: int}>  $lines  amounts in paisa; `branch_id` books a line to another branch
      */
     public function post(array $h, array $lines): JournalEntry
     {
@@ -56,7 +56,7 @@ class JournalService
             $rows[] = [
                 'account_id' => $account->id,
                 // A branch's cash account always books to that branch.
-                'branch_id' => $account->branch_id ?? $h['branch']->id,
+                'branch_id' => $account->branch_id ?? ($line['branch_id'] ?? $h['branch']->id),
                 'entry_date' => $date,
                 'debit' => $dr,
                 'credit' => $cr,

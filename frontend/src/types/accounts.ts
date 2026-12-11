@@ -56,6 +56,7 @@ export interface AccountsSettings {
   start_date: string;
   locked_through: string;
   method_accounts: Record<string, number>;
+  method_fees: Record<string, number>;
   methods: { method: string; label: string }[];
   has_entries: boolean;
 }

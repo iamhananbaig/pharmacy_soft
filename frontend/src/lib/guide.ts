@@ -482,6 +482,19 @@ export const GUIDE: GuideSection[] = [
         ],
       },
       {
+        title: 'Card and wallet payouts',
+        blocks: [
+          { p: 'The bank or provider keeps a fee on every card / wallet payment and pays out the rest later — sometimes several days together (after holidays), sometimes short.' },
+          { steps: [
+            'Accounts settings → Till payments: next to each method, its account (e.g. Card payments to receive) and the bank’s fee %. Each sale books the fee to Bank charges, so the account holds exactly what the bank owes.',
+            'When money arrives: Card & wallet payouts → pick the method → tick the days it covers (one or several) → date, amount received, the bank account it arrived in, the bank’s reference.',
+            'If it is short, decide: write part off as bank charges, and the rest stays open on the latest day ticked — still to come with the next payout.',
+            'Record payout. Days the bank hasn’t paid for more than a week are marked in red.',
+          ] },
+          { tip: 'A payout recorded by mistake: Reverse it in the Payouts list — its days become open again.' },
+        ],
+      },
+      {
         title: 'Reports and closing a month',
         blocks: [
           { list: [

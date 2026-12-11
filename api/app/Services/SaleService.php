@@ -14,6 +14,7 @@ use App\Models\SaleItemBatch;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Fiscal\FiscalProvider;
+use App\Support\AccountsConfig;
 use App\Support\Activity;
 use App\Support\CustomerLedger;
 use App\Support\PaymentMethods;
@@ -243,8 +244,10 @@ class SaleService
             }
             $item->update(['cost' => (int) round($cost)]);
         }
+        // The bank / provider keeps a % of card and wallet payments: kept on the payment at today's rate.
+        $fees = AccountsConfig::get()['method_fees'];
         foreach ($payments as $p) {
-            $sale->payments()->create($p);
+            $sale->payments()->create([...$p, 'fee' => (int) round($p['amount'] * (float) ($fees[$p['method']] ?? 0) / 100)]);
         }
         foreach ($priced['deals'] as $d) {
             $sale->deals()->create(['deal_id' => $d['id'], 'name' => $d['name'], 'discount' => $d['discount']]);

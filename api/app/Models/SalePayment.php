@@ -9,10 +9,10 @@ class SalePayment extends Model
 {
     public $timestamps = false;
 
-    protected $fillable = ['sale_id', 'method', 'amount', 'reference'];
+    protected $fillable = ['sale_id', 'method', 'amount', 'fee', 'reference'];
 
     protected function casts(): array
     {
-        return ['amount' => 'integer'];
+        return ['amount' => 'integer', 'fee' => 'integer'];
     }
 }

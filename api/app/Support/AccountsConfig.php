@@ -15,6 +15,7 @@ final class AccountsConfig
         'start_date' => '',       // Y-m-d; nothing is posted before it
         'locked_through' => '',   // Y-m-d, the last day of a closed month; '' = nothing closed
         'method_accounts' => [],  // till payment method => account id (cash goes to the branch's cash account)
+        'method_fees' => [],      // till payment method => the bank's / provider's % per payment (e.g. card 2.5)
     ];
 
     /** Till methods that need an account (cash = branch cash, credit = receivables). */

@@ -20,6 +20,7 @@ export function AccountsSettingsPage() {
   const [start, setStart] = useState('');
   const [lock, setLock] = useState('');
   const [methods, setMethods] = useState<Record<string, number | null>>({});
+  const [fees, setFees] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const { accounts } = useAccounts();
 
@@ -29,6 +30,7 @@ export function AccountsSettingsPage() {
       setStart(r.data.start_date);
       setLock(r.data.locked_through);
       setMethods(r.data.method_accounts);
+      setFees(Object.fromEntries(Object.entries(r.data.method_fees ?? {}).map(([k, v]) => [k, String(v)])));
     }).catch((err) => showErrorToast(err, 'Failed to load accounts settings'));
   }, []);
 
@@ -40,6 +42,7 @@ export function AccountsSettingsPage() {
       setStart(r.data.start_date);
       setLock(r.data.locked_through);
       setMethods(r.data.method_accounts);
+      setFees(Object.fromEntries(Object.entries(r.data.method_fees ?? {}).map(([k, v]) => [k, String(v)])));
       showToast(`${what} saved`, 'success');
     } catch (err) {
       showErrorToast(err, 'Could not save');
@@ -93,16 +96,27 @@ export function AccountsSettingsPage() {
         <p className="text-sm text-muted-foreground">
           Cash goes to each branch’s own cash account and credit sales to Accounts receivable. Pick where the other methods go — e.g. card to
           “Card payments to receive” until the bank pays it, JazzCash to the JazzCash wallet. Add bank accounts in the <Link to="/accounts" className="underline">Chart of accounts</Link>.
+          The <b>bank fee %</b> is what the bank or provider keeps of each payment: it is booked to Bank charges with every sale, so the account holds
+          exactly what the bank will pay out. Payouts are matched in <Link to="/settlements" className="underline">Card & wallet payouts</Link>.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {s.methods.map((m) => (
             <FormField key={m.method} label={m.label}>
-              <AccountPicker accounts={accounts} value={methods[m.method] ?? null} filter={eligible} placeholder="Not set"
-                onChange={(id) => setMethods({ ...methods, [m.method]: id })} />
+              <div className="flex gap-2">
+                <div className="min-w-0 flex-1">
+                  <AccountPicker accounts={accounts} value={methods[m.method] ?? null} filter={eligible} placeholder="Not set"
+                    onChange={(id) => setMethods({ ...methods, [m.method]: id })} />
+                </div>
+                <div className="relative w-24 shrink-0">
+                  <Input type="number" min={0} max={20} step="0.01" value={fees[m.method] ?? ''} placeholder="0" disabled={!canManage}
+                    onChange={(e) => setFees({ ...fees, [m.method]: e.target.value })} className="pr-7" aria-label={`${m.label} bank fee %`} />
+                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">%</span>
+                </div>
+              </div>
             </FormField>
           ))}
         </div>
-        {canManage && <Button onClick={() => save({ method_accounts: methods }, 'Till payment accounts')} disabled={busy}>Save</Button>}
+        {canManage && <Button onClick={() => save({ method_accounts: methods, method_fees: Object.fromEntries(Object.entries(fees).map(([k, v]) => [k, v === '' ? null : Number(v)])) }, 'Till payment accounts')} disabled={busy}>Save</Button>}
       </section>
     </div>
   );

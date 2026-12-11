@@ -78,7 +78,9 @@ class Bookkeeper
         $branch = Branch::findOrFail($sale->branch_id);
         $lines = [];
         foreach ($sale->payments as $p) {
-            $lines[] = [$this->methodAccount($p->method, $branch), $p->amount, 0];
+            // The bank keeps its fee: what it owes is the payment less the fee.
+            $lines[] = [$this->methodAccount($p->method, $branch), $p->amount - $p->fee, 0];
+            $lines[] = $p->fee > 0 ? [ChartOfAccounts::system('bank_charges'), $p->fee, 0] : null;
         }
         $net = (int) $sale->items->sum('total');
         $cost = (int) $sale->items->sum('cost');

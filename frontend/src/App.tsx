@@ -54,6 +54,7 @@ const PurchaseReturnsPage = lazy(() => import('@/pages/PurchaseReturnsPage').the
 const VouchersPage = lazy(() => import('@/pages/VouchersPage').then((m) => ({ default: m.VouchersPage })));
 const ChartOfAccountsPage = lazy(() => import('@/pages/ChartOfAccountsPage').then((m) => ({ default: m.ChartOfAccountsPage })));
 const AccountLedgerPage = lazy(() => import('@/pages/AccountLedgerPage').then((m) => ({ default: m.AccountLedgerPage })));
+const SettlementsPage = lazy(() => import('@/pages/SettlementsPage').then((m) => ({ default: m.SettlementsPage })));
 const ProfitLossPage = lazy(() => import('@/pages/ProfitLossPage').then((m) => ({ default: m.ProfitLossPage })));
 const BalanceSheetPage = lazy(() => import('@/pages/BalanceSheetPage').then((m) => ({ default: m.BalanceSheetPage })));
 const CashBankPage = lazy(() => import('@/pages/CashBankPage').then((m) => ({ default: m.CashBankPage })));
@@ -143,6 +144,7 @@ export default function App() {
                 <Route path="accounts" element={page('/accounts', <ChartOfAccountsPage />)} />
                 <Route path="accounts/:id" element={page('/accounts', <AccountLedgerPage />)} />
                 <Route path="trial-balance" element={page('/trial-balance', <TrialBalancePage />)} />
+                <Route path="settlements" element={page('/settlements', <SettlementsPage />)} />
                 <Route path="profit-loss" element={page('/profit-loss', <ProfitLossPage />)} />
                 <Route path="balance-sheet" element={page('/balance-sheet', <BalanceSheetPage />)} />
                 <Route path="cash-bank" element={page('/cash-bank', <CashBankPage />)} />
