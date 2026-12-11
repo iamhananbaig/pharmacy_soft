@@ -126,6 +126,67 @@ class ReportController extends Controller
     }
 
     /**
+     * Sales register — one row per line sold: `?from&to&search&user_id&include_voided&page&per_page`
+     * (`all=1`: every row, up to 20 000, for export). → `{ data: [...], current_page, last_page,
+     * total, totals: { lines, bills, gross, discount, amount, cost?, profit? } }`. Cost / profit
+     * need `stock:view-cost`. Amounts are what the line was sold for; `returned` is in packs.
+     */
+    public function salesRegister(Request $request): array
+    {
+        $data = $request->validate([
+            ...$this->periodRules(),
+            'search' => ['nullable', 'string', 'max:100'],
+            'user_id' => ['nullable', 'integer'],
+            'include_voided' => ['nullable', 'boolean'],
+            'all' => ['nullable', 'boolean'],
+            'per_page' => ['nullable', 'integer', 'min:10', 'max:500'],
+        ]);
+        [$ids] = $this->scope($request);
+        $cost = $request->user()->can('stock:view-cost');
+        [$query, $totals] = $this->reports->salesRegister($ids, $data['from'], $data['to'], $data);
+        $row = fn ($r) => [
+            'sale_id' => $r->sale_id,
+            'number' => $r->number,
+            'date' => substr($r->created_at, 0, 10),
+            'time' => substr($r->created_at, 11, 5),
+            'branch' => $r->branch,
+            'cashier' => $r->cashier,
+            'customer' => $r->customer ?? $r->patient_name,
+            'code' => $r->code,
+            'product' => trim($r->name.' '.$r->strength),
+            'unit' => $r->unit,
+            'quantity' => (int) $r->quantity,
+            'rate' => (int) $r->unit_price,
+            'gross' => (int) $r->quantity * (int) $r->unit_price,
+            'discount_percent' => (float) $r->discount_percent,
+            'deal_discount' => (int) $r->deal_discount,
+            'bill_discount' => (int) $r->bill_discount,
+            'discount' => (int) $r->discount_amount,
+            'amount' => (int) $r->total,
+            'cost' => $cost ? (int) $r->cost : null,
+            'profit' => $cost ? (int) $r->total - (int) $r->cost : null,
+            'payment' => collect(explode(',', (string) $r->methods))->filter()->map(fn ($m) => PaymentMethods::label($m))->join(' + '),
+            'returned' => $r->returned_qty ? round($r->returned_qty / max(1, $r->multiplier), 2) : 0,
+            'voided' => $r->voided_at !== null,
+        ];
+        $totals = [...$totals, 'cost' => $cost ? $totals['cost'] : null, 'profit' => $cost ? $totals['amount'] - $totals['cost'] : null];
+        if ($request->boolean('all')) {
+            $rows = $query->limit(20000)->get()->map($row);
+
+            return ['data' => $rows, 'current_page' => 1, 'last_page' => 1, 'total' => $rows->count(), 'totals' => $totals];
+        }
+        $page = $query->paginate($request->integer('per_page', 100));
+
+        return [
+            'data' => collect($page->items())->map($row),
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'total' => $page->total(),
+            'totals' => $totals,
+        ];
+    }
+
+    /**
      * Stock movement: `?from&to&search` → per product, in base units: opening, purchased, sold,
      * customer_returns, supplier_returns, expired, adjusted, closing; plus `totals` (same keys).
      */
@@ -157,7 +218,7 @@ class ReportController extends Controller
      */
     public function priceLists(Request $request)
     {
-        $request->validate(['search' => ['nullable', 'string', 'max:100'], 'only_overridden' => ['nullable', 'boolean']]);
+        $request->validate(['search' => ['nullable', 'string', 'max:100'], 'only_overridden' => ['nullable', 'boolean'], 'all_packs' => ['nullable', 'boolean']]);
         $lists = PriceList::where('is_active', true)->orderByDesc('is_main')->orderBy('name')->get(['id', 'name', 'is_main', 'discount_percent']);
         $main = $lists->firstWhere('is_main', true);
         $search = trim((string) $request->input('search'));
@@ -168,6 +229,8 @@ class ReportController extends Controller
             ->join('products as p', 'p.id', '=', 'product_units.product_id')->where('p.is_active', true)
             ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q->where('p.name', 'like', "%{$search}%")->orWhere('p.code', $search)))
             ->when($request->boolean('only_overridden'), fn ($q) => $q->whereIn('product_units.id', PriceListItem::where('price_list_id', '!=', $main->id)->select('product_unit_id')))
+            // Packs priced only from another pack (a strip from its box) are left out unless asked for.
+            ->when(! $request->boolean('all_packs') && ! $request->boolean('only_overridden'), fn ($q) => $q->whereIn('product_units.id', PriceListItem::select('product_unit_id')))
             ->orderBy('p.name')->orderBy('product_units.multiplier')
             ->select('product_units.*')
             ->paginate(50);

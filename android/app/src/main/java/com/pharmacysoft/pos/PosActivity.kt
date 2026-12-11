@@ -56,6 +56,19 @@ class PosActivity : BaseActivity() {
     /** Same for every retry of this bill, so a sale sent twice (bad network) is only made once. */
     private var clientRef = UUID.randomUUID().toString()
     private var paying = false
+    /** A discount on the whole bill, spread over its lines by the server. */
+    private var billDiscount: BillDiscount? = null
+    /** A manager's approval asked for this bill's discount (DiscountRequest), and its last state. */
+    private var approvalId: Int? = null
+    private var approvalStatus: String? = null
+    private var approvalJob: Job? = null
+    private var heldCount = 0
+    /** Packages picked for this bill, and automatic deals taken off it. */
+    private val dealApply = mutableSetOf<Int>()
+    private val dealSkip = mutableSetOf<Int>()
+    private var dealResults: List<PosDeal> = emptyList()
+    private var approverJob: Job? = null
+    private var waitingApprovals = 0
     private val scanner = HardwareScanReceiver { code -> onScan(code) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +77,7 @@ class PosActivity : BaseActivity() {
         setContentView(R.layout.activity_pos)
         topBar(session.branch?.name ?: "POS", back = false)
         topSummary(session.userName)
+        addTopAction(R.drawable.ic_receipt_long, "Bills on hold") { showHeld() }
         addTopAction(R.drawable.ic_menu, "More") { showMenu() }
 
         search = findViewById(R.id.search)
@@ -82,7 +96,13 @@ class PosActivity : BaseActivity() {
             openCamera("Scan each pack — the camera stays open")
         }
         customerView.setOnClickListener { chooseCustomer() }
-        payButton.setOnClickListener { checkout() }
+        payButton.setOnClickListener {
+            when {
+                approvalStatus == "pending" -> approvalWaiting()
+                quote?.needsApproval == true -> askApproval()
+                else -> checkout()
+            }
+        }
 
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -113,11 +133,13 @@ class PosActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         if (::search.isInitialized) scanner.register(this)
+        if (::search.isInitialized) { refreshHeldCount(); watchApprovals() }
     }
 
     override fun onPause() {
         super.onPause()
         scanner.unregister(this)
+        approverJob?.cancel()
     }
 
     @Deprecated("Back closes the search results first")
@@ -150,7 +172,7 @@ class PosActivity : BaseActivity() {
     private fun scheduleSearch(text: String) {
         searchJob?.cancel()
         val q = text.trim()
-        if (q.length < 2 || looksLikeCode(q)) { results = emptyList(); renderResults(); return }
+        if (q.length < 2 || looksLikeCode(q)) { results = emptyList(); dealResults = emptyList(); renderResults(); return }
         searchJob = lifecycleScope.launch {
             delay(250)
             try {
@@ -164,7 +186,31 @@ class PosActivity : BaseActivity() {
 
     private suspend fun fetchResults(q: String): List<PosProduct> {
         val res = api.get("/pos/search", mapOf("q" to q, "customer_id" to customer?.id)) as JSONObject
+        dealResults = res.optJSONArray("deals").objects().map { PosDeal.from(it) }
         return res.optJSONArray("items").objects().map { PosProduct.from(it) }
+    }
+
+    private fun dealsJson(): JSONObject = JSONObject().put("apply", JSONArray(dealApply.toList())).put("skip", JSONArray(dealSkip.toList()))
+
+    /** A deal picked from the search: its items go on the bill and it applies to this bill. */
+    private fun addDeal(d: PosDeal) {
+        hideMessage()
+        for ((p, unitId, qty) in d.lines) {
+            val unit = p.units.firstOrNull { it.id == unitId } ?: continue
+            val existing = lines.firstOrNull { it.unit.id == unitId && it.batch == null }
+            if (existing != null) existing.quantity = maxOf(existing.quantity, qty) else lines.add(0, CartLine(p, unit, qty))
+        }
+        dealApply += d.id; dealSkip -= d.id
+        search.setText("")
+        results = emptyList(); dealResults = emptyList()
+        renderResults()
+        changed()
+        toast("${d.name} added")
+    }
+
+    private fun setDeal(id: Int, auto: Boolean, on: Boolean) {
+        if (auto) { if (on) dealSkip -= id else dealSkip += id } else { if (on) dealApply += id else dealApply -= id }
+        changed()
     }
 
     private fun onScan(code: String, fromCamera: Boolean = false) {
@@ -191,7 +237,19 @@ class PosActivity : BaseActivity() {
 
     private fun renderResults() {
         resultsView.removeAllViews()
-        resultsScroll.visibility = if (results.isEmpty()) View.GONE else View.VISIBLE
+        resultsScroll.visibility = if (results.isEmpty() && dealResults.isEmpty()) View.GONE else View.VISIBLE
+        for (d in dealResults) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.card)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setOnClickListener { addDeal(d) }
+            }
+            card.addView(text("🎁 ${d.name}", 16f, R.color.success, bold = true))
+            val adds = d.lines.joinToString(" + ") { (p, u, n) -> "$n ${p.units.firstOrNull { it.id == u }?.name.orEmpty()} ${p.name}" }
+            card.addView(text(d.summary + if (adds.isNotEmpty()) "\nAdds $adds" else "", 13f, R.color.muted).apply { setPadding(0, dp(2), 0, 0) })
+            resultsView.addView(card, lp().apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
+        }
         for (p in results) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -259,6 +317,9 @@ class PosActivity : BaseActivity() {
             try {
                 val body = JSONObject().put("items", JSONArray(lines.map { it.toJson() }))
                 customer?.let { body.put("customer_id", it.id) }
+                billDiscount?.let { body.put("bill_discount", it.toJson()) }
+                approvalId?.let { body.put("discount_request_id", it) }
+                body.put("deals", dealsJson())
                 val q = Quote.from(api.post("/sales/quote", body) as JSONObject)
                 if (q.lines.size == lines.size) lines.forEachIndexed { i, l -> l.quote = q.lines[i] }
                 quote = q
@@ -274,18 +335,34 @@ class PosActivity : BaseActivity() {
     private fun render() {
         cartView.removeAllViews()
         emptyView.visibility = if (lines.isEmpty()) View.VISIBLE else View.GONE
+        quote?.dealHints?.takeIf { it.isNotEmpty() }?.let { hints ->
+            cartView.addView(text(hints.joinToString("\n") { "💡 $it" }, 14f, R.color.success).apply {
+                setBackgroundColor(getColor(R.color.success_soft)); setPadding(dp(14), dp(10), dp(14), dp(10))
+            }, lp().apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
+        }
         lines.forEach { cartView.addView(lineView(it), lp().apply { setMargins(dp(12), dp(4), dp(12), dp(4)) }) }
+        if (lines.isNotEmpty()) dealRow()?.let { cartView.addView(it, lp().apply { setMargins(dp(12), dp(8), dp(12), 0) }) }
+        if (lines.isNotEmpty()) cartView.addView(billActions(), lp().apply { setMargins(dp(12), dp(8), dp(12), dp(8)) })
+        emptyHeld()
 
         val total = quote?.total ?: lines.sumOf { it.estimate }
         totalView.text = rs(total)
         val count = lines.size
+        val fig = quote?.figures
         countView.text = when {
             count == 0 -> "No items"
             quote == null -> "$count item${if (count == 1) "" else "s"} · pricing…"
-            else -> "$count item${if (count == 1) "" else "s"}" + (quote!!.discountTotal.takeIf { it > 0 }?.let { " · ${rs(it)} off" } ?: "")
+            else -> "$count item${if (count == 1) "" else "s"}" + (fig!!.discount.takeIf { it > 0 }?.let { " · ${rs(it)} off" } ?: "")
         }
+        val waiting = approvalStatus == "pending"
+        val ask = quote?.needsApproval == true
         payButton.isEnabled = count > 0 && quote != null && quoteError == null && !paying
-        payButton.text = if (count > 0 && quote != null) "Pay ${rs(total)}" else "Pay"
+        payButton.text = when {
+            count == 0 || quote == null -> "Pay"
+            waiting -> "Waiting for manager…"
+            ask -> "Ask manager"
+            else -> "Pay ${rs(total)}"
+        }
         if (quoteError != null) showMessage(quoteError) else if (messageView.tag == "quote") hideMessage()
         customerView.text = customer?.let { c -> "${c.name}  ·  ${c.code}" + (c.balance?.takeIf { it != 0L }?.let { "  ·  owes ${rs(it)}" } ?: "") }
             ?: "Walk-in customer · tap to choose an account"
@@ -302,16 +379,20 @@ class PosActivity : BaseActivity() {
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
         top.addView(text(l.product.name, 16f, bold = true), lp(0, weight = 1f))
-        top.addView(text(rs(l.estimate), 16f, bold = true, money = true).apply { setPadding(dp(8), 0, dp(4), 0) })
+        top.addView(text(rs(quote?.figures?.round(l.estimate) ?: l.estimate), 16f, bold = true, money = true).apply { setPadding(dp(8), 0, dp(4), 0) })
         row.addView(top)
 
         val detail = listOfNotNull(
             q?.let { "${rs(it.unitPrice)} / ${l.unit.name}" } ?: l.unit.price?.let { "${rs(it)} / ${l.unit.name}" },
-            l.discountPercent.takeIf { it > 0 }?.let { "-${trim(it)}%" },
+            l.discountPercent.takeIf { it > 0 && l.product.isDiscountable }?.let { "-${trim(it)}%" },
+            if (!l.product.isDiscountable) "no discount" else null,
             (l.batch?.batchNo ?: q?.batchNo)?.let { "Batch $it" + ((l.batch?.expiry ?: q?.expiry)?.let { e -> " · exp ${e.take(7)}" } ?: "") },
             l.product.rack?.let { "Rack $it" },
         ).joinToString(" · ")
         row.addView(text(detail, 13f, R.color.muted).apply { setPadding(0, dp(2), 0, 0) })
+        if (q != null && q.dealDiscount > 0) row.addView(text("🎁 ${q.deals.joinToString(" + ")} · -${rs(q.dealDiscount)}", 13f, R.color.success).apply { setPadding(0, dp(2), 0, 0) })
+        if (q != null && q.billDiscount > 0) row.addView(text("Bill discount -${rs(q.billDiscount)} · ${trim(q.effectivePercent)}% in all", 13f, R.color.muted).apply { setPadding(0, dp(2), 0, 0) })
+        if (q?.needsApproval == true) row.addView(text("Discount ${trim(q.effectivePercent)}% is over the ${trim(quote?.discountLimit ?: 0.0)}% limit — a manager must approve", 13f, R.color.warning).apply { setPadding(0, dp(2), 0, 0) })
         q?.warnings?.forEach { w -> row.addView(text("⚠ $w", 13f, R.color.warning).apply { setPadding(0, dp(2), 0, 0) }) }
 
         // Pack · − qty +
@@ -383,8 +464,11 @@ class PosActivity : BaseActivity() {
         )
         sheet.message(info.joinToString("\n"))
         var discount: EditText? = null
-        if (session.can("sales:discount")) {
-            sheet.body.addView(label("Discount % (up to ${AppState.maxDiscountPercent}%${if (session.can("sales:discount-override")) ", more allowed" else ""})"))
+        if (!l.product.isDiscountable) {
+            sheet.body.addView(label("This product is never discounted"))
+        } else if (session.can("sales:create")) {
+            val limit = quote?.discountLimit
+            sheet.body.addView(label("Discount % " + if (limit == null) "(no limit for you)" else "(up to ${trim(limit)}% — more goes to a manager)"))
             discount = field("0", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, 5).apply { if (l.discountPercent > 0) setText(trim(l.discountPercent)) }
             sheet.body.addView(discount)
         }
@@ -542,6 +626,9 @@ class PosActivity : BaseActivity() {
                     .put("items", JSONArray(lines.map { it.toJson() }))
                     .put("payments", JSONArray().put(JSONObject().put("method", method).put("amount", q.total).apply { if (reference.isNotEmpty()) put("reference", reference) }))
                 customer?.let { body.put("customer_id", it.id) }
+                billDiscount?.let { body.put("bill_discount", it.toJson()) }
+                approvalId?.let { body.put("discount_request_id", it) }
+                body.put("deals", dealsJson())
                 if (patient.isNotEmpty()) body.put("patient_name", patient)
                 if (received != null) body.put("amount_received", received)
                 if (override) body.put("credit_override", true)
@@ -581,11 +668,7 @@ class PosActivity : BaseActivity() {
         val total = sale.optLong("total")
         val change = sale.optLong("change")
         session.lastSaleId = id
-        lines.clear()
-        customer = null
-        quote = null
-        clientRef = UUID.randomUUID().toString()
-        render()
+        resetBill()
 
         val sheet = Sheet(this, centered = true).title("Sale saved", number)
         sheet.body.addView(text(rs(total), 30f, bold = true, money = true))
@@ -596,5 +679,305 @@ class PosActivity : BaseActivity() {
         sheet.show()
         // The sheet stays up (with the change to give) while the receipt prints over it.
         if (autoPrint) printReceipt(id, reprint = false)
+    }
+
+    /** A fresh, empty bill. */
+    private fun resetBill() {
+        lines.clear()
+        customer = null
+        quote = null
+        quoteError = null
+        billDiscount = null
+        dealApply.clear(); dealSkip.clear()
+        approvalJob?.cancel()
+        approvalId = null
+        approvalStatus = null
+        clientRef = UUID.randomUUID().toString()
+        render()
+    }
+
+    // ── Bill discount & hold ──
+
+    /** Deals on this bill (tap to remove) and deals it could have (tap to apply). */
+    private fun dealRow(): View? {
+        val q = quote ?: return null
+        if (q.deals.isEmpty() && q.availableDeals.isEmpty()) return null
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        q.deals.forEach { d ->
+            row.addView(packButton("🎁 ${d.name} -${rs(q.figures.round(d.discount))}  ✕", true) {
+                confirm("Remove ${d.name}?", "This bill is charged without the deal.", "Remove") { setDeal(d.id, d.autoApply, false) }
+            }, lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(8) })
+        }
+        q.availableDeals.forEach { d ->
+            row.addView(packButton("+ ${d.name} (${d.summary})", false) { setDeal(d.id, d.autoApply, true) },
+                lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(8) })
+        }
+        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    }
+
+    /** Under the lines: the bill discount and "hold". */
+    private fun billActions(): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (session.can("sales:create")) {
+            row.addView(packButton(billDiscount?.let { "Bill discount ${it.label}" } ?: "Bill discount", billDiscount != null) { askBillDiscount() },
+                lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(8) })
+        }
+        row.addView(packButton("Hold bill", false) { holdBill() }, lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+        return HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+    }
+
+    private fun askBillDiscount() {
+        var type = billDiscount?.type ?: "percent"
+        val sheet = Sheet(this, centered = true).title("Bill discount", "Spread over the items (not those marked “no discount”). Over your limit it goes to a manager.")
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val input = field("0", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, 9).apply {
+            billDiscount?.let { setText(if (it.type == "amount") trim(it.value / 100) else trim(it.value)); selectAll() }
+        }
+        fun renderChips() {
+            chips.removeAllViews()
+            listOf("percent" to "%", "amount" to "Rs").forEach { (t, l) -> chips.addView(chip(l, t == type) { type = t; renderChips() }) }
+        }
+        renderChips()
+        sheet.body.addView(chips)
+        sheet.body.addView(input)
+        sheet.buttonPair("Remove", "Apply", onSecondary = { billDiscount = null; changed() }) {
+            val v = input.text.toString().replace(",", "").toDoubleOrNull() ?: 0.0
+            billDiscount = when {
+                v <= 0 -> null
+                type == "percent" -> BillDiscount("percent", v.coerceAtMost(100.0))
+                else -> BillDiscount("amount", (toPaisa(input.text.toString()) ?: 0L).toDouble())
+            }
+            hideKeyboard()
+            changed()
+        }
+        sheet.show()
+        input.requestFocus()
+    }
+
+    /** The bill as the web till keeps it, so a bill held here can be opened there and back. */
+    private fun heldPayload(): JSONObject = JSONObject()
+        .put("ref", clientRef)
+        .put("lines", JSONArray(lines.reversed().map { it.toHeld() }))
+        .put("customerId", customer?.id ?: JSONObject.NULL)
+        .put("customerName", customer?.name ?: JSONObject.NULL)
+        .put("contactId", JSONObject.NULL)
+        .put("patient", "").put("doctor", "")
+        .put("approvalId", approvalId ?: JSONObject.NULL)
+        .put("billDiscount", JSONObject().put("type", billDiscount?.type ?: "percent").put("value",
+            billDiscount?.let { if (it.type == "amount") trim(it.value / 100) else trim(it.value) } ?: ""))
+        .put("dealApply", JSONArray(dealApply.toList()))
+        .put("dealSkip", JSONArray(dealSkip.toList()))
+
+    private fun holdBill() {
+        if (lines.isEmpty()) return
+        val sheet = Sheet(this, centered = true).title("Put this bill on hold?", "${lines.size} item${if (lines.size == 1) "" else "s"} · ${rs(quote?.total ?: 0)}. Open it later from “Bills on hold” — on any till.")
+        val name = field("Name or note (optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 100).apply { customer?.let { setText(it.name) } }
+        sheet.body.addView(name)
+        sheet.buttonPair("Cancel", "Hold") {
+            hideKeyboard()
+            lifecycleScope.launch {
+                try {
+                    api.post("/held-bills", JSONObject()
+                        .put("label", name.text.toString().trim().ifEmpty { JSONObject.NULL })
+                        .put("payload", heldPayload())
+                        .put("item_count", lines.size)
+                        .put("total", quote?.total ?: 0))
+                    approvalJob?.cancel()
+                    resetBill()
+                    toast("Bill on hold")
+                    refreshHeldCount()
+                } catch (e: Exception) {
+                    if (!handleAuth(e)) fail("Could not hold the bill", e)
+                }
+            }
+        }
+        sheet.show()
+    }
+
+    private fun refreshHeldCount() {
+        if (!session.can("sales:create")) return
+        lifecycleScope.launch {
+            try {
+                heldCount = (api.get("/held-bills") as JSONArray).length()
+                topSummary(if (heldCount > 0) "${session.userName} · $heldCount on hold" else session.userName)
+                emptyHeld()
+            } catch (_: Exception) {}
+        }
+    }
+
+    /** On the empty bill: a reminder of bills on hold. */
+    private fun emptyHeld() {
+        val tag = "held"
+        (emptyView as? LinearLayout)?.let { box ->
+            box.findViewWithTag<View>(tag)?.let { box.removeView(it) }
+            if (heldCount > 0) box.addView(packButton("$heldCount bill${if (heldCount == 1) "" else "s"} on hold — open", false) { showHeld() }.apply { this.tag = tag },
+                lp(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { topMargin = dp(16) })
+        }
+    }
+
+    private fun showHeld() {
+        lifecycleScope.launch {
+            try {
+                val held = (api.get("/held-bills") as JSONArray).objects()
+                heldCount = held.size
+                val sheet = Sheet(this@PosActivity).title("Bills on hold", "Held on any till of this branch; cleared after 3 days.")
+                if (held.isEmpty()) sheet.message("No bills on hold.")
+                held.forEach { h ->
+                    val n = h.optInt("item_count")
+                    val title = "${h.optStringOrNull("label") ?: "No name"} · ${rs(h.optLong("total"))}\n$n item${if (n == 1) "" else "s"} · ${h.optString("held_by")} · ${Time.shortDayClock(h.optString("created_at"))}"
+                    sheet.body.addView(menuRow(R.drawable.ic_receipt_long, title) {
+                        sheet.dismiss(); resumeHeld(h)
+                    })
+                }
+                sheet.show()
+            } catch (e: Exception) {
+                if (!handleAuth(e)) fail("Could not load bills on hold", e)
+            }
+        }
+    }
+
+    private fun resumeHeld(h: JSONObject) {
+        fun open() = lifecycleScope.launch {
+            try {
+                val bill = api.delete("/held-bills/${h.getInt("id")}") as JSONObject
+                val p = bill.optJSONObject("payload") ?: JSONObject()
+                resetBill()
+                clientRef = p.optStringOrNull("ref") ?: clientRef
+                p.optJSONArray("lines").objects().mapNotNull { CartLine.fromHeld(it) }.reversed().forEach { lines.add(it) }
+                p.optJSONObject("billDiscount")?.let { b ->
+                    val v = b.optString("value").toDoubleOrNull() ?: 0.0
+                    if (v > 0) billDiscount = BillDiscount(b.optString("type", "percent"), if (b.optString("type") == "amount") v * 100 else v)
+                }
+                p.optIntOrNull("approvalId")?.let { approvalId = it; pollApproval() }
+                p.optJSONArray("dealApply")?.let { a -> (0 until a.length()).forEach { dealApply += a.optInt(it) } }
+                p.optJSONArray("dealSkip")?.let { a -> (0 until a.length()).forEach { dealSkip += a.optInt(it) } }
+                p.optIntOrNull("customerId")?.let { id ->
+                    try {
+                        val c = api.get("/customers/$id") as JSONObject
+                        customer = CustomerRef(id, c.optString("code"), c.optString("name"), c.optJSONObject("ageing")?.optLongOrNull("balance"), c.optBoolean("is_on_hold"))
+                    } catch (_: Exception) {}
+                }
+                changed()
+                refreshHeldCount()
+            } catch (e: Exception) {
+                if (!handleAuth(e)) fail("Someone else already opened that bill", e)
+                refreshHeldCount()
+            }
+        }
+        if (lines.isEmpty()) { open(); return }
+        confirm("Hold the current bill?", "The bill on screen goes on hold, then ${h.optStringOrNull("label") ?: "the held bill"} opens.", "Hold and open") {
+            lifecycleScope.launch {
+                try {
+                    api.post("/held-bills", JSONObject().put("label", customer?.name ?: JSONObject.NULL).put("payload", heldPayload())
+                        .put("item_count", lines.size).put("total", quote?.total ?: 0))
+                    open()
+                } catch (e: Exception) {
+                    if (!handleAuth(e)) fail("Could not hold the bill", e)
+                }
+            }
+        }
+    }
+
+    // ── Discount over the limit → a manager approves ──
+
+    private fun askApproval() {
+        val q = quote ?: return
+        val sheet = Sheet(this, centered = true).title("Ask a manager?",
+            "Discount ${rs(q.figures.discount)} on a ${rs(q.figures.items)} bill" + (q.discountLimit?.let { " (your limit: ${trim(it)}%)" } ?: "") +
+                ". While you wait you can hold the bill and serve someone else.")
+        val note = field("Note for the manager (optional)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 255)
+        sheet.body.addView(note)
+        sheet.buttonPair("Cancel", "Send") {
+            hideKeyboard()
+            lifecycleScope.launch {
+                try {
+                    val body = JSONObject().put("client_ref", clientRef)
+                        .put("items", JSONArray(lines.map { it.toJson() }))
+                        .put("note", note.text.toString().trim().ifEmpty { JSONObject.NULL })
+                    customer?.let { body.put("customer_id", it.id) }
+                    billDiscount?.let { body.put("bill_discount", it.toJson()) }
+                    body.put("deals", dealsJson())
+                    val r = api.post("/discount-requests", body) as JSONObject
+                    approvalId = r.getInt("id")
+                    approvalStatus = r.optString("status")
+                    render()
+                    pollApproval()
+                    toast("Sent — waiting for a manager")
+                } catch (e: Exception) {
+                    if (!handleAuth(e)) fail("Could not send the request", e)
+                }
+            }
+        }
+        sheet.show()
+    }
+
+    /** Checks every few seconds until the manager answers. */
+    private fun pollApproval() {
+        approvalJob?.cancel()
+        val id = approvalId ?: return
+        approvalJob = lifecycleScope.launch {
+            while (approvalId == id) {
+                try {
+                    val r = api.get("/discount-requests/$id") as JSONObject
+                    val status = r.optString("status")
+                    val was = approvalStatus
+                    approvalStatus = status
+                    when (status) {
+                        "approved" -> {
+                            if (was == "pending") toast("Discount approved by ${r.optString("reviewed_by")}")
+                            requote(); return@launch
+                        }
+                        "rejected" -> {
+                            approvalId = null; approvalStatus = null
+                            showError("Discount turned down", "${r.optStringOrNull("reviewed_by") ?: "The manager"} turned it down" +
+                                (r.optStringOrNull("review_note")?.let { ": $it" } ?: "") + ". Change the discount to sell.")
+                            render(); return@launch
+                        }
+                        "pending" -> render()
+                        else -> { approvalId = null; approvalStatus = null; render(); return@launch }
+                    }
+                } catch (e: Exception) {
+                    if (handleAuth(e)) return@launch
+                }
+                delay(3000)
+            }
+        }
+    }
+
+    private fun approvalWaiting() {
+        Sheet(this, centered = true).title("Waiting for a manager", "They see the request on their screen. Hold the bill to serve the next customer meanwhile.").apply {
+            button("Hold bill") { holdBill() }
+            button("Cancel the request", ButtonKind.SECONDARY) {
+                val id = approvalId ?: return@button
+                lifecycleScope.launch {
+                    try { api.post("/discount-requests/$id/cancel", JSONObject()) } catch (_: Exception) {}
+                    approvalJob?.cancel(); approvalId = null; approvalStatus = null
+                    requote()
+                }
+            }
+            button("Keep waiting", ButtonKind.SECONDARY)
+        }.show()
+    }
+
+    /** Managers: a nudge while a cashier waits for a discount approval. */
+    private fun watchApprovals() {
+        approverJob?.cancel()
+        if (!session.can("sales:discount-override")) return
+        approverJob = lifecycleScope.launch {
+            while (true) {
+                try {
+                    val n = (api.get("/discount-requests", mapOf("status" to "pending")) as JSONArray).length()
+                    if (n > waitingApprovals) {
+                        Sheet(this@PosActivity, centered = true).title(if (n == 1) "A discount is waiting for you" else "$n discounts are waiting for you").apply {
+                            buttonPair("Later", "Review") { startActivity(Intent(this@PosActivity, DiscountApprovalsActivity::class.java)) }
+                        }.show()
+                    }
+                    waitingApprovals = n
+                } catch (e: Exception) {
+                    if (handleAuth(e)) return@launch
+                }
+                delay(20000)
+            }
+        }
     }
 }

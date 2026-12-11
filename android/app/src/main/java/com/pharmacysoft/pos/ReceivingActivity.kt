@@ -125,7 +125,7 @@ class ReceivingActivity : ListScreenActivity() {
         if (ready) reload() // back from a receipt: its status or total may have changed
     }
 
-    private fun renderFilters(): Unit = renderChips(listOf("draft" to "In progress", "posted" to "Posted", "all" to "All"), filter) {
+    private fun renderFilters(): Unit = renderChips(listOf("draft" to "In progress", "posted" to "Posted", "invoice_pending" to "Invoice pending", "all" to "All"), filter) {
         filter = it; renderFilters(); content.removeAllViews(); reload()
     }
 
@@ -136,13 +136,14 @@ class ReceivingActivity : ListScreenActivity() {
             { g ->
                 val status = g.optString("status")
                 listCard(g.optJSONObject("supplier")?.optString("name").orEmpty(), listOf(
-                    listOfNotNull(g.optString("number"), g.optStringOrNull("supplier_invoice_no")?.let { "Invoice $it" },
+                    listOfNotNull(g.optString("number"), g.optStringOrNull("supplier_invoice_no")?.let { "Invoice $it" }
+                        ?: if (g.optBoolean("invoice_pending")) "Invoice pending" else null,
                         g.optJSONObject("purchase_order")?.optString("number")).joinToString(" · "),
                     "${g.optInt("items")} ${if (g.optInt("items") == 1) "item" else "items"} · " +
                         if (status == "draft") "started ${Dates.stamp(g.optStringOrNull("created_at"))}" else "posted ${Dates.stamp(g.optStringOrNull("posted_at"))}",
                 ), rs(g.optLong("total")), statusOf(status)) { GrnActivity.open(this, g.getInt("id")) }
             },
-            if (filter == "draft") "No deliveries in progress" else "No receipts",
+            when (filter) { "draft" -> "No deliveries in progress"; "invoice_pending" -> "No invoices pending"; else -> "No receipts" },
             if (filter == "draft") "When goods arrive, start a receipt and scan the packs." else null,
             if (filter == "draft" && canReceive) "Receive goods" to ::newReceipt else null,
         )

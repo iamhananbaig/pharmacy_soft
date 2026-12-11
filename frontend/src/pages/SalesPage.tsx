@@ -34,7 +34,8 @@ export function SalesPage() {
   const { branch } = useAuth();
   const [data, setData] = useState<Paginated<SaleSummary> | null>(null);
   const [date, setDate] = useState(today());
-  const [search, setSearch] = useState('');
+  // ?search= (from the sales register's bill numbers) opens with that bill found.
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('search') ?? '');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<number | null>(null);

@@ -103,6 +103,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".DiscountApprovalsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ScanActivity"
             android:exported="false"
 

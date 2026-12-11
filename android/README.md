@@ -10,14 +10,17 @@ What it does, by permission:
 
 - **POS** (`sales:create`): scan (camera, built-in scanner, or a keyboard-mode scanner)
   or search, packs and loose units, customer accounts, all enabled payment methods,
-  receipts on the built-in or a Bluetooth printer.
+  receipts on the built-in or a Bluetooth printer. Deals apply by themselves (with "add 1 more"
+  hints); line and bill discounts (% or Rs) — over the branch limit the till asks a manager and
+  waits; bills on hold (shared with the web till); items marked "no discount" can't be discounted.
 - **Today's sales**: reprint, returns, void / ask to void.
 - **Price & stock check**: prices per pack, batches, rack, other branches; low stock and
   expiring lists. With `stock:adjust` a batch can be corrected (damaged, lost, found) or
   written off near expiry; with `stock:levels` the minimum / maximum and rack are set.
 - **Receive goods** (`purchases:view`, `purchases:receive` to change): start from a sent
   order or a supplier, scan the delivery (a 2D code fills batch and expiry), check rates,
-  post. Posted receipts can be reversed.
+  post; split a line into another batch; post before the invoice comes and add it later; the
+  selling price is checked against the new MRP ("Sell at …"). Posted receipts can be reversed.
 - **Purchase orders**: what is on order, send to the supplier (share sheet: WhatsApp,
   SMS…), receive, cancel / close. New orders come from the **reorder** list (one draft per
   supplier). Detailed order editing, purchase returns and supplier payments stay on the web.
@@ -29,6 +32,8 @@ What it does, by permission:
   it here), purchasing, stock losses and what is still open, for any past day; share it
   (WhatsApp…) or print it.
 - **Void requests** (`sales:void-approve`).
+- **Discount approvals** (`sales:discount-override`): approve or turn down cashiers' discounts;
+  managers on the POS screen get a prompt when one is waiting.
 
 The phone registers itself on sign-in (web: Admin → Devices). An admin can lock it to a
 branch or block it; the server also refuses app versions older than `android.min_version`.

@@ -384,4 +384,56 @@ class ReportService
             return $row;
         })->values();
     }
+
+    /**
+     * The sales register: every line sold, newest first — bill, date, branch, cashier, customer,
+     * product, pack, qty, rate, gross, discounts (own %, deals, bill share), amount, payment, what
+     * came back. `$filters`: search (bill no., product, patient, customer), user_id, include_voided.
+     * Returns the query (paginate or get it) and the totals of the whole selection.
+     *
+     * @param  int[]  $branchIds
+     * @return array{0: Builder, 1: array<string, int>}
+     */
+    public function salesRegister(array $branchIds, string $from, string $to, array $filters = []): array
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+        $base = DB::table('sale_items as si')
+            ->join('sales as s', 's.id', '=', 'si.sale_id')
+            ->join('products as p', 'p.id', '=', 'si.product_id')
+            ->whereIn('s.branch_id', $branchIds)
+            ->where('s.created_at', '>=', $from.' 00:00:00')
+            ->where('s.created_at', '<', date('Y-m-d', strtotime($to.' +1 day')).' 00:00:00')
+            ->when(empty($filters['include_voided']), fn ($q) => $q->whereNull('s.voided_at'))
+            ->when(! empty($filters['user_id']), fn ($q) => $q->where('s.user_id', $filters['user_id']))
+            ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
+                ->where('s.number', 'like', "%{$search}%")
+                ->orWhere('p.name', 'like', "%{$search}%")->orWhere('p.code', $search)
+                ->orWhere('s.patient_name', 'like', "%{$search}%")
+                ->orWhereIn('s.customer_id', DB::table('customers')->where('name', 'like', "%{$search}%")->select('id'))));
+
+        $totals = (clone $base)->selectRaw('COUNT(*) as lines_count, COUNT(DISTINCT s.id) as bills, SUM(si.quantity * si.unit_price) as gross,
+            SUM(si.discount_amount) as discount, SUM(si.total) as amount, SUM(si.cost) as cost')->first();
+
+        $query = $base
+            ->join('product_units as u', 'u.id', '=', 'si.product_unit_id')
+            ->join('branches as b', 'b.id', '=', 's.branch_id')
+            ->leftJoin('users as c', 'c.id', '=', 's.user_id')
+            ->leftJoin('customers as cu', 'cu.id', '=', 's.customer_id')
+            ->select([
+                's.id as sale_id', 's.number', 's.created_at', 's.voided_at', 'b.code as branch', 'c.name as cashier', 'cu.name as customer', 's.patient_name',
+                'p.code', 'p.name', 'p.strength', 'u.name as unit', 'u.multiplier', 'si.quantity', 'si.unit_price', 'si.discount_percent',
+                'si.discount_amount', 'si.deal_discount', 'si.bill_discount', 'si.total', 'si.cost', 'si.returned_qty', 'si.base_qty',
+                DB::raw('(SELECT GROUP_CONCAT(DISTINCT sp.method ORDER BY sp.method) FROM sale_payments sp WHERE sp.sale_id = s.id) as methods'),
+            ])
+            ->orderByDesc('s.id')->orderBy('si.id');
+
+        return [$query, [
+            'lines' => (int) $totals->lines_count,
+            'bills' => (int) $totals->bills,
+            'gross' => (int) $totals->gross,
+            'discount' => (int) $totals->discount,
+            'amount' => (int) $totals->amount,
+            'cost' => (int) $totals->cost,
+        ]];
+    }
 }

@@ -7,14 +7,15 @@ import type { ExportDocument } from '@/lib/exporters';
 import { DownloadSimple, FileXls, FilePdf } from '@phosphor-icons/react';
 
 /** "Export ▾" → Excel / PDF for whatever the current report shows. */
-export function ExportMenu({ build, disabled }: { build: () => ExportDocument | null; disabled?: boolean }) {
+/** `build` may load data first (e.g. every row of a paged report). */
+export function ExportMenu({ build, disabled }: { build: () => ExportDocument | null | Promise<ExportDocument | null>; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
 
   const run = async (kind: 'excel' | 'pdf') => {
-    const doc = build();
-    if (!doc) return;
     setBusy(true);
     try {
+      const doc = await build();
+      if (!doc) return;
       const { exportExcel, exportPdf } = await import('@/lib/exporters');
       await (kind === 'excel' ? exportExcel(doc) : exportPdf(doc));
     } catch (err) {

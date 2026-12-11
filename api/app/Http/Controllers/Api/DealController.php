@@ -49,7 +49,7 @@ class DealController extends Controller
     public function update(Request $request, Deal $deal): array
     {
         $data = $this->validated($request, $deal);
-        $before = $deal->only(['name', 'is_active', 'starts_on', 'ends_on', 'percent', 'amount', 'min_total', 'buy_qty', 'get_qty']);
+        $before = $deal->only(['name', 'is_active', 'auto_apply', 'starts_on', 'ends_on', 'percent', 'amount', 'min_total', 'buy_qty', 'get_qty']);
         DB::transaction(function () use ($deal, $data) {
             $deal->update(collect($data)->except('items')->all());
             if (array_key_exists('items', $data)) {
@@ -83,6 +83,7 @@ class DealController extends Controller
             'name' => [$deal ? 'sometimes' : 'required', 'string', 'min:2', 'max:100'],
             'type' => [$deal ? 'prohibited' : 'required', Rule::in(Deal::TYPES)],
             'is_active' => ['sometimes', 'boolean'],
+            'auto_apply' => ['sometimes', 'boolean'],
             'starts_on' => ['sometimes', 'nullable', 'date'],
             'ends_on' => ['sometimes', 'nullable', 'date', 'after_or_equal:starts_on'],
             'branch_ids' => ['sometimes', 'nullable', 'array'],
@@ -156,6 +157,7 @@ class DealController extends Controller
             'summary' => $d->describe(),
             'status' => $status,
             'is_active' => $d->is_active,
+            'auto_apply' => $d->auto_apply,
             'starts_on' => $d->starts_on?->toDateString(),
             'ends_on' => $d->ends_on?->toDateString(),
             'branch_ids' => $d->branch_ids,

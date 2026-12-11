@@ -21,7 +21,7 @@ import { Gift, Plus, Trash } from '@phosphor-icons/react';
 type DealType = 'buy_get' | 'product_off' | 'bundle' | 'bill_off';
 interface DealItem { product_unit_id: number; product_id: number; name: string; unit: string; multiplier: number; quantity: number; role: 'buy' | 'get'; units?: { id: number; name: string; multiplier: number }[] }
 interface Deal {
-  id: number; name: string; type: DealType; summary: string; status: 'running' | 'upcoming' | 'ended' | 'off'; is_active: boolean;
+  id: number; name: string; type: DealType; summary: string; status: 'running' | 'upcoming' | 'ended' | 'off'; is_active: boolean; auto_apply: boolean;
   starts_on: string | null; ends_on: string | null; branch_ids: number[] | null;
   buy_qty: number | null; get_qty: number | null; percent: number | null; amount: number | null; min_total: number | null; notes: string | null;
   items: DealItem[]; sales: number; given: number;
@@ -36,11 +36,11 @@ const TYPES: { value: DealType; label: string; hint: string }[] = [
 const STATUS = { running: { label: 'Running', variant: 'default' }, upcoming: { label: 'Starts later', variant: 'outline' }, ended: { label: 'Ended', variant: 'secondary' }, off: { label: 'Off', variant: 'secondary' } } as const;
 
 interface Form {
-  id: number | null; name: string; type: DealType; is_active: boolean; starts_on: string; ends_on: string; branch_ids: number[];
+  id: number | null; name: string; type: DealType; is_active: boolean; auto_apply: boolean; starts_on: string; ends_on: string; branch_ids: number[];
   buy_qty: string; get_qty: string; off: 'percent' | 'amount'; percent: string; amount: string; min_total: string; notes: string;
   items: DealItem[]; freeOther: boolean;
 }
-const blank = (): Form => ({ id: null, name: '', type: 'buy_get', is_active: true, starts_on: '', ends_on: '', branch_ids: [], buy_qty: '2', get_qty: '1', off: 'percent', percent: '', amount: '', min_total: '', notes: '', items: [], freeOther: false });
+const blank = (): Form => ({ id: null, name: '', type: 'buy_get', is_active: true, auto_apply: true, starts_on: '', ends_on: '', branch_ids: [], buy_qty: '2', get_qty: '1', off: 'percent', percent: '', amount: '', min_total: '', notes: '', items: [], freeOther: false });
 
 /**
  * Deals the till applies by itself: buy X get Y, % / Rs off, bundles and bill offers. Each can
@@ -62,7 +62,7 @@ export function DealsPage() {
   useEffect(() => { load(); }, [load]);
 
   const edit = (d: Deal) => setForm({
-    id: d.id, name: d.name, type: d.type, is_active: d.is_active, starts_on: d.starts_on ?? '', ends_on: d.ends_on ?? '', branch_ids: d.branch_ids ?? [],
+    id: d.id, name: d.name, type: d.type, is_active: d.is_active, auto_apply: d.auto_apply, starts_on: d.starts_on ?? '', ends_on: d.ends_on ?? '', branch_ids: d.branch_ids ?? [],
     buy_qty: String(d.buy_qty ?? 2), get_qty: String(d.get_qty ?? 1), off: d.percent ? 'percent' : 'amount',
     percent: d.percent ? String(d.percent) : '', amount: d.amount ? String(d.amount / 100) : '', min_total: d.min_total ? String(d.min_total / 100) : '', notes: d.notes ?? '',
     items: d.items, freeOther: d.items.some((i) => i.role === 'get'),
@@ -82,7 +82,7 @@ export function DealsPage() {
     const t = form.type;
     const money = (v: string) => (v.trim() === '' ? null : toPaisa(v));
     const body: Record<string, unknown> = {
-      name: form.name.trim(), is_active: form.is_active, starts_on: form.starts_on || null, ends_on: form.ends_on || null,
+      name: form.name.trim(), is_active: form.is_active, auto_apply: form.auto_apply, starts_on: form.starts_on || null, ends_on: form.ends_on || null,
       branch_ids: form.branch_ids.length ? form.branch_ids : null, notes: form.notes.trim() || null,
       buy_qty: t === 'buy_get' ? Number(form.buy_qty) : null, get_qty: t === 'buy_get' ? Number(form.get_qty) : null,
       percent: (t === 'product_off' || t === 'bill_off') && form.off === 'percent' ? Number(form.percent) || null : null,
@@ -135,7 +135,10 @@ export function DealsPage() {
                   <div className="flex items-center gap-1.5 font-medium"><Gift className="size-4 text-accent" />{d.name}</div>
                   <div className="text-base font-semibold">{d.summary}</div>
                 </div>
-                <StatusBadge status={STATUS[d.status].label} variant={STATUS[d.status].variant} />
+                <span className="flex shrink-0 flex-col items-end gap-1">
+                  <StatusBadge status={STATUS[d.status].label} variant={STATUS[d.status].variant} />
+                  {!d.auto_apply && <StatusBadge status="Picked at the till" variant="outline" />}
+                </span>
               </div>
               {d.items.length > 0 && (
                 <ul className="space-y-0.5 text-xs">
@@ -252,6 +255,9 @@ export function DealsPage() {
                   </div>
                 </div>
               )}
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-4" checked={form.auto_apply} onChange={(e) => setForm({ ...form, auto_apply: e.target.checked })} />
+                <span>Apply by itself<span className="block text-xs text-muted-foreground">Off: a “package” — the cashier adds it by searching its name at the till, or taps “Apply” when the bill qualifies. On: the till gives it whenever the bill qualifies (the cashier can still remove it from a bill).</span></span>
+              </label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />On</label>
 
               <DialogFooter>

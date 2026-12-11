@@ -26,7 +26,7 @@
             android:drawableStart="@drawable/ic_search"
             android:drawablePadding="10dp"
             android:drawableTint="@color/muted"
-            android:hint="Scan, or type a medicine name"
+            android:hint="Scan, or type a product name"
             android:imeOptions="actionSearch"
             android:importantForAutofill="no"
             android:inputType="text|textNoSuggestions" />

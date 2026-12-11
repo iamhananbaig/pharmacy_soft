@@ -54,13 +54,18 @@ class DiscountRequestController extends Controller
             'bill_discount' => ['nullable', 'array'],
             'bill_discount.type' => ['required_with:bill_discount', Rule::in(['percent', 'amount'])],
             'bill_discount.value' => ['required_with:bill_discount', 'numeric', 'min:0', 'max:100000000'],
+            'deals' => ['nullable', 'array'],
+            'deals.apply' => ['nullable', 'array', 'max:50'],
+            'deals.apply.*' => ['integer'],
+            'deals.skip' => ['nullable', 'array', 'max:50'],
+            'deals.skip.*' => ['integer'],
         ]);
         $branch = $this->branch($request);
         $user = $request->user();
         $customer = ! empty($data['customer_id']) ? Customer::with('priceList')->find($data['customer_id']) : null;
         $items = array_map(fn ($i) => ['product_unit_id' => (int) $i['product_unit_id'], 'quantity' => (int) $i['quantity'], 'discount_percent' => round((float) ($i['discount_percent'] ?? 0), 2)], $data['items']);
         $billDiscount = $data['bill_discount'] ?? null;
-        $quote = $this->sales->quote($branch, $user, $items, $customer, billDiscount: $billDiscount);
+        $quote = $this->sales->quote($branch, $user, $items, $customer, billDiscount: $billDiscount, dealChoice: $data['deals'] ?? null);
         // What the manager approves per line: its own % plus its share of the bill discount.
         foreach ($quote['lines'] as $i => $l) {
             $items[$i]['effective_percent'] = $l['effective_percent'];

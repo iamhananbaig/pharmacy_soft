@@ -418,6 +418,7 @@ abstract class BaseActivity : ScreenActivity() {
         if (this !is DashboardActivity && session.can("reports:view")) row(R.drawable.ic_bar_chart, "Dashboard") { open(DashboardActivity::class.java) }
         if (this !is DayEndActivity && (session.can("reports:view") || session.can("cash:close"))) row(R.drawable.ic_calendar_today, "Day end") { open(DayEndActivity::class.java) }
         if (this !is VoidsActivity && session.can("sales:void-approve")) row(R.drawable.ic_block, "Void requests") { open(VoidsActivity::class.java) }
+        if (this !is DiscountApprovalsActivity && session.can("sales:discount-override")) row(R.drawable.ic_check_circle, "Discount approvals") { open(DiscountApprovalsActivity::class.java) }
         if (session.lastSaleId > 0 && session.can("sales:create")) row(R.drawable.ic_print, "Reprint last receipt") { printReceipt(session.lastSaleId, reprint = true) }
         row(R.drawable.ic_print, "Printer", Printers.current(this).label) { choosePrinter() }
         if (canSwitchBranch) row(R.drawable.ic_package, "Switch branch", session.branch?.code) { chooseBranch { recreateAll() } }

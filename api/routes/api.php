@@ -228,6 +228,7 @@ Route::middleware('auth:api')->group(function () {
             Route::get('/reports/stock-valuation', [ReportController::class, 'stockValuation']);
             Route::get('/reports/slow-moving', [ReportController::class, 'slowMoving']);
             Route::get('/reports/stock-movement', [ReportController::class, 'stockMovement']);
+            Route::get('/reports/sales-register', [ReportController::class, 'salesRegister']);
             Route::get('/reports/purchases', [ReportController::class, 'purchases']);
             Route::get('/reports/price-lists', [ReportController::class, 'priceLists']);
         });

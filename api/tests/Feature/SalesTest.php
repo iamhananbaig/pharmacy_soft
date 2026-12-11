@@ -251,6 +251,18 @@ class SalesTest extends TestCase
         $this->postJson('/api/v1/deals', ['name' => 'Bad', 'type' => 'product_off', 'items' => [['product_unit_id' => $this->units['Box']]]], $this->admin())->assertStatus(422);
     }
 
+    public function test_sales_register_lists_every_line(): void
+    {
+        $sale = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2, 'discount_percent' => 10], ['product_unit_id' => $this->units['Box'], 'quantity' => 1]])->assertCreated();
+        $today = today()->toDateString();
+        $r = $this->getJson("/api/v1/reports/sales-register?from={$today}&to={$today}", $this->br1())->assertOk();
+        $this->assertSame([2, 1, 39600, 660, 38940], [$r->json('totals.lines'), $r->json('totals.bills'), $r->json('totals.gross'), $r->json('totals.discount'), $r->json('totals.amount')]);
+        $first = $r->json('data.0');
+        $this->assertSame([$sale->json('number'), 'Panadol 500mg', 'Strip', 2, 3300, 6600, 660, 5940, 'Cash'], [$first['number'], $first['product'], $first['unit'], $first['quantity'], $first['rate'], $first['gross'], $first['discount'], $first['amount'], $first['payment']]);
+        $this->assertSame(0, $this->getJson("/api/v1/reports/sales-register?from={$today}&to={$today}&search=zzz", $this->br1())->json('total'));
+        $this->assertSame(2, $this->getJson("/api/v1/reports/sales-register?from={$today}&to={$today}&search=".urlencode($sale->json('number')).'&all=1', $this->br1())->json('total'));
+    }
+
     public function test_stock_movement_report_adds_up(): void
     {
         $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]])->assertCreated();
@@ -263,6 +275,31 @@ class SalesTest extends TestCase
         $row = $this->getJson("/api/v1/reports/stock-movement?from={$tomorrow}&to={$tomorrow}", $this->br1())->json('rows.0');
         $this->assertSame([330, 0, 330], [$row['opening'], $row['sold'], $row['closing']]);
         $this->assertSame([], $this->getJson("/api/v1/reports/stock-movement?from={$today}&to={$today}", $this->admin($this->branches['BR2']))->json('rows'));
+    }
+
+    public function test_deals_can_be_packages_picked_at_the_till_or_taken_off_a_bill(): void
+    {
+        $strip = fn ($n) => ['product_unit_id' => $this->units['Strip'], 'quantity' => $n];
+        $quote = fn (array $items, array $deals = []) => $this->postJson('/api/v1/sales/quote', ['items' => $items, 'deals' => $deals], $this->br1())->assertOk();
+        $pkg = $this->postJson('/api/v1/deals', ['name' => 'Fever pack', 'type' => 'buy_get', 'auto_apply' => false, 'buy_qty' => 2, 'get_qty' => 1,
+            'items' => [['product_unit_id' => $this->units['Strip']]]], $this->admin())->assertCreated()->assertJsonPath('auto_apply', false)->json('id');
+
+        // Not by itself: offered instead; picked → applied.
+        $q = $quote([$strip(3)]);
+        $this->assertSame([0, [$pkg]], [$q->json('discount_total'), array_column($q->json('available_deals'), 'id')]);
+        $this->assertSame(3300, $quote([$strip(3)], ['apply' => [$pkg]])->json('discount_total'));
+        $this->assertSame(3300, $this->sell([$strip(3)], ['deals' => ['apply' => [$pkg]]])->assertCreated()->json('discount_total'));
+
+        // Searchable: by its name or its product, with what to put on the bill.
+        $found = $this->getJson('/api/v1/pos/search?q=fever', $this->br1())->assertOk()->json('deals.0');
+        $this->assertSame(['Fever pack', $this->units['Strip'], 3], [$found['name'], $found['lines'][0]['product_unit_id'], $found['lines'][0]['quantity']]);
+        $this->assertSame($pkg, $this->getJson('/api/v1/pos/search?q=panadol', $this->br1())->json('deals.0.id'));
+
+        // An automatic deal can be taken off this bill.
+        $auto = $this->postJson('/api/v1/deals', ['name' => 'Strip 10%', 'type' => 'product_off', 'percent' => 10, 'items' => [['product_unit_id' => $this->units['Strip']]]], $this->admin())->json('id');
+        $this->assertSame(330, $quote([$strip(1)])->json('discount_total'));
+        $q = $quote([$strip(1)], ['skip' => [$auto]]);
+        $this->assertSame([0, [$auto]], [$q->json('discount_total'), array_column($q->json('available_deals'), 'id')]);
     }
 
     public function test_bills_can_be_held_and_picked_up_on_another_till(): void

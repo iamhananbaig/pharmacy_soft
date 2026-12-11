@@ -58,20 +58,23 @@ object EscPos {
         data.doctorName?.let { p.text("Doctor: $it\n") }
         p.rule('-', w)
 
+        // Whole rupees when the bill is rounded; the rounding sits in the discount (BillFigures).
+        val fig = data.figures
         // Item, then "qty unit x rate ... amount" on the next line: long medicine names stay whole.
         for (item in data.items) {
             p.bold(true); p.text(wrap(item.name, w).joinToString("\n") + "\n"); p.bold(false)
             val disc = if (item.discountPercent > 0) " -${trimNumber(item.discountPercent)}%" else ""
-            p.text(twoColumns("  ${item.quantity} ${item.unit} x ${num(item.rate)}$disc", num(item.amount), w))
+            p.text(twoColumns("  ${item.quantity} ${item.unit} x ${num(item.rate)}$disc", num(fig.round(item.amount)), w))
             if (s.showBatch && item.batch != null) p.text("  B: ${item.batch}\n")
         }
         p.rule('-', w)
 
-        if (data.discountTotal > 0) {
-            p.text(twoColumns("Gross", rs(data.subtotal), w)); p.text(twoColumns("Discount", "-" + rs(data.discountTotal), w))
+        if (fig.discount > 0) {
+            p.text(twoColumns("Gross", rs(fig.items), w)); p.text(twoColumns("Discount", "-" + rs(fig.discount), w))
+            data.deals.forEach { (name, off) -> p.text(twoColumns("  $name".take(w - 12), "-" + rs(fig.round(off)), w)) }
+            data.billDiscount?.let { (label, off) -> p.text(twoColumns("  $label", "-" + rs(fig.round(off)), w)) }
         }
         if (data.taxTotal > 0) p.text(twoColumns("Incl. sales tax", rs(data.taxTotal), w))
-        if (data.rounding != 0L) p.text(twoColumns("Rounding", (if (data.rounding > 0) "+" else "-") + rs(kotlin.math.abs(data.rounding)), w))
 
         val totalW = columnsFor(profile.printWidthDots, 'A') - 3
         val totalText = rs(data.total)

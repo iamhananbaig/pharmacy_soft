@@ -63,13 +63,23 @@ class GrnActivity : ScanDocActivity() {
         if (status == "posted" && canReceive) addTopAction(R.drawable.ic_return, "Reverse") { reverse() }
 
         val invoice = g.optStringOrNull("supplier_invoice_no")
+        // Goods can come before the invoice: post now, add the invoice when it arrives.
+        val pending = g.optBoolean("invoice_pending")
         header(
             g.optJSONObject("supplier")?.optString("name").orEmpty(),
             listOf(
-                invoice?.let { "Invoice $it" } ?: if (isDraft) "No invoice number yet — tap to add" else "No invoice number",
-                Dates.day(g.optStringOrNull("invoice_date")).orEmpty(),
+                invoice?.let { "Invoice $it" } ?: when {
+                    isDraft -> "No invoice number yet — tap to add (or post and add it later)"
+                    pending && canReceive -> "Invoice pending — tap to add it"
+                    else -> "Invoice pending"
+                },
+                if (invoice != null) Dates.day(g.optStringOrNull("invoice_date")).orEmpty() else "",
             ).filter { it.isNotEmpty() }.joinToString(" · "),
-            if (isDraft) ::editHeader else null,
+            when {
+                isDraft -> ::editHeader
+                status == "posted" && canReceive -> ::addInvoice
+                else -> null
+            },
         )
         showScanBox(isDraft)
 
@@ -126,9 +136,15 @@ class GrnActivity : ScanDocActivity() {
             listOfNotNull(rate?.let { "${rs(it)} per $unit" } ?: "No rate", discount.takeIf { it > 0 }?.let { "${fmtPercent(it)}% off" },
                 line.optLongOrNull("mrp")?.let { "MRP ${rs(it)}" }).joinToString(" · "),
         )
-        val problems = line.optJSONArray("errors").strings().map { it to true } + line.optJSONArray("warnings").strings().map { it to false }
+        val priceNote = sellingNote(line)
+        val problems = line.optJSONArray("errors").strings().map { it to true } + line.optJSONArray("warnings").strings().map { it to false } +
+            listOfNotNull(priceNote?.let { it to false })
         return listCard(product?.optString("name").orEmpty(), details, rs(line.optLong("amount")), problems = problems,
-            onClick = if (isDraft) ({ editLine(line) }) else null)
+            onClick = when {
+                isDraft -> ({ editLine(line) })
+                priceNote != null && session.can("prices:edit") && grn?.optString("status") == "posted" -> ({ priceSheet(line) })
+                else -> null
+            })
     }
 
     private fun totalsCard(g: JSONObject) = LinearLayout(this).apply {
@@ -258,6 +274,8 @@ class GrnActivity : ScanDocActivity() {
                 sheet.dismiss()
             }
         }
+        sheet.button("Another batch of this product", ButtonKind.SECONDARY) { splitLine(line) }
+        if (sellingNote(line) != null && session.can("prices:edit")) sheet.button("Selling price…", ButtonKind.SECONDARY) { priceSheet(line) }
         sheet.button("Remove line", ButtonKind.DANGER_QUIET) {
             confirm("Remove ${product?.optString("name")}?", "The line comes off this receipt.", "Remove", danger = true) {
                 working("Removing…") { render(api.delete("/grns/$grnId/items/${line.getInt("id")}") as JSONObject) }
@@ -300,6 +318,96 @@ class GrnActivity : ScanDocActivity() {
                     .put("discount", d.getOrNull() ?: 0).put("other_charges", c.getOrNull() ?: 0)
                     .put("notes", notes.text.toString().trim().ifEmpty { JSONObject.NULL })) as JSONObject)
                 sheet.dismiss()
+            }
+        }
+        sheet.button("Cancel", ButtonKind.SECONDARY)
+        sheet.show()
+    }
+
+    /** What the line says about the selling price here (new MRP, below cost, no price), or null. */
+    private fun sellingNote(line: JSONObject): String? {
+        val s = line.optJSONObject("selling") ?: return null
+        val price = s.optLongOrNull("price")
+        return when (s.optStringOrNull("status")) {
+            "mrp_differs" -> "New MRP ${rs(s.optLong("mrp"))} · you sell at ${rs(price ?: 0)}"
+            "below_cost" -> "Selling price ${rs(price ?: 0)} is not above the cost ${rs(s.optLong("cost"))}"
+            "no_price" -> "No selling price yet" + (s.optLongOrNull("mrp")?.let { " · MRP ${rs(it)}" } ?: "")
+            else -> null
+        }
+    }
+
+    /** Sell this pack at the new MRP (the branch's own list if it prices it, else the main list). */
+    private fun priceSheet(line: JSONObject) {
+        val s = line.optJSONObject("selling") ?: return
+        val mrp = line.optLongOrNull("mrp")
+        val unitId = line.optJSONObject("unit")?.optInt("id") ?: return
+        val sheet = Sheet(this, centered = true).title(line.optJSONObject("product")?.optString("name").orEmpty(), sellingNote(line))
+        if (mrp != null && mrp > 0 && s.optString("status") != "below_cost") {
+            sheet.button("Sell at ${rs(mrp)}") {
+                working("Saving the price…", "Price not changed") {
+                    api.put("/price-lists/${s.optInt("set_on_list_id")}/items", JSONObject().put("items",
+                        org.json.JSONArray().put(JSONObject().put("product_unit_id", unitId).put("price", mrp))))
+                    toast("Selling price set to ${rs(mrp)}")
+                    load()
+                }
+            }
+        } else {
+            sheet.message("Change the price on the web: Catalogue → Price lists.")
+        }
+        sheet.button("Close", ButtonKind.SECONDARY)
+        sheet.show()
+    }
+
+    /** One delivery, two batches: some packs of this line move to a new line for the other batch. */
+    private fun splitLine(line: JSONObject) {
+        val have = line.optInt("quantity")
+        val unit = line.optJSONObject("unit")?.optString("name").orEmpty()
+        fun send(n: Int) = working("Adding a batch line…") {
+            render(api.post("/grns/$grnId/items/${line.getInt("id")}/split", JSONObject().put("quantity", n)) as JSONObject)
+            toast("New line: enter its batch no. and expiry")
+        }
+        if (have <= 1) { send(0); return }
+        val sheet = Sheet(this, centered = true).title("Another batch", "$have $unit on this line. How many are from the other batch?")
+        val qty = Stepper(have / 2)
+        sheet.body.addView(qty.view)
+        val error = sheet.errorLine()
+        sheet.button("Split", keepOpen = true) {
+            val n = qty.read()
+            if (n < 1 || n >= have) return@button error.showError("Between 1 and ${have - 1}.")
+            sheet.dismiss(); send(n)
+        }
+        sheet.button("Cancel", ButtonKind.SECONDARY)
+        sheet.show()
+    }
+
+    /** The invoice came after the goods: its number and date on the posted receipt. */
+    private fun addInvoice() {
+        val g = grn ?: return
+        val sheet = Sheet(this).title("Supplier invoice", "Stock and amounts stay as received — only the invoice is recorded.")
+        val number = sheet.textInput("Invoice number", g.optStringOrNull("supplier_invoice_no"), "As printed on the bill",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        var date = if (g.optBoolean("invoice_pending")) Time.ymd(java.util.Date()) else g.optStringOrNull("invoice_date") ?: Time.ymd(java.util.Date())
+        sheet.section("Invoice date")
+        val dateButton = button(Dates.day(date) ?: date, ButtonKind.SECONDARY) {}
+        dateButton.setOnClickListener {
+            val c = Calendar.getInstance(Time.KARACHI)
+            date.split('-').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 }?.let { c.set(it[0], it[1] - 1, it[2]) }
+            DatePickerDialog(this, { _, y, m, d ->
+                date = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+                dateButton.text = Dates.day(date)
+            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+        }
+        sheet.body.addView(dateButton, lp(height = dp(52)))
+        val error = sheet.errorLine()
+        sheet.button("Save invoice", keepOpen = true) {
+            val n = number.text.toString().trim()
+            if (n.isEmpty()) return@button error.showError("Enter the invoice number.")
+            hideKeyboard()
+            working("Saving…") {
+                val res = api.put("/grns/$grnId/invoice", JSONObject().put("supplier_invoice_no", n).put("invoice_date", date)) as JSONObject
+                render(res)
+                sheet.dismiss()
+                toast(res.optStringOrNull("notice") ?: "Invoice saved")
             }
         }
         sheet.button("Cancel", ButtonKind.SECONDARY)

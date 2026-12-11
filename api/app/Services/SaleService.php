@@ -47,9 +47,9 @@ class SaleService
      * is over the branch limit carry `needs_approval` (ask a manager: DiscountRequest) unless
      * `$approval` (an approved request for this bill) covers them.
      */
-    public function quote(Branch $branch, User $user, array $items, ?Customer $customer = null, ?DiscountRequest $approval = null, ?array $billDiscount = null): array
+    public function quote(Branch $branch, User $user, array $items, ?Customer $customer = null, ?DiscountRequest $approval = null, ?array $billDiscount = null, ?array $dealChoice = null): array
     {
-        $priced = $this->price($branch, $user, $items, $customer, $approval, quoting: true, billDiscount: $billDiscount);
+        $priced = $this->price($branch, $user, $items, $customer, $approval, quoting: true, billDiscount: $billDiscount, dealChoice: $dealChoice);
         $lines = $priced['lines'];
         $productIds = $lines->pluck('unit.product_id')->unique()->all();
         $today = today()->toDateString();
@@ -99,6 +99,7 @@ class SaleService
             ...$this->totals($lines),
             'deals' => $priced['deals'],
             'deal_hints' => $priced['hints'],
+            'available_deals' => $priced['available'],
             'needs_approval' => $lines->contains('needs_approval', true),
             'discount_limit' => $priced['limit'],
             'bill_discount' => $priced['bill_discount'],
@@ -143,7 +144,7 @@ class SaleService
     {
         $approval = $this->approval($branch, $user, $data);
         $billDiscount = $data['bill_discount'] ?? null;
-        $priced = $this->price($branch, $user, $data['items'], $customer, $approval, billDiscount: $billDiscount);
+        $priced = $this->price($branch, $user, $data['items'], $customer, $approval, billDiscount: $billDiscount, dealChoice: $data['deals'] ?? null);
         $lines = $priced['lines'];
         $settings = Setting::get('sales');
 
@@ -267,7 +268,7 @@ class SaleService
      *
      * @return array{lines: Collection<int, array>, deals: list<array{id: int, name: string, discount: int}>, hints: string[], limit: ?float}
      */
-    private function price(Branch $branch, User $user, array $items, ?Customer $customer, ?DiscountRequest $approval = null, bool $quoting = false, ?array $billDiscount = null): array
+    private function price(Branch $branch, User $user, array $items, ?Customer $customer, ?DiscountRequest $approval = null, bool $quoting = false, ?array $billDiscount = null, ?array $dealChoice = null): array
     {
         if (! $items) {
             throw new BusinessRuleException('The bill is empty.');
@@ -314,7 +315,11 @@ class SaleService
             ];
         })->values();
 
-        $running = $this->deals->running($branch);
+        // Deals that apply by themselves, unless taken off this bill; the others ("packages") only when picked.
+        $all = $this->deals->running($branch);
+        $apply = array_map('intval', $dealChoice['apply'] ?? []);
+        $skip = array_map('intval', $dealChoice['skip'] ?? []);
+        $running = $all->filter(fn ($d) => $d->auto_apply ? ! in_array($d->id, $skip, true) : in_array($d->id, $apply, true))->values();
         $itemDeals = $this->deals->items($running, $lines);
         $manual = [];
         foreach ($lines as $i => $l) {
@@ -324,6 +329,18 @@ class SaleService
         $nets = fn (array $extra = []) => $lines->filter(fn ($l) => $l['discountable'])
             ->map(fn ($l, $i) => $l['gross'] - $itemDeals['discounts'][$i] - $manual[$i] - ($extra[$i] ?? 0))->all();
         $bill = $this->deals->bill($running, $nets());
+        // Deals this bill would get but doesn't (picked off, or waiting to be picked): offered at the till.
+        $available = [];
+        if ($quoting && $all->count() > $running->count()) {
+            $others = $all->reject(fn ($d) => $running->contains('id', $d->id));
+            $could = $this->deals->items($all, $lines)['applied'];
+            $couldBill = $this->deals->bill($all, $nets())['deal'];
+            foreach ($others as $d) {
+                if (isset($could[$d->id]) || $couldBill?->id === $d->id) {
+                    $available[] = ['id' => $d->id, 'name' => $d->name, 'summary' => $d->describe(), 'auto_apply' => $d->auto_apply];
+                }
+            }
+        }
         $billShares = $this->billDiscount($billDiscount, $nets($bill['lines']));
 
         $dealNames = [];
@@ -332,9 +349,10 @@ class SaleService
                 $dealNames[$i][] = $d['name'];
             }
         }
-        $applied = collect($itemDeals['applied'])->map(fn ($d, $id) => ['id' => $id, 'name' => $d['name'], 'discount' => $d['discount']])->values()->all();
+        $auto = $running->pluck('auto_apply', 'id');
+        $applied = collect($itemDeals['applied'])->map(fn ($d, $id) => ['id' => $id, 'name' => $d['name'], 'discount' => $d['discount'], 'auto_apply' => (bool) ($auto[$id] ?? true)])->values()->all();
         if ($bill['deal']) {
-            $applied[] = ['id' => $bill['deal']->id, 'name' => $bill['deal']->name, 'discount' => $bill['discount']];
+            $applied[] = ['id' => $bill['deal']->id, 'name' => $bill['deal']->name, 'discount' => $bill['discount'], 'auto_apply' => (bool) $bill['deal']->auto_apply];
             foreach ($bill['lines'] as $i => $v) {
                 $dealNames[$i][] = $bill['deal']->name;
             }
@@ -375,6 +393,7 @@ class SaleService
             'hints' => array_values(array_filter([...$itemDeals['hints'], $bill['hint']])),
             'limit' => $limit,
             'bill_discount' => array_sum($billShares),
+            'available' => $available,
         ];
     }
 

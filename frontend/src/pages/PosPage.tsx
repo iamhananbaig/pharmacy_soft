@@ -7,7 +7,7 @@ import { packBreakdown } from '@/lib/qty';
 import { fetchReceipt, printReceipt } from '@/lib/receiptPrint';
 import { CameraScanButton } from '@/components/CameraScanButton';
 import { useScanListener } from '@/hooks/useScanListener';
-import { METHOD_LABELS, type Customer, type CustomerDetail, type DiscountRequest, type HeldBill, type PosLookup, type PosProduct, type PosUnit, type Quote } from '@/types/sales';
+import { METHOD_LABELS, type Customer, type CustomerDetail, type DiscountRequest, type HeldBill, type PosDeal, type PosLookup, type PosProduct, type PosUnit, type Quote } from '@/types/sales';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { formatDateTime } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -26,11 +26,13 @@ import { confirmDialog, promptDialog } from '@/components/ConfirmHost';
 interface Line { key: string; product: PosProduct; unitId: number; quantity: number; discount: string; batch: { id: number; label: string } | null; scannedBatchId?: number | null }
 /** `approvalId`: a manager's discount approval asked for this bill (DiscountRequest). */
 interface BillDiscount { type: 'percent' | 'amount'; value: string }
-interface Draft { ref: string; lines: Line[]; customerId: number | null; contactId: number | null; patient: string; doctor: string; approvalId?: number | null; billDiscount?: BillDiscount }
+/** `dealApply`: packages picked for this bill; `dealSkip`: automatic deals taken off it. */
+interface Draft { ref: string; lines: Line[]; customerId: number | null; contactId: number | null; patient: string; doctor: string; approvalId?: number | null; billDiscount?: BillDiscount; dealApply?: number[]; dealSkip?: number[] }
 interface SplitRow { method: string; amount: string; reference: string }
 
 const newRef = () => crypto.randomUUID();
-const emptyDraft = (): Draft => ({ ref: newRef(), lines: [], customerId: null, contactId: null, patient: '', doctor: '', approvalId: null, billDiscount: { type: 'percent', value: '' } });
+const emptyDraft = (): Draft => ({ ref: newRef(), lines: [], customerId: null, contactId: null, patient: '', doctor: '', approvalId: null, billDiscount: { type: 'percent', value: '' }, dealApply: [], dealSkip: [] });
+const dealsBody = (d: Draft) => ({ apply: d.dealApply ?? [], skip: d.dealSkip ?? [] });
 /** The bill discount as the API takes it (Rs → paisa), or null. */
 const billDiscountBody = (b?: BillDiscount) => {
   const v = Number(b?.value);
@@ -80,6 +82,7 @@ export function PosPage() {
   const [selected, setSelected] = useState(0);
   const [q, setQ] = useState('');
   const [results, setResults] = useState<PosProduct[]>([]);
+  const [dealResults, setDealResults] = useState<PosDeal[]>([]);
   const [activeResult, setActiveResult] = useState(0);
   /** Pack chosen for the highlighted result (← →); null = the default pack. */
   const [resultUnit, setResultUnit] = useState<number | null>(null);
@@ -131,11 +134,12 @@ export function PosPage() {
         customer_id: draft.customerId,
         discount_request_id: draft.approvalId ?? null,
         bill_discount: billDiscountBody(draft.billDiscount),
+        deals: { apply: draft.dealApply ?? [], skip: draft.dealSkip ?? [] },
         items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0, batch_id: l.batch?.id ?? null, scanned_batch_id: l.scannedBatchId ?? null })),
       }).then((r) => { setQuote(r.data); setQuoteError(''); }).catch((err) => setQuoteError(getErrorMessage(err, 'Could not price the bill')));
     }, 180);
     return () => clearTimeout(t);
-  }, [lines, draft.customerId, draft.approvalId, approval?.status, draft.billDiscount]);
+  }, [lines, draft.customerId, draft.approvalId, approval?.status, draft.billDiscount, draft.dealApply, draft.dealSkip]);
 
   // Bills on hold at this branch (any till): kept fresh so a parked customer isn't forgotten.
   const loadHeld = useCallback(() => {
@@ -179,10 +183,10 @@ export function PosPage() {
   // Name search as you type.
   useEffect(() => {
     const text = q.trim();
-    if (text.length < 2 || looksLikeCode(text)) { setResults([]); return; }
+    if (text.length < 2 || looksLikeCode(text)) { setResults([]); setDealResults([]); return; }
     const t = setTimeout(() => {
-      api.get<{ items: PosProduct[] }>('/pos/search', { params: { q: text, customer_id: draft.customerId ?? undefined } })
-        .then((r) => { setResults(r.data.items); setActiveResult(0); }).catch(() => setResults([]));
+      api.get<{ items: PosProduct[]; deals?: PosDeal[] }>('/pos/search', { params: { q: text, customer_id: draft.customerId ?? undefined } })
+        .then((r) => { setResults(r.data.items); setDealResults(r.data.deals ?? []); setActiveResult(0); }).catch(() => { setResults([]); setDealResults([]); });
     }, 150);
     return () => clearTimeout(t);
   }, [q, draft.customerId]);
@@ -200,8 +204,31 @@ export function PosPage() {
     });
     setQ('');
     setResults([]);
+    setDealResults([]);
     setScanError('');
   }, [setLines]);
+
+  /** A deal picked from the search: its items go on the bill and it applies to this bill. */
+  const addDeal = useCallback((d: PosDeal) => {
+    setDraft((dr) => {
+      let ls = dr.lines;
+      for (const p of d.lines) {
+        const i = ls.findIndex((l) => l.unitId === p.product_unit_id && !l.batch);
+        ls = i >= 0
+          ? ls.map((l, j) => (j === i ? { ...l, quantity: Math.max(l.quantity, p.quantity) } : l))
+          : [...ls, { key: newRef(), product: p.product, unitId: p.product_unit_id, quantity: p.quantity, discount: '', batch: null, scannedBatchId: null }];
+      }
+      return { ...dr, lines: ls, dealApply: [...new Set([...(dr.dealApply ?? []), d.id])], dealSkip: (dr.dealSkip ?? []).filter((x) => x !== d.id) };
+    });
+    setQ(''); setResults([]); setDealResults([]); setScanError('');
+    showToast(`${d.name} added`, 'success');
+  }, []);
+  /** Take a deal off this bill, or put it back. */
+  const toggleDeal = (id: number, auto: boolean, on: boolean) => setDraft((dr) => ({
+    ...dr,
+    dealApply: auto ? dr.dealApply ?? [] : on ? [...new Set([...(dr.dealApply ?? []), id])] : (dr.dealApply ?? []).filter((x) => x !== id),
+    dealSkip: !auto ? dr.dealSkip ?? [] : on ? (dr.dealSkip ?? []).filter((x) => x !== id) : [...new Set([...(dr.dealSkip ?? []), id])],
+  }));
 
   const scan = useCallback(async (code: string) => {
     setScanError('');
@@ -275,6 +302,7 @@ export function PosPage() {
         payments: payments(), amount_received: cashDue > 0 ? got : null, credit_override: override,
         discount_request_id: draft.approvalId ?? null,
         bill_discount: billDiscountBody(draft.billDiscount),
+        deals: dealsBody(draft),
       });
       const sale = r.data;
       setLastSale({ id: sale.id, number: sale.number, total: sale.total, change: sale.change });
@@ -349,7 +377,7 @@ export function PosPage() {
     if (note === null) return;
     try {
       const r = await api.post<DiscountRequest>('/discount-requests', {
-        client_ref: draft.ref, customer_id: draft.customerId, note: note.trim() || null, bill_discount: billDiscountBody(draft.billDiscount),
+        client_ref: draft.ref, customer_id: draft.customerId, note: note.trim() || null, bill_discount: billDiscountBody(draft.billDiscount), deals: dealsBody(draft),
         items: lines.map((l) => ({ product_unit_id: l.unitId, quantity: l.quantity, discount_percent: Number(l.discount) || 0 })),
       });
       setApprovalMsg('');
@@ -425,14 +453,25 @@ export function PosPage() {
                 const next = units[Math.max(0, Math.min(units.length - 1, at + (e.key === 'ArrowRight' ? 1 : -1)))];
                 setResultUnit(next.id);
               }
-              if (e.key === 'Escape') { setQ(''); setResults([]); }
+              if (e.key === 'Escape') { setQ(''); setResults([]); setDealResults([]); }
             }} />
           <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
             <CameraScanButton continuous onScan={scan} />
             <button type="button" onClick={() => setHelp(true)} className="hidden items-center gap-1 text-xs text-muted-foreground sm:flex"><Keyboard className="size-4" /><Kbd>?</Kbd></button>
           </div>
-          {results.length > 0 && (
+          {(results.length > 0 || dealResults.length > 0) && (
             <ul className="absolute z-30 mt-1 max-h-[60vh] w-full overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+              {dealResults.map((d) => (
+                <li key={`deal-${d.id}`}>
+                  <button type="button" onClick={() => addDeal(d)} className="flex w-full items-center justify-between gap-3 rounded px-3 py-2 text-left text-sm hover:bg-muted">
+                    <span className="min-w-0">
+                      <span className="font-medium"><Gift className="mr-1 inline size-4 text-emerald-600" />{d.name}</span> <span className="text-muted-foreground">· {d.summary}</span>
+                      {d.lines.length > 0 && <span className="block truncate text-xs text-muted-foreground">Adds {d.lines.map((l) => `${l.quantity} ${l.product.units.find((u) => u.id === l.product_unit_id)?.name ?? ''} ${l.product.name}`).join(' + ')}</span>}
+                    </span>
+                    <span className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium">Add deal</span>
+                  </button>
+                </li>
+              ))}
               {results.map((r, i) => {
                 const chosen = i === activeResult && resultUnit ? resultUnit : defaultUnit(r).id;
                 return (
@@ -581,7 +620,24 @@ export function PosPage() {
           )}
           {fig.discount > 0 && <Row label="Discount" value={formatPKR(-fig.discount)} />}
           {(quote?.bill_discount ?? 0) > 0 && <Row label="  of which bill discount" value={formatPKR(-fig.round(quote!.bill_discount))} muted />}
-          {quote?.deals.map((d) => <Row key={d.id} label={`  ${d.name}`} value={formatPKR(-fig.round(d.discount))} muted />)}
+          {quote?.deals.map((d) => (
+            <div key={d.id} className="flex items-center justify-between text-xs text-muted-foreground">
+              <span className="flex items-center gap-1 pl-2"><Gift className="size-3.5 text-emerald-600" />{d.name}
+                <button type="button" className="ml-1 underline" title="Don't give this deal on this bill" onClick={() => toggleDeal(d.id, d.auto_apply ?? true, false)}>remove</button>
+              </span>
+              <span className="tabular-nums">{formatPKR(-fig.round(d.discount))}</span>
+            </div>
+          ))}
+          {(quote?.available_deals?.length ?? 0) > 0 && (
+            <div className="mt-1 space-y-1">
+              {quote!.available_deals!.map((d) => (
+                <div key={d.id} className="flex items-center justify-between gap-2 rounded-md border border-dashed border-emerald-500/50 px-2 py-1 text-xs">
+                  <span><Gift className="mr-1 inline size-3.5 text-emerald-600" />Deal available: <b>{d.name}</b> · {d.summary}</span>
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => toggleDeal(d.id, d.auto_apply, true)}>Apply</Button>
+                </div>
+              ))}
+            </div>
+          )}
           {(quote?.tax_total ?? 0) > 0 && <Row label="Incl. sales tax" value={formatPKR(quote!.tax_total)} muted />}
           <div className="flex items-baseline justify-between border-t pt-2"><span className="font-medium">Total</span><span className="text-3xl font-bold tabular-nums">{formatPKR(total)}</span></div>
           {quoteError && <p className="text-xs text-destructive">{quoteError}</p>}

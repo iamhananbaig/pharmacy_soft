@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Batch;
 use App\Models\Branch;
 use App\Models\Customer;
+use App\Models\Deal;
 use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Services\PricingService;
@@ -48,7 +49,48 @@ class PosController extends Controller
 
         $rows = $this->rows($products, $branch, $this->customer($request), $request->user()->can('stock:view-cost'));
 
-        return ['items' => $rows->sortByDesc(fn ($r) => $r['sellable'] > 0)->take(20)->values()];
+        return [
+            'items' => $rows->sortByDesc(fn ($r) => $r['sellable'] > 0)->take(20)->values(),
+            'deals' => $this->deals($q, $branch, $request),
+        ];
+    }
+
+    /**
+     * Running deals here whose name — or one of whose products — matches, as packages the till
+     * can add in one go: `[{ id, name, summary, type, auto_apply, lines: [{ product (row), product_unit_id, quantity }] }]`.
+     */
+    private function deals(string $q, Branch $branch, Request $request): array
+    {
+        $words = CatalogText::searchWords($q);
+        $deals = Deal::running($branch)->with('items.unit', 'items.product')
+            ->where(fn ($w) => $w
+                ->where(function ($all) use ($words) {
+                    foreach ($words as $word) {
+                        $all->where('name', 'like', "%{$word['text']}%");
+                    }
+                })
+                ->orWhereHas('items.product', function ($p) use ($words) {
+                    foreach ($words as $word) {
+                        $p->where(fn ($one) => $one->where('name', 'like', "%{$word['text']}%")->orWhere('match_key', 'like', "%{$word['key']}%"));
+                    }
+                }))
+            ->orderBy('name')->limit(10)->get();
+        if ($deals->isEmpty()) {
+            return [];
+        }
+        $products = Product::with(['units' => fn ($u) => $u->where('is_active', true), 'generic', 'manufacturer'])
+            ->whereIn('id', $deals->flatMap(fn ($d) => $d->items->pluck('product_id'))->unique())->get();
+        $rows = $this->rows($products, $branch, $this->customer($request), $request->user()->can('stock:view-cost'))->keyBy('product_id');
+
+        return $deals->map(fn (Deal $d) => [
+            'id' => $d->id,
+            'name' => $d->name,
+            'summary' => $d->describe(),
+            'type' => $d->type,
+            'auto_apply' => $d->auto_apply,
+            'lines' => collect($d->packageLines())->filter(fn ($l) => isset($rows[$l[0]->product_id]))
+                ->map(fn ($l) => ['product' => $rows[$l[0]->product_id], 'product_unit_id' => $l[0]->product_unit_id, 'quantity' => $l[1]])->values(),
+        ])->values()->all();
     }
 
     /**

@@ -74,7 +74,7 @@ class SaleController extends Controller
                 ->where('status', DiscountRequest::APPROVED)->find($data['discount_request_id'])
             : null;
 
-        return $this->sales->quote($this->branch($request), $request->user(), $data['items'], $customer, $approval, $data['bill_discount'] ?? null);
+        return $this->sales->quote($this->branch($request), $request->user(), $data['items'], $customer, $approval, $data['bill_discount'] ?? null, $data['deals'] ?? null);
     }
 
     /**
@@ -217,6 +217,12 @@ class SaleController extends Controller
             'bill_discount' => ['nullable', 'array'],
             'bill_discount.type' => ['required_with:bill_discount', Rule::in(['percent', 'amount'])],
             'bill_discount.value' => ['required_with:bill_discount', 'numeric', 'min:0', 'max:100000000'],
+            // Deals picked for this bill (packages) and automatic ones taken off it.
+            'deals' => ['nullable', 'array'],
+            'deals.apply' => ['nullable', 'array', 'max:50'],
+            'deals.apply.*' => ['integer'],
+            'deals.skip' => ['nullable', 'array', 'max:50'],
+            'deals.skip.*' => ['integer'],
         ];
     }
 

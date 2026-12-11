@@ -27,7 +27,9 @@ export interface QuoteLine {
 }
 export interface Quote {
   lines: QuoteLine[]; subtotal: number; discount_total: number; tax_total: number; rounding: number; total: number;
-  deals: { id: number; name: string; discount: number }[];
+  deals: { id: number; name: string; discount: number; auto_apply?: boolean }[];
+  /** Deals this bill would get but doesn't: packages not picked yet, or automatic ones taken off. */
+  available_deals?: { id: number; name: string; summary: string; auto_apply: boolean }[];
   /** "Add 1 more … — free", "Rs 300 more for …". */
   deal_hints: string[];
   needs_approval: boolean;
@@ -35,6 +37,12 @@ export interface Quote {
   discount_limit: number | null;
   /** Total of the discount on the whole bill. */
   bill_discount: number;
+}
+
+/** A deal found by the till search: picking it puts its lines on the bill and applies it. */
+export interface PosDeal {
+  id: number; name: string; summary: string; type: string; auto_apply: boolean;
+  lines: { product: PosProduct; product_unit_id: number; quantity: number }[];
 }
 
 export interface HeldBill { id: number; label: string | null; item_count: number; total: number; held_by: string | null; created_at: string; payload: unknown }

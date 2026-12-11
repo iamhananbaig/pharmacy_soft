@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { format, startOfMonth } from 'date-fns';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
@@ -23,9 +23,10 @@ import { TableSkeleton } from '@/components/TableSkeleton';
 import { Pager } from '@/components/Pager';
 import { cn } from '@/lib/utils';
 
-type Tab = 'sales' | 'stock' | 'movement' | 'slow' | 'purchases' | 'prices';
+type Tab = 'sales' | 'register' | 'stock' | 'movement' | 'slow' | 'purchases' | 'prices';
 const TABS: { key: Tab; label: string; need?: string }[] = [
   { key: 'sales', label: 'Sales & profit' },
+  { key: 'register', label: 'Sales register' },
   { key: 'stock', label: 'Stock value', need: 'stock:view-cost' },
   { key: 'movement', label: 'Stock movement' },
   { key: 'slow', label: 'Dead & slow stock' },
@@ -52,6 +53,7 @@ export function ReportsPage() {
         <TabsList className="flex-wrap">{tabs.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.label}</TabsTrigger>)}</TabsList>
       </Tabs>
       {tab === 'sales' && <SalesReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
+      {tab === 'register' && <RegisterReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
       {tab === 'stock' && <StockReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
       {tab === 'movement' && <MovementReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
       {tab === 'slow' && <SlowReport scope={scopeParam} scopeLabel={scopeLabel} several={several} />}
@@ -179,6 +181,107 @@ function StockReport({ scope, scopeLabel, several }: Props) {
       {!data ? <TableSkeleton columns={6} /> : data.rows.length === 0 ? <EmptyState title="No stock" /> : (
         <DataTable columns={columns} rows={data.rows} totals={totals?.map((v) => (typeof v === 'number' ? formatPKR(Math.round(v * 100)) : v))} />
       )}
+    </div>
+  );
+}
+
+interface RegisterRow {
+  sale_id: number; number: string; date: string; time: string; branch: string; cashier: string | null; customer: string | null;
+  code: string; product: string; unit: string; quantity: number; rate: number; gross: number; discount_percent: number;
+  deal_discount: number; bill_discount: number; discount: number; amount: number; cost: number | null; profit: number | null;
+  payment: string; returned: number; voided: boolean;
+}
+interface RegisterTotals { lines: number; bills: number; gross: number; discount: number; amount: number; cost: number | null; profit: number | null }
+
+/** Every line sold: bill, date, product, qty, rate, discounts, amount, payment — searchable, paged, exportable in full. */
+function RegisterReport({ scope, scopeLabel, several }: Props) {
+  const { hasPermission } = useAuth();
+  const canCost = hasPermission('stock:view-cost');
+  const navigate = useNavigate();
+  const [range, setRange] = useState<DateRange>({ from: new Date(), to: new Date() });
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [voided, setVoided] = useState('');
+  const [page, setPage] = useState(1);
+  useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [search]);
+  const from = ymd(range.from), to = ymd(range.to);
+  const params = { from, to, branches: scope, search: q || undefined, include_voided: voided ? 1 : undefined };
+  const data = useLoad<Paginated<RegisterRow> & { totals: RegisterTotals }>('/reports/sales-register', { ...params, page }, [from, to, scope, q, voided, page]);
+  const t = data?.totals;
+  const discountText = (r: RegisterRow) => [r.discount_percent ? `${r.discount_percent}%` : '', r.deal_discount ? `deal ${formatPKR(r.deal_discount)}` : '', r.bill_discount ? `bill ${formatPKR(r.bill_discount)}` : ''].filter(Boolean).join(' · ');
+  const columns: ExportColumn<RegisterRow>[] = [
+    { header: 'Date', value: (r) => formatDate(r.date) }, { header: 'Time', value: (r) => r.time }, { header: 'Bill no.', value: (r) => r.number },
+    ...(several ? [{ header: 'Branch', value: (r: RegisterRow) => r.branch }] : []),
+    { header: 'Cashier', value: (r) => r.cashier ?? '' }, { header: 'Customer / patient', value: (r) => r.customer ?? '' },
+    { header: 'Code', value: (r) => r.code }, { header: 'Product', value: (r) => r.product, width: 30 }, { header: 'Pack', value: (r) => r.unit },
+    { header: 'Qty', value: (r) => r.quantity, type: 'number' }, { header: 'Rate', value: (r) => rupees(r.rate), type: 'money' },
+    { header: 'Gross', value: (r) => rupees(r.gross), type: 'money' }, { header: 'Discount', value: (r) => rupees(r.discount), type: 'money' },
+    { header: 'Discount detail', value: discountText }, { header: 'Amount', value: (r) => rupees(r.amount), type: 'money' },
+    ...(canCost ? [{ header: 'Cost', value: (r: RegisterRow) => rupees(r.cost), type: 'money' as const }, { header: 'Profit', value: (r: RegisterRow) => rupees(r.profit), type: 'money' as const }] : []),
+    { header: 'Payment', value: (r) => r.payment }, { header: 'Returned', value: (r) => r.returned || '', type: 'number' }, { header: 'Voided', value: (r) => (r.voided ? 'Voided' : '') },
+  ];
+  const exportDoc = async (): Promise<ExportDocument | null> => {
+    const all = (await api.get<{ data: RegisterRow[] }>('/reports/sales-register', { params: { ...params, all: 1 } })).data.data;
+    return { filename: `sales_register_${from}_${to}`, heading: `Sales register — ${format(range.from, 'dd MMM yyyy')} to ${format(range.to, 'dd MMM yyyy')}`, subheading: scopeLabel,
+      tables: [{ title: 'Sales register', columns, rows: all }] };
+  };
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border bg-card p-3">
+        <DateRangeFilter value={range} onChange={(r) => { setRange(r); setPage(1); }} />
+        <div className="flex flex-1 flex-wrap justify-end gap-2">
+          <div className="w-64"><SearchInput value={search} onChange={setSearch} placeholder="Bill no., product, customer…" /></div>
+          <FilterSelect label="Without voided bills" value={voided} onChange={(v) => { setVoided(v); setPage(1); }} options={[{ value: '1', label: 'With voided bills' }]} className="w-52" />
+          <ExportMenu build={exportDoc} disabled={!data?.total} />
+        </div>
+      </div>
+      {t && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Amount" value={formatPKR(t.amount)} sub={`${t.bills} bills · ${t.lines} lines`} />
+          <Stat label="Gross" value={formatPKR(t.gross)} />
+          <Stat label="Discounts" value={formatPKR(t.discount)} />
+          {t.profit !== null && <Stat label="Profit" value={formatPKR(t.profit)} sub={`cost ${formatPKR(t.cost ?? 0)}`} />}
+        </div>
+      )}
+      {!data ? <TableSkeleton columns={10} /> : data.data.length === 0 ? <EmptyState title="No sales in this period" /> : (
+        <div className="overflow-x-auto rounded-xl border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Bill</TableHead><TableHead>Product</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Rate</TableHead>
+                <TableHead className="text-right">Gross</TableHead><TableHead className="text-right">Discount</TableHead><TableHead className="text-right">Amount</TableHead>
+                {canCost && <TableHead className="text-right">Profit</TableHead>}<TableHead>Payment</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.data.map((r, i) => {
+                const first = i === 0 || data.data[i - 1].sale_id !== r.sale_id;
+                return (
+                  <TableRow key={`${r.sale_id}-${i}`} className={cn(r.voided && 'opacity-50 line-through', !first && 'border-t-0')}>
+                    <TableCell className="whitespace-nowrap text-sm">
+                      {first && <>
+                        <button type="button" className="font-mono text-xs underline" onClick={() => navigate(`/sales?search=${encodeURIComponent(r.number)}`)}>{r.number}</button>
+                        {several && <StatusBadge status={r.branch} variant="outline" className="ml-1" />}
+                        <div className="text-xs text-muted-foreground">{formatDate(r.date)} {r.time} · {r.cashier}{r.customer && ` · ${r.customer}`}</div>
+                      </>}
+                    </TableCell>
+                    <TableCell className="text-sm"><div className="font-medium">{r.product}</div><div className="text-xs text-muted-foreground">{r.code}{r.returned ? ` · ${r.returned} ${r.unit} returned` : ''}</div></TableCell>
+                    <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">{r.quantity} {r.unit}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums">{formatPKR(r.rate)}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums">{formatPKR(r.gross)}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums">{r.discount ? <>{formatPKR(-r.discount)}<div className="text-xs text-muted-foreground">{discountText(r)}</div></> : '—'}</TableCell>
+                    <TableCell className="text-right text-sm font-medium tabular-nums">{formatPKR(r.amount)}</TableCell>
+                    {canCost && <TableCell className="text-right text-sm tabular-nums">{r.profit !== null ? formatPKR(r.profit) : '—'}</TableCell>}
+                    <TableCell className="text-sm">{first ? r.payment : ''}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {data && <Pager page={data.current_page} lastPage={data.last_page} total={data.total} onChange={setPage} />}
+      <p className="text-xs text-muted-foreground">Amounts are what each line was sold for (before bill rounding). Returns stay on their own day in “Sales & profit”; here “returned” shows what came back of a line. Export gives every line of the period, not just this page.</p>
     </div>
   );
 }
@@ -323,14 +426,15 @@ function PriceReport() {
   const { hasPermission } = useAuth();
   const [search, setSearch] = useState('');
   const [onlyOverridden, setOnlyOverridden] = useState(false);
+  const [allPacks, setAllPacks] = useState(false);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ lists: { id: number; name: string; is_main: boolean; discount_percent: number | null }[]; rows: Paginated<PriceCompareRow> } | null>(null);
-  useEffect(() => { setPage(1); }, [search, onlyOverridden]);
+  useEffect(() => { setPage(1); }, [search, onlyOverridden, allPacks]);
   useEffect(() => {
-    const t = setTimeout(() => api.get('/reports/price-lists', { params: { search: search.trim() || undefined, only_overridden: onlyOverridden ? 1 : undefined, page } })
+    const t = setTimeout(() => api.get('/reports/price-lists', { params: { search: search.trim() || undefined, only_overridden: onlyOverridden ? 1 : undefined, all_packs: allPacks ? 1 : undefined, page } })
       .then((r) => setData(r.data)).catch((err) => showErrorToast(err, 'Failed to load')), 200);
     return () => clearTimeout(t);
-  }, [search, onlyOverridden, page]);
+  }, [search, onlyOverridden, allPacks, page]);
   const canCost = hasPermission('stock:view-cost');
   const main = data?.lists.find((l) => l.is_main);
   const columns: ExportColumn<PriceCompareRow>[] = data ? [
@@ -343,6 +447,7 @@ function PriceReport() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-48 flex-1"><SearchInput value={search} onChange={setSearch} placeholder="Product…" /></div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={onlyOverridden} onChange={(e) => setOnlyOverridden(e.target.checked)} />Only packs with an override price</label>
+        <label className="flex items-center gap-2 text-sm" title="Packs without a price of their own are worked out from another pack (a strip from its box)"><input type="checkbox" className="size-4" checked={allPacks} onChange={(e) => setAllPacks(e.target.checked)} />Also packs priced from another pack</label>
         <ExportMenu build={() => data && { filename: `price_lists_${ymd(new Date())}`, heading: 'Price list comparison', subheading: data.rows.last_page > 1 ? `Page ${data.rows.current_page} of ${data.rows.last_page}` : undefined, tables: [{ title: 'Prices', columns, rows: data.rows.data }] }} disabled={!data?.rows.data.length} />
       </div>
       {!data ? <TableSkeleton columns={5} /> : data.rows.data.length === 0 ? <EmptyState title="No products" /> : (
@@ -369,7 +474,7 @@ function PriceReport() {
           <Pager page={data.rows.current_page} lastPage={data.rows.last_page} total={data.rows.total} onChange={setPage} />
         </>
       )}
-      <p className="text-xs text-muted-foreground">Override lists show only their own prices (“main” = falls back to the main list, before any list discount). Packs without a price of their own are priced from another pack at the till. Margins under 10% are red.</p>
+      <p className="text-xs text-muted-foreground">Override lists show only their own prices (“main” = falls back to the main list, before any list discount). Packs without a price of their own (a strip when only the box is priced) are hidden — the till works their price out from the priced pack. Margins under 10% are red.</p>
     </div>
   );
 }
