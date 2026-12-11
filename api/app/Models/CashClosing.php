@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CashClosing extends Model
 {
     protected $fillable = [
-        'branch_id', 'date', 'user_id', 'sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts',
+        'branch_id', 'date', 'user_id', 'sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'payouts',
         'credit_amount', 'non_cash_amount', 'expected_cash', 'opening_float', 'counted_cash', 'variance', 'note', 'closed_by',
     ];
 

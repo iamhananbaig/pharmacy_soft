@@ -130,6 +130,7 @@ class StockImportService
             }
 
             $import->update(['status' => 'posted', 'posted_by' => auth()->id(), 'posted_at' => now()]);
+            app(Bookkeeper::class)->stockImport($import);
             $totals = $this->totals($import);
             Activity::log('stock.opening-posted', "Posted opening stock “{$import->name}”: {$totals['rows']} rows, Rs ".number_format($totals['value'] / 100, 2), $import);
 
@@ -159,6 +160,7 @@ class StockImportService
                 $stock->remove($batches[$m->batch_id], $m->qty, 'opening', $import, 'Opening stock reversed', $m->reserve_change > 0 ? StockService::FROM_RESERVE_FIRST : StockService::FROM_SHELF_FIRST);
             }
             $import->update(['status' => 'reversed', 'reversed_by' => auth()->id(), 'reversed_at' => now()]);
+            app(Bookkeeper::class)->stockImportReversal($import);
             Activity::log('stock.opening-reversed', "Reversed opening stock “{$import->name}”", $import);
 
             return $import;

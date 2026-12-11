@@ -63,6 +63,7 @@ class PurchaseReturnService
             }
 
             $return->update(['total' => $total]);
+            app(Bookkeeper::class)->purchaseReturn($return);
             if ($total > 0) {
                 SupplierLedger::post($branch, $supplier->id, 'return', -$total, "{$return->number} ({$return->reason})", $return);
             }

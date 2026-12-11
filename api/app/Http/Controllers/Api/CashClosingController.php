@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\CashClosing;
 use App\Models\Sale;
 use App\Models\User;
+use App\Services\Bookkeeper;
 use App\Support\Activity;
 use App\Support\CashDrawers;
 use Illuminate\Http\Request;
@@ -53,7 +54,7 @@ class CashClosingController extends Controller
             'date' => $date,
             'cashiers' => $cashiers,
             'totals' => [
-                ...collect(['sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'credit_amount', 'non_cash_amount', 'expected_cash', 'pending_voids'])
+                ...collect(['sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'payouts', 'credit_amount', 'non_cash_amount', 'expected_cash', 'pending_voids'])
                     ->mapWithKeys(fn ($k) => [$k => $cashiers->sum($k)])->all(),
                 'counted_cash' => $closed->sum(fn ($c) => $c['closing']['counted_cash']),
                 'variance' => $closed->sum(fn ($c) => $c['closing']['variance']),
@@ -90,7 +91,7 @@ class CashClosingController extends Controller
                 'branch_id' => $branch->id,
                 'date' => $data['date'],
                 'user_id' => $data['user_id'],
-                ...collect($f)->only(['sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'credit_amount', 'non_cash_amount', 'expected_cash'])->all(),
+                ...collect($f)->only(['sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'payouts', 'credit_amount', 'non_cash_amount', 'expected_cash'])->all(),
                 'opening_float' => $float,
                 'counted_cash' => $data['counted_cash'],
                 // The float is in the drawer too, but it isn't takings.
@@ -99,6 +100,7 @@ class CashClosingController extends Controller
                 'closed_by' => $request->user()->id,
             ]);
             $closing->load('cashier:id,name');
+            app(Bookkeeper::class)->cashClosing($closing);
             Activity::log('cash.closed', "Closed {$closing->cashier->name}'s drawer for {$data['date']}: counted Rs ".number_format($closing->counted_cash / 100, 2).', difference Rs '.number_format($closing->variance / 100, 2), $closing);
 
             return ['id' => $closing->id, 'variance' => $closing->variance, 'expected_cash' => $closing->expected_cash];

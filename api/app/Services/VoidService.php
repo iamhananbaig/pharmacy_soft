@@ -59,6 +59,7 @@ class VoidService
                 CustomerLedger::post($sale->customer, $branch, 'sale-void', -$sale->credit_amount, "{$sale->number} voided", $sale, $sale->customer_contact_id);
             }
             $sale->update(['voided_at' => now(), 'voided_by' => $reviewer->id]);
+            app(Bookkeeper::class)->saleVoid($sale);
             $request->update(['status' => VoidRequest::APPROVED, 'reviewed_by' => $reviewer->id, 'review_note' => $note, 'reviewed_at' => now()]);
             Activity::log('void.approved', "Voided {$sale->number} (Rs ".number_format($sale->total / 100, 2).')', $sale);
 

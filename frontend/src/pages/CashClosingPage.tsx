@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 
 interface Drawer {
   user_id: number; name: string; sales_count: number; gross_amount: number; voided_count: number; voided_amount: number;
-  cash_sales: number; refunds: number; receipts: number; credit_amount: number; non_cash_amount: number;
+  cash_sales: number; refunds: number; receipts: number; payouts: number; credit_amount: number; non_cash_amount: number;
   non_cash: { method: string; label: string; amount: number }[]; expected_cash: number; pending_voids: number;
   closing: { id: number; expected_cash: number; opening_float: number; counted_cash: number; variance: number; note: string | null; closed_by: string | null; closed_at: string } | null;
   changed_since_close: boolean;
@@ -55,6 +55,7 @@ export function CashClosingPage() {
               <R l="Cash sales" r={formatPKR(d.cash_sales)} />
               {d.refunds > 0 && <R l="Cash refunds" r={`${formatPKR(-(d.refunds))}`} />}
               {d.receipts > 0 && <R l="Cash received on accounts" r={`+ ${formatPKR(d.receipts)}`} />}
+              {d.payouts !== 0 && <R l="Paid out of the drawer (suppliers, expenses)" r={formatPKR(-d.payouts)} />}
               <div className="border-t pt-1"><R l={<b>Cash expected</b>} r={<b>{formatPKR(d.expected_cash)}</b>} /></div>
               {d.pending_voids > 0 && <p className="text-xs text-destructive">{d.pending_voids} void request(s) waiting — settle them before closing.</p>}
               {d.closing ? (

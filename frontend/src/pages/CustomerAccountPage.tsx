@@ -16,6 +16,7 @@ import { FormField } from '@/components/FormField';
 import { PageSpinner } from '@/components/PageSpinner';
 import { StatusBadge } from '@/components/StatusBadge';
 import { CustomerDialog } from '@/pages/CustomersPage';
+import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Money, PencilSimple, Plus, Printer, Scales } from '@phosphor-icons/react';
 import { promptDialog } from '@/components/ConfirmHost';
@@ -139,14 +140,15 @@ export function CustomerAccountPage() {
 }
 
 function PaymentDialog({ open, customer, branchName, onClose, onSaved }: { open: boolean; customer: CustomerDetail; branchName: string; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ amount: '', method: 'cash', date: today(), reference: '', notes: '' });
+  const { branch } = useAuth();
+  const [f, setF] = useState({ amount: '', method: 'cash', date: today(), reference: '', notes: '', account_id: null as number | null });
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) setF({ amount: customer.ageing.balance > 0 ? String(customer.ageing.balance / 100) : '', method: 'cash', date: today(), reference: '', notes: '' }); }, [open, customer]);
+  useEffect(() => { if (open) setF({ amount: customer.ageing.balance > 0 ? String(customer.ageing.balance / 100) : '', method: 'cash', date: today(), reference: '', notes: '', account_id: null }); }, [open, customer]);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api.post<{ number: string; balance: number }>('/customer-payments', { customer_id: customer.id, amount: toPaisa(f.amount), method: f.method, payment_date: f.date, reference: f.reference.trim() || null, notes: f.notes.trim() || null });
+      const r = await api.post<{ number: string; balance: number }>('/customer-payments', { customer_id: customer.id, amount: toPaisa(f.amount), method: f.method, account_id: f.method === 'cash' ? null : f.account_id, payment_date: f.date, reference: f.reference.trim() || null, notes: f.notes.trim() || null });
       showToast(`${r.data.number} recorded — balance now ${formatPKR(r.data.balance)}`, 'success');
       onSaved();
     } catch (err) {
@@ -168,6 +170,7 @@ function PaymentDialog({ open, customer, branchName, onClose, onSaved }: { open:
             </NativeSelect></FormField>
             <FormField label={f.method === 'cheque' ? 'Cheque no.' : 'Reference'}><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} maxLength={100} /></FormField>
           </div>
+          <PaymentAccountFields method={f.method} branchId={branch?.id ?? null} direction="in" accountId={f.account_id} onAccount={(id) => setF({ ...f, account_id: id })} />
           <FormField label="Notes"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={500} /></FormField>
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !(Number(f.amount) > 0)} className="bg-accent hover:bg-accent/90 text-accent-foreground">Save</Button></DialogFooter>
         </form>

@@ -9,8 +9,10 @@ use App\Models\Customer;
 use App\Models\CustomerContact;
 use App\Models\CustomerLedgerEntry;
 use App\Models\CustomerPayment;
+use App\Services\Bookkeeper;
 use App\Support\Activity;
 use App\Support\CustomerLedger;
+use App\Support\PaymentAccounts;
 use App\Support\PaymentMethods;
 use App\Support\Sequence;
 use Illuminate\Http\JsonResponse;
@@ -149,18 +151,20 @@ class CustomerController extends Controller
         ];
     }
 
-    /** At the active branch: `{ customer_id, amount, method, payment_date?, reference?, notes? }` → 201 */
+    /** At the active branch: `{ customer_id, amount, method, account_id? (bank / wallet it went into; else the method's account), payment_date?, reference?, notes? }` → 201 */
     public function storePayment(Request $request): JsonResponse
     {
         $data = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
             'amount' => ['required', 'integer', 'min:1'],
             'method' => ['required', Rule::in(CustomerPayment::METHODS)],
+            'account_id' => ['nullable', 'integer'],
             'payment_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'reference' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
         $branch = $this->branch($request);
+        $data['account_id'] = PaymentAccounts::account($data['account_id'] ?? null, $data['method'], $data['payment_date'] ?? today()->toDateString(), false);
         $payment = DB::transaction(function () use ($data, $branch) {
             $customer = Customer::findOrFail($data['customer_id']);
             $payment = CustomerPayment::create([
@@ -172,6 +176,7 @@ class CustomerController extends Controller
             ]);
             CustomerLedger::post($customer, $branch, 'payment', -$payment->amount,
                 "{$payment->number} ".PaymentMethods::label($payment->method).($payment->reference ? " {$payment->reference}" : ''), $payment, null, $payment->payment_date->toDateString());
+            app(Bookkeeper::class)->customerPayment($payment);
             Activity::log('customer.payment', 'Received Rs '.number_format($payment->amount / 100, 2)." from {$customer->name} ({$payment->number})", $payment);
 
             return $payment;
@@ -193,6 +198,7 @@ class CustomerController extends Controller
             }
             $payment->update(['voided_at' => now(), 'voided_by' => auth()->id(), 'void_reason' => $reason]);
             CustomerLedger::post($payment->customer, $branch, 'payment-void', $payment->amount, "{$payment->number} voided: {$reason}", $payment);
+            app(Bookkeeper::class)->customerPaymentVoid($payment);
             Activity::log('customer.payment-voided', "Voided {$payment->number}: {$reason}", $payment);
         });
 
@@ -213,8 +219,14 @@ class CustomerController extends Controller
             throw new BusinessRuleException('This customer already has an opening balance. Use an adjustment to correct it.');
         }
         $customer = Customer::findOrFail($data['customer_id']);
-        $entry = CustomerLedger::post($customer, $this->branch($request), $data['type'], $data['amount'], trim($data['description']), null, null, $data['entry_date'] ?? null);
-        Activity::log('customer.ledger-'.$data['type'], ucfirst($data['type'])." for {$customer->name}: Rs ".number_format($data['amount'] / 100, 2), $entry);
+        $branch = $this->branch($request);
+        $entry = DB::transaction(function () use ($customer, $branch, $data) {
+            $entry = CustomerLedger::post($customer, $branch, $data['type'], $data['amount'], trim($data['description']), null, null, $data['entry_date'] ?? null);
+            app(Bookkeeper::class)->customerEntry($entry);
+            Activity::log('customer.ledger-'.$data['type'], ucfirst($data['type'])." for {$customer->name}: Rs ".number_format($data['amount'] / 100, 2), $entry);
+
+            return $entry;
+        });
 
         return response()->json(['id' => $entry->id, 'balance' => CustomerLedger::balance($customer->id)], 201);
     }

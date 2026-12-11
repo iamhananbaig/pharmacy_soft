@@ -16,6 +16,7 @@ import { FormField } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
 import { PageSpinner } from '@/components/PageSpinner';
 import { Pager } from '@/components/Pager';
+import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Money, Scales } from '@phosphor-icons/react';
 import { promptDialog } from '@/components/ConfirmHost';
@@ -109,9 +110,11 @@ export function SupplierLedgerPage() {
 const today = () => new Date().toLocaleDateString('en-CA');
 
 function PaymentDialog({ open, supplierId, balance, onClose, onSaved }: { open: boolean; supplierId: number; balance: number; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ amount: '', method: 'cash', date: today(), reference: '', notes: '' });
+  const { branch } = useAuth();
+  const [f, setF] = useState({ amount: '', method: 'cash', date: today(), reference: '', notes: '', account_id: null as number | null, drawer_user_id: null as number | null });
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) setF({ amount: balance > 0 ? String(balance / 100) : '', method: 'cash', date: today(), reference: '', notes: '' }); }, [open, balance]);
+  useEffect(() => { if (open) setF({ amount: balance > 0 ? String(balance / 100) : '', method: 'cash', date: today(), reference: '', notes: '', account_id: null, drawer_user_id: null }); }, [open, balance]);
+  const setDrawer = useCallback((id: number | null) => setF((x) => ({ ...x, drawer_user_id: id })), []);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +122,7 @@ function PaymentDialog({ open, supplierId, balance, onClose, onSaved }: { open: 
     try {
       const r = await api.post<{ number: string }>('/supplier-payments', {
         supplier_id: supplierId, amount: toPaisa(f.amount), method: f.method, payment_date: f.date, reference: f.reference.trim() || null, notes: f.notes.trim() || null,
+        account_id: f.method === 'cash' ? null : f.account_id, drawer_user_id: f.method === 'cash' ? f.drawer_user_id : null,
       });
       showToast(`Payment ${r.data.number} recorded`, 'success');
       onSaved();
@@ -144,6 +148,8 @@ function PaymentDialog({ open, supplierId, balance, onClose, onSaved }: { open: 
             </FormField>
             <FormField label={f.method === 'cheque' ? 'Cheque no.' : 'Reference'}><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} maxLength={100} /></FormField>
           </div>
+          <PaymentAccountFields method={f.method} branchId={branch?.id ?? null} direction="out" accountId={f.account_id} drawerId={f.drawer_user_id}
+            onAccount={(id) => setF({ ...f, account_id: id })} onDrawer={setDrawer} />
           <FormField label="Notes"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={500} /></FormField>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

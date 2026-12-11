@@ -10,7 +10,9 @@ use App\Models\Supplier;
 use App\Models\SupplierLedgerEntry;
 use App\Models\SupplierPayment;
 use App\Models\SupplierProduct;
+use App\Services\Bookkeeper;
 use App\Support\Activity;
+use App\Support\PaymentAccounts;
 use App\Support\Sequence;
 use App\Support\SupplierLedger;
 use Illuminate\Http\JsonResponse;
@@ -110,18 +112,26 @@ class SupplierAccountController extends Controller
         ];
     }
 
-    /** `{ supplier_id, amount, method, payment_date?, reference?, notes? }` → 201 */
+    /**
+     * `{ supplier_id, amount, method, account_id? (the bank / wallet it was paid from — needed for
+     * anything but cash once the books run), drawer_user_id? (cash out of that cashier's drawer),
+     * payment_date?, reference?, notes? }` → 201
+     */
     public function storePayment(Request $request): JsonResponse
     {
         $data = $request->validate([
             'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
             'amount' => ['required', 'integer', 'min:1'],
             'method' => ['required', Rule::in(SupplierPayment::METHODS)],
+            'account_id' => ['nullable', 'integer'],
+            'drawer_user_id' => ['nullable', 'integer'],
             'payment_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'reference' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
         $branch = $this->branch($request);
+        $data['account_id'] = PaymentAccounts::account($data['account_id'] ?? null, $data['method'], $data['payment_date'] ?? today()->toDateString(), true);
+        $data['drawer_user_id'] = PaymentAccounts::drawer($data['drawer_user_id'] ?? null, $data['method'], $branch);
 
         $payment = DB::transaction(function () use ($data, $branch) {
             $payment = SupplierPayment::create([
@@ -133,6 +143,7 @@ class SupplierAccountController extends Controller
             ]);
             $label = $payment->number.' '.$payment->method.($payment->reference ? " {$payment->reference}" : '');
             SupplierLedger::post($branch, $payment->supplier_id, 'payment', -$payment->amount, $label, $payment, $payment->payment_date->toDateString());
+            app(Bookkeeper::class)->supplierPayment($payment);
             Activity::log('supplier.payment', "Paid {$payment->supplier->name} Rs ".number_format($payment->amount / 100, 2)." ({$payment->number})", $payment);
 
             return $payment;
@@ -155,6 +166,7 @@ class SupplierAccountController extends Controller
             }
             $payment->update(['voided_at' => now(), 'voided_by' => auth()->id(), 'void_reason' => $reason]);
             SupplierLedger::post($branch, $payment->supplier_id, 'payment-void', $payment->amount, "{$payment->number} voided: {$reason}", $payment);
+            app(Bookkeeper::class)->supplierPaymentVoid($payment);
             Activity::log('supplier.payment-voided', "Voided {$payment->number}: {$reason}", $payment);
         });
 
@@ -178,7 +190,12 @@ class SupplierAccountController extends Controller
         if ($data['type'] === 'opening' && SupplierLedgerEntry::where('branch_id', $branch->id)->where('supplier_id', $data['supplier_id'])->where('type', 'opening')->exists()) {
             throw new BusinessRuleException('This supplier already has an opening balance here. Use an adjustment to correct it.');
         }
-        $entry = SupplierLedger::post($branch, $data['supplier_id'], $data['type'], $data['amount'], trim($data['description']), null, $data['entry_date'] ?? null);
+        $entry = DB::transaction(function () use ($branch, $data) {
+            $entry = SupplierLedger::post($branch, $data['supplier_id'], $data['type'], $data['amount'], trim($data['description']), null, $data['entry_date'] ?? null);
+            app(Bookkeeper::class)->supplierEntry($entry);
+
+            return $entry;
+        });
         Activity::log('supplier.ledger-'.$data['type'], ucfirst($data['type'])." for {$entry->supplier->name}: Rs ".number_format($data['amount'] / 100, 2), $entry);
 
         return response()->json(['id' => $entry->id, 'balance' => SupplierLedger::balance($branch, $data['supplier_id'])], 201);

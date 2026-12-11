@@ -161,7 +161,12 @@ class AccountsTest extends TestCase
         $this->start();
         $this->putJson("/api/v1/accounts/{$this->acct('1500')}", ['is_active' => false], $this->admin())->assertStatus(422);
         $this->putJson("/api/v1/accounts/{$this->cash('BR1')}", ['parent_id' => $this->acct('1200')], $this->admin())->assertStatus(422);
-        $this->postJson('/api/v1/accounts', ['code' => '6101', 'name' => 'Shop rent', 'parent_id' => $this->acct('6100')], $this->admin())->assertStatus(422); // not a group
+        // Entries only ever sit at the bottom of the tree: nothing goes under an account that takes entries,
+        // an account can't become a group, and a group can't take entries (JournalService).
+        $this->postJson('/api/v1/accounts', ['code' => '6101', 'name' => 'Shop rent', 'parent_id' => $this->acct('6100')], $this->admin())
+            ->assertStatus(422)->assertJsonPath('message', '6100 Rent is not a group — put the new account inside a group.');
+        $this->putJson("/api/v1/accounts/{$this->acct('6100')}", ['is_group' => true], $this->admin())->assertOk()->assertJsonPath('is_group', false);
+        $this->putJson("/api/v1/accounts/{$this->acct('6100')}", ['parent_id' => $this->acct('6110')], $this->admin())->assertStatus(422);
         $this->postJson('/api/v1/accounts', ['code' => '6100', 'name' => 'Dup', 'parent_id' => $this->acct('6000')], $this->admin())->assertStatus(422);
         $this->postJson('/api/v1/accounts', ['code' => '6050', 'name' => 'Wallet?', 'parent_id' => $this->acct('6000'), 'kind' => 'wallet'], $this->admin())->assertStatus(422);
 

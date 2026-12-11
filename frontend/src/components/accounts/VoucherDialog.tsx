@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { FormField } from '@/components/FormField';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { AccountPicker, BranchSelect } from '@/components/accounts/AccountsBits';
 import { cn } from '@/lib/utils';
 import { isMoney, MANUAL_LABEL, todayISO, type Account, type JournalEntry, type ManualType } from '@/types/accounts';
@@ -45,6 +46,8 @@ export function VoucherDialog({ type, accounts, startDate, onClose, onSaved }: {
   const [otherId, setOtherId] = useState<number | null>(null);
   const [lines, setLines] = useState<Line[]>([blank(), blank()]);
   const [ref, setRef] = useState<OpeningRef | null>(null);
+  const [drawerId, setDrawerId] = useState<number | null>(null);
+  const [drawers, setDrawers] = useState<{ id: number; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
 
   const cashOf = (id: number | null) => accounts.find((a) => a.kind === 'cash' && a.branch?.id === id)?.id ?? null;
@@ -58,12 +61,21 @@ export function VoucherDialog({ type, accounts, startDate, onClose, onSaved }: {
     setOtherId(type === 'expense' ? cashOf(b) : null);
     setLines([blank(), blank()]);
     setRef(null);
+    setDrawerId(null);
   }, [type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (type !== 'opening' || !branchId) return;
     api.get<OpeningRef>('/accounts/opening-reference', { params: { branch_id: branchId } }).then((r) => setRef(r.data)).catch(() => setRef(null));
   }, [type, branchId]);
+
+  // Cash leaving this branch's cash account can come out of a cashier's drawer (their cash closing counts it).
+  const cashOut = type === 'expense' ? otherId : type === 'drawings' || type === 'transfer' ? accountId : null;
+  const fromCash = !!cashOut && cashOut === cashOf(branchId);
+  useEffect(() => {
+    if (!fromCash || !branchId) { setDrawerId(null); return; }
+    api.get<{ id: number; name: string }[]>('/accounts/drawers', { params: { branch_id: branchId } }).then((r) => setDrawers(r.data)).catch(() => setDrawers([]));
+  }, [fromCash, branchId]);
 
   if (!type) return null;
   const isLines = type === 'journal' || type === 'opening';
@@ -100,6 +112,7 @@ export function VoucherDialog({ type, accounts, startDate, onClose, onSaved }: {
         if (type === 'expense') { body.account_id = accountId; body.paid_from_id = otherId; }
         if (type === 'transfer') { body.from_id = accountId; body.to_id = otherId; }
         if (type === 'capital' || type === 'drawings') body.account_id = accountId;
+        if (fromCash && drawerId) body.drawer_user_id = drawerId;
       }
       const r = await api.post<JournalEntry>('/journal', body);
       showToast(`${MANUAL_LABEL[type]} ${r.data.number} posted`, 'success');
@@ -153,6 +166,15 @@ export function VoucherDialog({ type, accounts, startDate, onClose, onSaved }: {
               <FormField label={type === 'capital' ? 'Put into' : 'Taken from'} required><AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} filter={money} required /></FormField>
               <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></FormField>
             </div>
+          )}
+
+          {fromCash && (
+            <FormField label="Out of a cashier’s drawer?">
+              <NativeSelect className="w-full" value={drawerId ?? ''} onChange={(e) => setDrawerId(e.target.value ? Number(e.target.value) : null)}>
+                <NativeSelectOption value="">No — from the branch cash / safe</NativeSelectOption>
+                {drawers.map((d) => <NativeSelectOption key={d.id} value={d.id}>{d.name}’s drawer (counts at their cash closing)</NativeSelectOption>)}
+              </NativeSelect>
+            </FormField>
           )}
 
           {type === 'opening' && ref && (

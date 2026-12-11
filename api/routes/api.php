@@ -286,6 +286,9 @@ Route::middleware('auth:api')->group(function () {
     Route::put('/accounts/settings', [AccountController::class, 'updateSettings'])->middleware('permission:accounts:manage');
     Route::get('/accounts/opening-reference', [AccountController::class, 'openingReference'])->middleware('permission:accounts:view');
     Route::get('/accounts/trial-balance', [AccountController::class, 'trialBalance'])->middleware('permission:accounts:view');
+    Route::get('/accounts/books-check', [AccountController::class, 'booksCheck'])->middleware('permission:accounts:view');
+    Route::get('/accounts/money', [AccountController::class, 'money'])->middleware('permission:accounts:view|suppliers:payments|customers:payments');
+    Route::get('/accounts/drawers', [AccountController::class, 'drawers'])->middleware('permission:accounts:post|suppliers:payments');
     Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts:manage');
     Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts:view');
     Route::get('/journal', [JournalController::class, 'index'])->middleware('permission:accounts:view');

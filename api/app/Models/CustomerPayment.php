@@ -10,7 +10,7 @@ class CustomerPayment extends Model
 {
     public const METHODS = ['cash', 'cheque', 'bank_transfer', 'card', 'jazzcash', 'easypaisa'];
 
-    protected $fillable = ['branch_id', 'customer_id', 'number', 'payment_date', 'amount', 'method', 'reference', 'notes', 'created_by', 'voided_at', 'voided_by', 'void_reason'];
+    protected $fillable = ['branch_id', 'customer_id', 'number', 'payment_date', 'amount', 'method', 'account_id', 'reference', 'notes', 'created_by', 'voided_at', 'voided_by', 'void_reason'];
 
     protected function casts(): array
     {

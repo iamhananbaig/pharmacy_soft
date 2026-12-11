@@ -15,18 +15,23 @@ import { todayISO, TYPE_LABEL, type Account } from '@/types/accounts';
 
 interface Row { account: Account; debit: number; credit: number }
 interface TB { to: string; rows: Row[]; total_debit: number; total_credit: number }
+interface Check { rows: { key: string; label: string; books: number; records: number; difference: number }[]; balanced: boolean; start_date: string | null }
 
 /** Every account's balance on its debit or credit side, as of a date: the two columns must agree. */
 export function TrialBalancePage() {
   const [to, setTo] = useState(todayISO());
   const [branchId, setBranchId] = useState<number | null>(null);
   const [data, setData] = useState<TB | null>(null);
+  const [check, setCheck] = useState<Check | null>(null);
 
   useEffect(() => {
     setData(null);
     api.get<TB>('/accounts/trial-balance', { params: { to, branch_id: branchId ?? undefined } })
       .then((r) => setData(r.data)).catch((err) => showErrorToast(err, 'Failed to load the trial balance'));
   }, [to, branchId]);
+  useEffect(() => {
+    api.get<Check>('/accounts/books-check', { params: { branch_id: branchId ?? undefined } }).then((r) => setCheck(r.data)).catch(() => setCheck(null));
+  }, [branchId]);
 
   const balanced = data && data.total_debit === data.total_credit;
   return (
@@ -49,6 +54,27 @@ export function TrialBalancePage() {
           ], rows: data.rows, totals: ['', 'Total', '', data.total_debit / 100, data.total_credit / 100] }],
         })} />
       </div>
+
+      {check && check.start_date && (
+        <section className="rounded-xl border bg-card p-3">
+          <div className="mb-2 text-sm font-medium">Books check — the books against the app’s own records, today</div>
+          <div className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[1fr_auto_auto_auto]">
+            <span className="hidden text-xs text-muted-foreground sm:block" />
+            <span className="hidden text-right text-xs text-muted-foreground sm:block">In the books</span>
+            <span className="hidden text-right text-xs text-muted-foreground sm:block">App records</span>
+            <span className="hidden text-right text-xs text-muted-foreground sm:block">Difference</span>
+            {check.rows.filter((r) => r.key !== 'till_suspense' || r.books !== 0).map((r) => (
+              <div key={r.key} className="contents">
+                <span>{r.label}</span>
+                <span className="text-right tabular-nums">{formatPKR(r.books)}</span>
+                <span className="text-right tabular-nums">{r.key === 'till_suspense' ? '—' : formatPKR(r.records)}</span>
+                <span className={`text-right tabular-nums font-medium ${r.difference ? 'text-destructive' : 'text-emerald-600'}`}>{r.difference ? formatPKR(r.difference) : 'agrees'}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">A difference usually means the opening entry didn’t match the customer, supplier or stock figures on the start date. Fix it with another opening entry.</p>
+        </section>
+      )}
 
       {!data ? <TableSkeleton columns={4} /> : data.rows.length === 0 ? <EmptyState title="Nothing posted yet" description="Balances appear once entries are posted" /> : (
         <div className="overflow-x-auto rounded-xl border">

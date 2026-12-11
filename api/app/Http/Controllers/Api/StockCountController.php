@@ -10,6 +10,7 @@ use App\Models\BranchProduct;
 use App\Models\Product;
 use App\Models\SaleItem;
 use App\Models\StockAdjustment;
+use App\Services\Bookkeeper;
 use App\Services\StockService;
 use App\Support\Activity;
 use Illuminate\Http\Request;
@@ -151,6 +152,7 @@ class StockCountController extends Controller
                     $value < 0 ? $short += -$value : $over += $value;
                 }
                 $adjustment->update(['value' => $over - $short]);
+                app(Bookkeeper::class)->stockAdjustment($adjustment);
             }
 
             foreach ($changed as $l) {

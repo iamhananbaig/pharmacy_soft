@@ -428,6 +428,7 @@ class GrnService
             $grn->update(['status' => 'posted', 'total' => $totals['total'], 'posted_by' => auth()->id(), 'posted_at' => now()]);
             SupplierLedger::post($branch, $grn->supplier_id, 'grn', $totals['total'],
                 $grn->number.($grn->supplier_invoice_no ? " (invoice {$grn->supplier_invoice_no})" : ''), $grn, $date);
+            app(Bookkeeper::class)->grn($grn);
             Activity::log('grn.posted', "Received {$grn->number} from {$grn->supplier->name}: {$totals['items']} lines, Rs ".number_format($totals['total'] / 100, 2), $grn);
 
             return $grn;
@@ -466,6 +467,7 @@ class GrnService
             }
             $grn->update(['status' => 'reversed', 'reversed_by' => auth()->id(), 'reversed_at' => now()]);
             SupplierLedger::post($branch, $grn->supplier_id, 'grn-reversal', -$grn->total, "{$grn->number} reversed: {$reason}", $grn);
+            app(Bookkeeper::class)->grnReversal($grn);
             Activity::log('grn.reversed', "Reversed {$grn->number}: {$reason}", $grn);
 
             return $grn;

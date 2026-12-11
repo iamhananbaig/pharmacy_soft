@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\Setting;
 use App\Models\StockAdjustment;
 use App\Models\StockMovement;
+use App\Services\Bookkeeper;
 use App\Services\StockService;
 use App\Support\Activity;
 use Illuminate\Http\JsonResponse;
@@ -97,6 +98,7 @@ class StockAdjustmentController extends Controller
                 $value += (int) round($movement->qty * (float) $movement->unit_cost);
             }
             $adjustment->update(['value' => $value]);
+            app(Bookkeeper::class)->stockAdjustment($adjustment);
             Activity::log('stock.adjusted', "Stock adjustment #{$adjustment->id} ({$adjustment->reason}), ".count($data['items']).' line(s)', $adjustment);
 
             return $adjustment;
@@ -139,6 +141,7 @@ class StockAdjustmentController extends Controller
                 $this->stock->remove($b, $b->qty_on_hand, 'expiry', $adjustment, $data['note'] ?? null);
             }
             $adjustment->update(['value' => $value]);
+            app(Bookkeeper::class)->stockAdjustment($adjustment);
             Activity::log('stock.written-off', 'Wrote off '.$batches->count().' expired batch(es), Rs '.number_format(-$value / 100, 2), $adjustment);
 
             return $adjustment;

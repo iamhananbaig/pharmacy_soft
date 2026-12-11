@@ -265,8 +265,8 @@ Prices include tax. Bills round to the whole rupee (setting).
 | POST | `/discount-requests/{id}/cancel` | asker or approver | Withdraw a pending / unused request. |
 | GET | `/void-requests` | `sales:create \| sales:void-approve` | Paginated; `?status`. Approvers see all, others their own. |
 | POST | `/void-requests/{id}/approve` · `/reject` | `sales:void-approve` | `{ note? }` |
-| GET | `/cash-closing` | `cash:close` | `?date` → `{ date, cashiers: [{ user_id, name, sales_count, gross_amount, voided_count, voided_amount, cash_sales, refunds, receipts, credit_amount, non_cash_amount, non_cash[], expected_cash, pending_voids, closing, changed_since_close }], totals }` |
-| POST | `/cash-closing` | `cash:close` | `{ date, user_id, counted_cash, opening_float?, note? }` → `{ id, variance, expected_cash }`. Final; 422 while void requests are waiting. |
+| GET | `/cash-closing` | `cash:close` | `?date` → `{ date, cashiers: [{ user_id, name, sales_count, gross_amount, voided_count, voided_amount, cash_sales, refunds, receipts, payouts, credit_amount, non_cash_amount, non_cash[], expected_cash, pending_voids, closing, changed_since_close }], totals }`. `expected_cash` = cash sales − cash refunds + cash received on accounts − `payouts` (suppliers paid and accountant's entries out of this cashier's drawer). |
+| POST | `/cash-closing` | `cash:close` | `{ date, user_id, counted_cash, opening_float?, note? }` → `{ id, variance, expected_cash }`. Final; 422 while void requests are waiting. Once the books run, a difference posts to Cash over / short. |
 | GET | `/settings/till` | `sales:create \| settings:view` | `{ sales, receipt }` settings for the till. |
 
 **Rules.** Stock comes from non-expired batches, earliest expiry first, or only from the
@@ -305,7 +305,7 @@ credits against the oldest bills first.
 | POST · PUT | `/customers/{id}/contacts[/{contact}]` | `customers:manage` | Authorised persons: `{ name, employee_no?, phone?, monthly_limit?, is_active? }` |
 | GET | `/customers/{id}/ledger` | `customers:view` | Statement: `?from&to` → `{ customer, opening_balance, entries (oldest first, balance_after, branch, contact, voided), closing_balance }` |
 | GET | `/customer-receivables` | `customers:view` | Everyone with a balance, with ageing, and totals. |
-| POST | `/customer-payments` 🏬 | `customers:payments` | `{ customer_id, amount, method (cash\|cheque\|bank_transfer\|card\|jazzcash\|easypaisa), payment_date?, reference?, notes? }` → 201 (`RCP-BR1-00001`, `balance`). Cash counts in the receiver's drawer. |
+| POST | `/customer-payments` 🏬 | `customers:payments` | `{ customer_id, amount, method (cash\|cheque\|bank_transfer\|card\|jazzcash\|easypaisa), account_id? (bank / wallet it went into — else the method's account from Accounts settings), payment_date?, reference?, notes? }` → 201 (`RCP-BR1-00001`, `balance`). Cash counts in the receiver's drawer. |
 | POST | `/customer-payments/{id}/void` 🏬 | `customers:payments` | `{ reason }` |
 | POST | `/customer-ledger` 🏬 | `customers:payments` | `{ customer_id, type: opening\|adjustment, amount (signed), entry_date?, description }`; one opening balance per customer. |
 
@@ -403,7 +403,7 @@ What each branch owes each supplier. Ledger `amount` is signed paisa: + = owed m
 |---|---|---|---|
 | GET | `/supplier-balances` | `suppliers:ledger` | `?search&only_due=1` → `{ items: [{ id, name, phone, is_active, payment_terms_days, balance, overdue, last_grn_at, last_payment_at }], total, overdue }`. Overdue = balance minus bills dated within the payment terms (payments settle the oldest bills first). |
 | GET | `/suppliers/{id}/ledger` | `suppliers:ledger` | `?from&to&per_page` → `{ supplier, balance, entries: paginated, newest first [{ id, entry_date, type: opening\|grn\|grn-reversal\|payment\|payment-void\|return\|adjustment, amount, balance_after, description, reference_type, reference_id, voided, created_by, created_at }] }` |
-| POST | `/supplier-payments` | `suppliers:payments` | `{ supplier_id, amount (> 0), method: cash\|cheque\|bank\|other, payment_date? (≤ today), reference?, notes? }` → 201 `{ id, number, … }` |
+| POST | `/supplier-payments` | `suppliers:payments` | `{ supplier_id, amount (> 0), method: cash\|cheque\|bank\|other, account_id? (the bank / wallet paid from — required for non-cash once the books run), drawer_user_id? (cash out of that cashier's drawer: counts at their cash closing), payment_date? (≤ today), reference?, notes? }` → 201 `{ id, number, … }` |
 | POST | `/supplier-payments/{id}/void` | `suppliers:payments` | `{ reason }` — the payment stays, a `payment-void` entry adds it back. 422 if already void. |
 | POST | `/supplier-ledger` | `suppliers:payments` | `{ supplier_id, type: opening\|adjustment, amount (signed, ≠ 0), entry_date?, description }` → 201 `{ id, balance }`. One opening balance per supplier and branch. |
 
@@ -435,6 +435,15 @@ branches the user may use (403 otherwise). Without `?branch_id` reports cover ev
 user may use. Amounts in paisa. Nothing posts before the books' start date or into a closed
 month (422). Entries are never edited — `reverse` posts the opposite entry.
 
+**Automatic entries** (`App\Services\Bookkeeper`, inside each document's transaction, from the
+books' start date): sale (payments by method · sales · sales tax · rounding; cost of goods ·
+inventory), sale void, sale return, customer payment / void / opening / adjustment, GRN (inventory ·
+advance tax · payables) and its reversal, purchase return (difference from cost → Purchase return
+differences), supplier payment / void / opening / adjustment, stock adjustment · write-off · shelf
+count (Stock loss & damage, Expired stock), opening stock and its reversal, cash closing difference
+(Cash over / short). Undo entries are built from the document, so undoing a document from before the
+start is right too. Automatic entries can't be reversed by hand.
+
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/accounts` | `accounts:view` | Every account in code order with `debit`, `credit`, `balance` (on its normal side; groups add up their children). `?branch_id&to`. Account: `{ id, code, name, type (asset · liability · equity · income · expense), parent_id, is_group, system_key, kind (general · cash · bank · wallet), branch (cash accounts), bank_name, account_number, description, is_active }` |
@@ -445,9 +454,12 @@ month (422). Entries are never edited — `reverse` posts the opposite entry.
 | GET | `/accounts/opening-reference` | `accounts:view` | `?branch_id` → `{ stock_value, receivables, payables, cash_account, accounts: { receivables, payables, inventory, opening_balances } }` — figures to type the opening entry from. |
 | GET | `/accounts/{id}/ledger` | `accounts:view` | `?from&to&branch_id` → `{ account, opening, lines: [{ date, entry_id, number, type, memo, payee, reference, branch, debit, credit, balance }], total_debit, total_credit, closing }` (≤5000 lines). |
 | GET | `/accounts/trial-balance` | `accounts:view` | `?to&branch_id` → `{ to, rows: [{ account, debit, credit }], total_debit, total_credit }` |
+| GET | `/accounts/books-check` | `accounts:view` | `?branch_id` → `{ rows: [{ key: receivables\|payables\|inventory\|till_suspense, label, books, records, difference }], balanced, start_date }` — the books against customer balances, supplier balances and stock at cost; `till_suspense` = till takings of a method with no account set. |
+| GET | `/accounts/money` | `accounts:view \| suppliers:payments \| customers:payments` | Accounts a payment can go through: `[{ id, code, name, kind, branch_id }]` (cash, bank, wallet, other non-app assets). |
+| GET | `/accounts/drawers` | `accounts:post \| suppliers:payments` | `?branch_id` → cashiers whose drawer cash can come out of: `[{ id, name }]` |
 | GET | `/journal` | `accounts:view` | Day book, paginated, newest first. `?from&to&branch_id&type&account_id&search` (number, narration, payee, reference). Entry: `{ id, number (JV-2612-7), entry_date, type, type_label, is_manual, branch, memo, payee, reference, source_type, source_id, total, reversal_of, reversed_by, drawer_user, created_by, created_at, lines: [{ account, branch_id, debit, credit, memo }] }` |
 | GET | `/journal/{id}` | `accounts:view` | One entry with its lines. |
-| POST | `/journal` | `accounts:post` | `{ type, entry_date (≤ today), branch_id, memo?, payee?, reference? }` plus — `expense`: `account_id` (expense), `paid_from_id` (cash / bank / wallet), `amount`; `transfer`: `from_id`, `to_id`, `amount`; `capital` / `drawings`: `account_id` (money account), `amount`; `journal` / `opening`: `lines: [{ account_id, debit, credit, memo? }]` (debits = credits). Groups and inactive accounts are refused; Inventory, Accounts receivable and Accounts payable only in the opening entry. A branch's cash account always books to that branch. → 201 |
+| POST | `/journal` | `accounts:post` | `{ type, entry_date (≤ today), branch_id, memo?, payee?, reference? }` plus — `expense`: `account_id` (expense), `paid_from_id` (cash / bank / wallet), `amount`; `drawer_user_id?` on expense / drawings / transfer out of this branch's cash = out of that cashier's drawer; `transfer`: `from_id`, `to_id`, `amount`; `capital` / `drawings`: `account_id` (money account), `amount`; `journal` / `opening`: `lines: [{ account_id, debit, credit, memo? }]` (debits = credits). Groups and inactive accounts are refused; Inventory, Accounts receivable and Accounts payable only in the opening entry. A branch's cash account always books to that branch. → 201 |
 | POST | `/journal/{id}/reverse` | `accounts:post` | `{ reason, date? }` → 201 the reversing entry. Only manual entries, once; a reversal can't be reversed. |
 
 ## Activity log

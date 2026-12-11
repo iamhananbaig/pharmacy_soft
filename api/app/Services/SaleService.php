@@ -256,6 +256,7 @@ class SaleService
         if ($credit > 0) {
             CustomerLedger::post($customer, $branch, 'sale', $credit, "{$sale->number}".($sale->patient_name ? " ({$sale->patient_name})" : ''), $sale, $contactId);
         }
+        app(Bookkeeper::class)->sale($sale);
 
         return $sale;
     }

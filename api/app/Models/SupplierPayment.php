@@ -10,7 +10,7 @@ class SupplierPayment extends Model
 {
     public const METHODS = ['cash', 'cheque', 'bank', 'other'];
 
-    protected $fillable = ['branch_id', 'supplier_id', 'number', 'payment_date', 'amount', 'method', 'reference', 'notes', 'created_by', 'voided_at', 'voided_by', 'void_reason'];
+    protected $fillable = ['branch_id', 'supplier_id', 'number', 'payment_date', 'amount', 'method', 'account_id', 'drawer_user_id', 'reference', 'notes', 'created_by', 'voided_at', 'voided_by', 'void_reason'];
 
     protected function casts(): array
     {

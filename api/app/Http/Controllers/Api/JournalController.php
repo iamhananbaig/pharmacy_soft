@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Services\JournalService;
 use App\Support\AccountsAccess;
 use App\Support\ChartOfAccounts;
+use App\Support\PaymentAccounts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -72,6 +73,7 @@ class JournalController extends Controller
             'memo' => ['nullable', 'string', 'max:255'],
             'payee' => ['nullable', 'string', 'max:120'],
             'reference' => ['nullable', 'string', 'max:60'],
+            'drawer_user_id' => ['nullable', 'integer'],
             'amount' => ['required_unless:type,journal,opening', 'integer', 'min:1', 'max:100000000000'],
             'account_id' => ['required_if:type,expense,capital,drawings', 'integer', 'exists:accounts,id'],
             'paid_from_id' => ['required_if:type,expense', 'integer', 'exists:accounts,id'],
@@ -129,13 +131,23 @@ class JournalController extends Controller
             ])->all()],
         };
         $memo = trim((string) ($data['memo'] ?? '')) ?: $memo;
+        // Cash out of a cashier's drawer: only when money leaves this branch's cash account (expense, drawings, transfer).
+        $drawer = null;
+        if (! empty($data['drawer_user_id'])) {
+            $cash = ChartOfAccounts::cashFor($branch)->id;
+            $outOfCash = collect($lines)->contains(fn ($l) => $l['account']->id === $cash && ($l['credit'] ?? 0) > 0);
+            if (! in_array($type, ['expense', 'drawings', 'transfer'], true) || ! $outOfCash) {
+                throw new BusinessRuleException('A drawer can be named only when cash leaves this branch’s cash account.');
+            }
+            $drawer = PaymentAccounts::drawer((int) $data['drawer_user_id'], 'cash', $branch);
+        }
         if (! $memo) {
             throw new BusinessRuleException('Describe the entry (narration).', ['memo' => ['Describe the entry.']]);
         }
 
         $entry = $this->journal->post([
             'branch' => $branch, 'date' => $data['entry_date'], 'type' => $type, 'memo' => $memo,
-            'payee' => $data['payee'] ?? null, 'reference' => $data['reference'] ?? null, 'manual' => true,
+            'payee' => $data['payee'] ?? null, 'reference' => $data['reference'] ?? null, 'manual' => true, 'drawer_user_id' => $drawer,
         ], $lines);
 
         return (new JournalEntryResource($entry->load(['branch:id,code,name', 'creator:id,name'])))->response()->setStatusCode(201);

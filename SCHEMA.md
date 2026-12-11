@@ -458,6 +458,10 @@ cashier's drawer), total (paisa), created_by, timestamps`. `journal_lines`: `jou
 credit (bigint paisa, one of them 0), memo`. Indexes `(account_id, entry_date)`, `(branch_id,
 account_id, entry_date)`.
 
+`supplier_payments.account_id` / `customer_payments.account_id` (→ accounts, null): the bank or
+wallet a payment went through; `supplier_payments.drawer_user_id` (→ users, null): cash out of that
+cashier's drawer; `cash_closings.payouts`: what left the drawer that day (in `expected_cash`).
+
 Accounts settings live in `settings` under the key `accounts` (`start_date`,
 `locked_through`, `method_accounts`) — read through `App\Support\AccountsConfig`, not the
 general settings API.

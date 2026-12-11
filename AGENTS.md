@@ -37,6 +37,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    StockImportService (opening stock), ProductFinder (barcode / GS1 / code),
                                    PurchaseOrderService (POs + reorder suggestions), GrnService (receiving),
                                    PurchaseReturnService, ReportService (report queries), SaleService (quote + sell), DealService (deals on a bill), SaleReturnService, VoidService, JournalService (the only way into the books),
+                                   Bookkeeper (automatic entries for every document),
                                    Fiscal/ (FiscalProvider, NoopFiscalProvider — bound in AppServiceProvider)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
@@ -44,7 +45,8 @@ api/                               Laravel 13 (PHP 8.4+)
                                    (what a branch owes a supplier), CustomerLedger (balances + ageing), PaymentMethods,
                                    ReportBranches (which branches a report covers), CashDrawers (expected cash per drawer),
                                    ChartOfAccounts (starting chart, branch cash accounts), AccountsConfig, Books (balances,
-                                   ledger), AccountsAccess (branch checks for accounts routes)
+                                   ledger), AccountsAccess (branch checks for accounts routes),
+                                   PaymentAccounts (bank account / drawer of a payment)
   app/Exceptions/                  BusinessRuleException (→ 422)
   bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
   config/jwt.php                   token lifetimes, cookie flag
@@ -151,6 +153,9 @@ OpenAPI docs: http://localhost:8000/api/docs.
   are control accounts: only automatic entries and the opening entry post to them. Each
   branch has a cash account (`ChartOfAccounts::cashFor`). Financial year July–June.
   Accounts routes aren't branch-scoped: `branch_id` comes with the request (`AccountsAccess`).
+  Every document that moves money or stock calls `Bookkeeper` inside its transaction (a new one
+  must too); undo entries are built from the document, not from its entry. Cash out of a cashier's
+  drawer (`drawer_user_id`) lowers that drawer's expected cash (`CashDrawers::payouts`).
 - **Audit**: sensitive changes go through `Activity::log()` with before → after.
 
 ## Auth in one paragraph
