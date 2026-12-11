@@ -54,6 +54,9 @@ const PurchaseReturnsPage = lazy(() => import('@/pages/PurchaseReturnsPage').the
 const VouchersPage = lazy(() => import('@/pages/VouchersPage').then((m) => ({ default: m.VouchersPage })));
 const ChartOfAccountsPage = lazy(() => import('@/pages/ChartOfAccountsPage').then((m) => ({ default: m.ChartOfAccountsPage })));
 const AccountLedgerPage = lazy(() => import('@/pages/AccountLedgerPage').then((m) => ({ default: m.AccountLedgerPage })));
+const ProfitLossPage = lazy(() => import('@/pages/ProfitLossPage').then((m) => ({ default: m.ProfitLossPage })));
+const BalanceSheetPage = lazy(() => import('@/pages/BalanceSheetPage').then((m) => ({ default: m.BalanceSheetPage })));
+const CashBankPage = lazy(() => import('@/pages/CashBankPage').then((m) => ({ default: m.CashBankPage })));
 const TrialBalancePage = lazy(() => import('@/pages/TrialBalancePage').then((m) => ({ default: m.TrialBalancePage })));
 const AccountsSettingsPage = lazy(() => import('@/pages/AccountsSettingsPage').then((m) => ({ default: m.AccountsSettingsPage })));
 const SupplierBalancesPage = lazy(() => import('@/pages/SupplierBalancesPage').then((m) => ({ default: m.SupplierBalancesPage })));
@@ -140,6 +143,9 @@ export default function App() {
                 <Route path="accounts" element={page('/accounts', <ChartOfAccountsPage />)} />
                 <Route path="accounts/:id" element={page('/accounts', <AccountLedgerPage />)} />
                 <Route path="trial-balance" element={page('/trial-balance', <TrialBalancePage />)} />
+                <Route path="profit-loss" element={page('/profit-loss', <ProfitLossPage />)} />
+                <Route path="balance-sheet" element={page('/balance-sheet', <BalanceSheetPage />)} />
+                <Route path="cash-bank" element={page('/cash-bank', <CashBankPage />)} />
                 <Route path="accounts-settings" element={page('/accounts-settings', <AccountsSettingsPage />)} />
                 <Route path="reports" element={page('/reports', <ReportsPage />)} />
                 <Route path="guide" element={page('/guide', <GuidePage />)} />

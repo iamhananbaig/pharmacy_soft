@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { Files, Scales, TreeStructure, BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { Bank, Money, TrendUp, Files, Scales, TreeStructure, BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -53,6 +53,9 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/supplier-balances', label: 'Supplier balances', permission: ['suppliers:ledger'], icon: Wallet, group: 'Purchasing' },
   { path: '/vouchers', label: 'Vouchers', permission: ['accounts:view'], icon: Files, group: 'Accounts' },
   { path: '/accounts', label: 'Chart of accounts', permission: ['accounts:view'], icon: TreeStructure, group: 'Accounts' },
+  { path: '/profit-loss', label: 'Profit & loss', permission: ['accounts:view'], icon: TrendUp, group: 'Accounts' },
+  { path: '/balance-sheet', label: 'Balance sheet', permission: ['accounts:view'], icon: Bank, group: 'Accounts' },
+  { path: '/cash-bank', label: 'Cash & bank', permission: ['accounts:view'], icon: Money, group: 'Accounts' },
   { path: '/trial-balance', label: 'Trial balance', permission: ['accounts:view'], icon: Scales, group: 'Accounts' },
   { path: '/accounts-settings', label: 'Accounts settings', permission: ['accounts:view'], icon: SlidersHorizontal, group: 'Accounts' },
   { path: '/reports', label: 'Reports', permission: ['reports:view'], icon: ChartLine, group: 'Insights' },

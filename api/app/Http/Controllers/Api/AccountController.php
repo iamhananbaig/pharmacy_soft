@@ -125,11 +125,12 @@ class AccountController extends Controller
         ];
     }
 
-    /** `{ start_date?, method_accounts? }` (`accounts:manage`). */
+    /** `{ start_date?, locked_through? (last day of a past month, null = reopen everything), method_accounts? }` (`accounts:manage`). */
     public function updateSettings(Request $request): array
     {
         $data = $request->validate([
             'start_date' => ['sometimes', 'date_format:Y-m-d'],
+            'locked_through' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'method_accounts' => ['sometimes', 'array'],
             'method_accounts.*' => ['nullable', 'integer', 'exists:accounts,id'],
         ]);
@@ -140,6 +141,13 @@ class AccountController extends Controller
                 throw new BusinessRuleException("Entries already start on {$first}; the books can’t start after that.");
             }
             $clean['start_date'] = $data['start_date'];
+        }
+        if (array_key_exists('locked_through', $data)) {
+            $lock = $data['locked_through'];
+            if ($lock !== null && ($lock !== date('Y-m-t', strtotime($lock)) || $lock >= today()->startOfMonth()->toDateString())) {
+                throw new BusinessRuleException('Close whole months that have ended: pick the last day of a past month.');
+            }
+            $clean['locked_through'] = $lock ?? '';
         }
         if (isset($data['method_accounts'])) {
             $map = [];
@@ -273,5 +281,185 @@ class AccountController extends Controller
         $debit = $totals->sum('debit');
 
         return ['rows' => $rows, 'balanced' => $debit === $totals->sum('credit'), 'start_date' => AccountsConfig::startDate()];
+    }
+
+    /**
+     * Profit & loss for `?from&to` (`branch_id`; `by=month` adds a figure per month):
+     * `{ from, to, months, sections: [{ key: income|cost_of_sales|expenses, label, rows: [{ account, depth, amount, months }], total }], gross_profit, net_profit }`.
+     * Income counts credits, costs debits; groups add up their children.
+     */
+    public function profitLoss(Request $request): array
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'by' => ['nullable', Rule::in(['month'])],
+        ]);
+        $ids = AccountsAccess::branchIds($request);
+        $months = [];
+        if (($data['by'] ?? null) === 'month') {
+            for ($m = substr($data['from'], 0, 7); $m <= substr($data['to'], 0, 7); $m = date('Y-m', strtotime("{$m}-01 +1 month"))) {
+                $months[] = $m;
+            }
+            if (count($months) > 24) {
+                throw new BusinessRuleException('Month by month covers at most 24 months.');
+            }
+        }
+        $accounts = Account::whereIn('type', ['income', 'expense'])->orderBy('code')->get();
+        $byId = $accounts->keyBy('id');
+        $amounts = $this->periodAmounts($accounts, $ids, $data['from'], $data['to']);
+        $perMonth = [];
+        foreach ($months as $m) {
+            $first = max("{$m}-01", $data['from']);
+            $last = min(date('Y-m-t', strtotime("{$m}-01")), $data['to']);
+            $perMonth[$m] = $this->periodAmounts($accounts, $ids, $first, $last);
+        }
+
+        // Cost of sales = the top group holding Cost of goods sold; the other expense groups are running costs.
+        $root = fn (Account $a) => (function () use ($a, $byId) {
+            for ($n = $a; $n->parent_id && isset($byId[$n->parent_id]); $n = $byId[$n->parent_id]);
+
+            return $n;
+        })();
+        $costRoot = $root(ChartOfAccounts::system('cogs'))->id;
+        $section = fn (Account $a) => $a->type === 'income' ? 'income' : ($root($a)->id === $costRoot ? 'cost_of_sales' : 'expenses');
+        $depth = function (Account $a) use ($byId) {
+            $d = 0;
+            for ($n = $a; $n->parent_id && isset($byId[$n->parent_id]); $n = $byId[$n->parent_id]) {
+                $d++;
+            }
+
+            return $d;
+        };
+
+        $sections = ['income' => 'Income', 'cost_of_sales' => 'Cost of sales', 'expenses' => 'Expenses'];
+        $out = [];
+        foreach ($sections as $key => $label) {
+            $rows = $accounts->filter(fn ($a) => $section($a) === $key && ($amounts[$a->id] ?? 0) !== 0)
+                ->map(fn ($a) => [
+                    'account' => ['id' => $a->id, 'code' => $a->code, 'name' => $a->name, 'is_group' => $a->is_group],
+                    'depth' => $depth($a),
+                    'amount' => $amounts[$a->id],
+                    'months' => array_map(fn ($m) => $perMonth[$m][$a->id] ?? 0, $months),
+                ])->values();
+            $tops = $accounts->filter(fn ($a) => $section($a) === $key && ! $a->parent_id);
+            $out[] = [
+                'key' => $key, 'label' => $label, 'rows' => $rows,
+                'total' => (int) $tops->sum(fn ($a) => $amounts[$a->id] ?? 0),
+                'months' => array_map(fn ($m) => (int) $tops->sum(fn ($a) => $perMonth[$m][$a->id] ?? 0), $months),
+            ];
+        }
+        [$income, $cost, $expenses] = array_column($out, 'total');
+        $monthly = fn (int $i) => array_map(fn ($k) => $out[$i]['months'][$k], array_keys($months));
+
+        return [
+            'from' => $data['from'], 'to' => $data['to'], 'months' => $months, 'sections' => $out,
+            'gross_profit' => $income - $cost,
+            'net_profit' => $income - $cost - $expenses,
+            'net_months' => array_map(fn ($k) => $out[0]['months'][$k] - $out[1]['months'][$k] - $out[2]['months'][$k], array_keys($months)),
+        ];
+    }
+
+    /**
+     * Balance sheet as of `?to` (`branch_id`): assets, liabilities and equity as trees, with the
+     * year's profit (July–June) and profit of earlier years shown in equity — there are no
+     * closing entries. → `{ to, year_start, sections: [{ key, label, rows: [{ account, depth, amount }], total }], profit_this_year, profit_earlier, balanced }`
+     */
+    public function balanceSheet(Request $request): array
+    {
+        $to = $request->validate(['to' => ['nullable', 'date_format:Y-m-d']])['to'] ?? today()->toDateString();
+        $ids = AccountsAccess::branchIds($request);
+        $yearStart = AccountsConfig::yearStart($to);
+        $chart = Books::chart($ids, $to);
+        $byId = $chart->keyBy(fn ($r) => $r['account']->id);
+        $depth = function (Account $a) use ($byId) {
+            $d = 0;
+            for ($n = $a; $n->parent_id && isset($byId[$n->parent_id]); $n = $byId[$n->parent_id]['account']) {
+                $d++;
+            }
+
+            return $d;
+        };
+        $pl = fn (?string $from, string $until) => (function () use ($ids, $from, $until) {
+            $t = Books::totals($ids, $from, $until);
+            $types = Account::whereIn('id', $t->keys())->pluck('type', 'id');
+
+            return (int) $t->sum(fn ($x, $id) => match ($types[$id] ?? null) {
+                'income' => $x->credit - $x->debit,
+                'expense' => -($x->debit - $x->credit),
+                default => 0,
+            });
+        })();
+        $thisYear = $pl($yearStart, $to);
+        $earlier = $pl(null, date('Y-m-d', strtotime("{$yearStart} -1 day")));
+
+        $sections = [];
+        foreach (['asset' => 'Assets', 'liability' => 'Liabilities', 'equity' => 'Equity'] as $type => $label) {
+            $rows = $chart->filter(fn ($r) => $r['account']->type === $type && ($r['balance'] !== 0 || ($r['account']->is_group && ! $r['account']->parent_id)))
+                ->map(fn ($r) => [
+                    'account' => ['id' => $r['account']->id, 'code' => $r['account']->code, 'name' => $r['account']->name, 'is_group' => $r['account']->is_group],
+                    'depth' => $depth($r['account']),
+                    'amount' => $r['balance'],
+                ])->values()->all();
+            $total = (int) $chart->filter(fn ($r) => $r['account']->type === $type && ! $r['account']->parent_id)->sum('balance');
+            if ($type === 'equity') {
+                $rows[] = ['account' => ['id' => null, 'code' => '', 'name' => 'Profit of earlier years (not yet moved to Retained earnings)', 'is_group' => false], 'depth' => 1, 'amount' => $earlier];
+                $rows[] = ['account' => ['id' => null, 'code' => '', 'name' => 'Profit this year (since '.date('j M Y', strtotime($yearStart)).')', 'is_group' => false], 'depth' => 1, 'amount' => $thisYear];
+                $total += $earlier + $thisYear;
+            }
+            $sections[] = ['key' => $type, 'label' => $label, 'rows' => $rows, 'total' => $total];
+        }
+
+        return [
+            'to' => $to, 'year_start' => $yearStart, 'sections' => $sections,
+            'profit_this_year' => $thisYear, 'profit_earlier' => $earlier,
+            'balanced' => $sections[0]['total'] === $sections[1]['total'] + $sections[2]['total'],
+        ];
+    }
+
+    /**
+     * Cash & bank: each money account for `?from&to` (`branch_id`) → `{ rows: [{ account, opening, in, out, closing }], totals }`.
+     */
+    public function cashBook(Request $request): array
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ]);
+        $ids = AccountsAccess::branchIds($request);
+        $before = Books::totals($ids, null, date('Y-m-d', strtotime("{$data['from']} -1 day")));
+        $during = Books::totals($ids, $data['from'], $data['to']);
+        $rows = Account::with('branch:id,name,code')->whereIn('kind', ['cash', 'bank', 'wallet'])->where('is_group', false)->orderBy('code')->get()
+            ->map(function (Account $a) use ($before, $during) {
+                $b = $before[$a->id] ?? (object) ['debit' => 0, 'credit' => 0];
+                $d = $during[$a->id] ?? (object) ['debit' => 0, 'credit' => 0];
+                $opening = $b->debit - $b->credit;
+
+                return ['account' => (new AccountResource($a))->resolve(), 'opening' => $opening, 'in' => $d->debit, 'out' => $d->credit, 'closing' => $opening + $d->debit - $d->credit];
+            })
+            ->filter(fn ($r) => $r['account']['is_active'] || $r['opening'] || $r['in'] || $r['out'])
+            ->values();
+
+        return ['rows' => $rows, 'totals' => collect(['opening', 'in', 'out', 'closing'])->mapWithKeys(fn ($k) => [$k => (int) $rows->sum($k)])];
+    }
+
+    /** Income (credit − debit) and costs (debit − credit) per account id for a period, rolled up into groups. */
+    private function periodAmounts($accounts, ?array $ids, string $from, string $to): array
+    {
+        $totals = Books::totals($ids, $from, $to);
+        $byId = $accounts->keyBy('id');
+        $sum = [];
+        foreach ($accounts as $a) {
+            $t = $totals[$a->id] ?? null;
+            if (! $t) {
+                continue;
+            }
+            $v = $a->type === 'income' ? $t->credit - $t->debit : $t->debit - $t->credit;
+            for ($n = $a; $n; $n = $n->parent_id ? ($byId[$n->parent_id] ?? null) : null) {
+                $sum[$n->id] = ($sum[$n->id] ?? 0) + $v;
+            }
+        }
+
+        return $sum;
     }
 }

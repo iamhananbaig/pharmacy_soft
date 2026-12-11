@@ -63,7 +63,8 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Vouchers, ChartOfAccounts + AccountLedger,
-                                   TrialBalance, AccountsSettings (components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
+                                   TrialBalance (+ books check), ProfitLoss, BalanceSheet, CashBank, AccountsSettings
+                                   (start date, closed months, till method accounts; components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Backup, Guide (staff user guide; text in lib/guide.ts — keep it in step with the screens), Login, NotFound; Setup + SetupShop/Branches/Catalogue/
                                    OpeningStock/Till/Staff/BackStore/Stickers/Balances (guided setups, components/setup/Wizard)
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF); lib/batchSticker.ts batch stickers

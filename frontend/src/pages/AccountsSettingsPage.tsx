@@ -18,6 +18,7 @@ export function AccountsSettingsPage() {
   const canManage = hasPermission('accounts:manage');
   const [s, setS] = useState<AccountsSettings | null>(null);
   const [start, setStart] = useState('');
+  const [lock, setLock] = useState('');
   const [methods, setMethods] = useState<Record<string, number | null>>({});
   const [busy, setBusy] = useState(false);
   const { accounts } = useAccounts();
@@ -26,6 +27,7 @@ export function AccountsSettingsPage() {
     api.get<AccountsSettings>('/accounts/settings').then((r) => {
       setS(r.data);
       setStart(r.data.start_date);
+      setLock(r.data.locked_through);
       setMethods(r.data.method_accounts);
     }).catch((err) => showErrorToast(err, 'Failed to load accounts settings'));
   }, []);
@@ -36,6 +38,7 @@ export function AccountsSettingsPage() {
       const r = await api.put<AccountsSettings>('/accounts/settings', body);
       setS(r.data);
       setStart(r.data.start_date);
+      setLock(r.data.locked_through);
       setMethods(r.data.method_accounts);
       showToast(`${what} saved`, 'success');
     } catch (err) {
@@ -46,12 +49,14 @@ export function AccountsSettingsPage() {
   };
 
   if (!s || !accounts) return <PageSpinner />;
+  const monthEnds = Array.from({ length: 18 }, (_, i) => new Date(new Date().getFullYear(), new Date().getMonth() - i, 0).toLocaleDateString('en-CA'))
+    .filter((d) => !s.start_date || d >= s.start_date.slice(0, 7));
   // Till takings that aren't cash go to an asset account (a bank, a wallet, card payments to receive) — not a branch's cash or one the app keeps.
   const eligible = (a: { type: string; kind: string; system_key: string | null }) => a.type === 'asset' && a.kind !== 'cash' && !a.system_key;
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6 max-w-3xl">
-      <PageHeader title="Accounts settings" description="When the books start, and where till payments other than cash are booked." />
+      <PageHeader title="Accounts settings" description="When the books start, which months are closed, and where till payments other than cash are booked." />
 
       <section className="space-y-3 rounded-xl border bg-card p-4">
         <h3 className="font-semibold">Books start date</h3>
@@ -63,6 +68,23 @@ export function AccountsSettingsPage() {
           <FormField label="Start date"><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} disabled={!canManage} className="w-44" /></FormField>
           {canManage && <Button onClick={() => save({ start_date: start }, 'Start date')} disabled={busy || !start || start === s.start_date}>Save</Button>}
           {s.start_date && <span className="pb-2 text-sm text-muted-foreground">Books start {formatDate(s.start_date)}{s.has_entries && ' · entries already posted: the date can only move earlier'}</span>}
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-xl border bg-card p-4">
+        <h3 className="font-semibold">Closed months</h3>
+        <p className="text-sm text-muted-foreground">
+          Once a month’s books are checked, close it: nothing dated in it or before can be posted or reversed — not by hand and not by
+          the app (a back-dated supplier payment, for example, is refused). Reopening is possible and is recorded in the activity log.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <FormField label="Closed up to and including">
+            <select className="h-9 w-56 rounded-md border bg-background px-2 text-sm" value={lock} disabled={!canManage} onChange={(e) => setLock(e.target.value)}>
+              <option value="">Nothing closed</option>
+              {monthEnds.map((d) => <option key={d} value={d}>{formatDate(d)} ({new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })})</option>)}
+            </select>
+          </FormField>
+          {canManage && <Button onClick={() => save({ locked_through: lock || null }, 'Closed months')} disabled={busy || lock === s.locked_through}>Save</Button>}
         </div>
       </section>
 

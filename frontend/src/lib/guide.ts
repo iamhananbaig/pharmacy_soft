@@ -237,6 +237,7 @@ export const GUIDE: GuideSection[] = [
             'Click Count & close next to your name, count the cash in the drawer and type it in (with the opening float, if any).',
             'Close drawer. Any difference (over / short) is saved with your note.',
           ] },
+          { p: 'Cash expected = cash sales − cash refunds + cash received on customer accounts − cash paid out of your drawer (a supplier paid, or an expense the accountant marked as from your drawer). Each payout is listed on your drawer.' },
           { warn: 'Close the drawer only after every void request of the day is settled — the screen tells you if any are waiting.' },
         ],
       },
@@ -422,6 +423,78 @@ export const GUIDE: GuideSection[] = [
             'Stock value, Dead & slow stock, Purchases, Price lists.',
           ] },
           { tip: 'Every report has Export → Excel or PDF. Pick the dates at the top and, with several branches, which branches the figures cover.' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'accounts',
+    title: 'Accounts (the books)',
+    audience: 'The accountant and the owner',
+    permission: ['accounts:view'],
+    topics: [
+      {
+        title: 'How the books work',
+        blocks: [
+          { p: 'The Accounts menu keeps double-entry books for every branch. Sales, returns, voids, goods received, purchase returns, customer and supplier payments, stock adjustments and cash-closing differences post themselves the moment they are saved. The accountant only enters what the app can’t know: expenses, transfers, the owner’s money and corrections.' },
+          { list: [
+            'Every entry (voucher, JV-…) has debits equal to credits, and belongs to a branch. Each branch has its own cash account.',
+            'Entries are never edited or deleted. A mistake is put right with Reverse, which posts the opposite entry.',
+            'Automatic entries are undone from their document: void the sale, reverse the GRN, void the payment.',
+            'The financial year runs July to June.',
+          ] },
+        ],
+      },
+      {
+        title: 'Starting the books',
+        blocks: [
+          { steps: [
+            'Accounts settings → Books start date: pick the first day, e.g. the 1st of next month. Save.',
+            'Chart of accounts → Bank account: add each bank account (and check the JazzCash / Easypaisa wallets).',
+            'Accounts settings → Till payments: pick where card, JazzCash, Easypaisa, bank transfer and cheque takings go.',
+            'Vouchers → Opening entry, dated the start date, for each branch: cash counted, bank balances, stock at cost, what customers owe, what you owe suppliers and anything else. The box at the top shows the app’s own figures for stock and balances — press use to copy them. Balance the entry with Opening balances.',
+            'Trial balance → Books check should say “agrees” for customers, suppliers and stock.',
+          ] },
+          { tip: 'Anything a branch did before the start date is in the opening entry, not posted again. Undoing such a document later (a void, a GRN reversal) still posts correctly.' },
+        ],
+      },
+      {
+        title: 'Expenses, transfers and the owner’s money',
+        blocks: [
+          { steps: [
+            'Vouchers → Expense: the date, branch, expense account (Rent, Electricity…), amount, paid from (branch cash or a bank) and paid to. Post.',
+            'If the cash came out of a cashier’s drawer, pick the drawer: that cashier’s cash closing counts it.',
+            'Transfer: money moved between cash, bank and wallets — e.g. the day’s cash deposited in the bank.',
+            'Owner capital / Owner drawings: money the owner puts in or takes out.',
+            'Journal voucher: anything else (depreciation, corrections). Debits must equal credits.',
+          ] },
+          { warn: 'Inventory, Accounts receivable and Accounts payable follow the stock, customer and supplier records. Only automatic entries and the opening entry post to them — fix those through the stock, customer or supplier screens.' },
+        ],
+      },
+      {
+        title: 'Supplier and customer payments',
+        blocks: [
+          { list: [
+            'Supplier payments by bank, cheque or other: pick the account it was paid from.',
+            'Cash to a supplier from a cashier’s drawer: pick the drawer, so cash closing adds up.',
+            'Customer payments by bank, card or wallet: pick the account it went into, or leave it to go where that method is set.',
+          ] },
+        ],
+      },
+      {
+        title: 'Reports and closing a month',
+        blocks: [
+          { list: [
+            'Profit & loss: income − cost of sales = gross profit; − expenses = net profit. For any dates, any branch, month by month.',
+            'Balance sheet: what the business has, owes and owns on a date. This year’s profit and earlier years’ profit appear under equity.',
+            'Cash & bank: each cash, bank and wallet account’s opening, in, out and closing. Open one for its statement.',
+            'Trial balance and Books check: the books balance, and agree with customer balances, supplier balances and stock.',
+            'Chart of accounts: click any account for its statement.',
+          ] },
+          { steps: [
+            'When a month is checked, Accounts settings → Closed months: pick its last day. Nothing dated in it can be posted any more.',
+          ] },
+          { tip: '“Till payments to sort out” collects takings of a payment method with no account set. Set the account in Accounts settings, then move the amount with a journal voucher.' },
         ],
       },
     ],
