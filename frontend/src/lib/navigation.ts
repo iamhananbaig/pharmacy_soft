@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { Files, Scales, TreeStructure, BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -15,9 +15,9 @@ export interface NavItem {
   group: NavGroup;
 }
 
-export type NavGroup = 'Home' | 'Sell' | 'Catalogue' | 'Stock' | 'Purchasing' | 'Insights' | 'Admin';
+export type NavGroup = 'Home' | 'Sell' | 'Catalogue' | 'Stock' | 'Purchasing' | 'Accounts' | 'Insights' | 'Admin';
 /** Sidebar section order. */
-export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'Purchasing', 'Insights', 'Admin'];
+export const NAV_GROUPS: NavGroup[] = ['Home', 'Sell', 'Catalogue', 'Stock', 'Purchasing', 'Accounts', 'Insights', 'Admin'];
 
 /** Single source of truth for pages: drives the sidebar, the phone tab bar and route guards. */
 export const NAV_ITEMS: NavItem[] = [
@@ -51,6 +51,10 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/purchase-orders', label: 'Purchase orders', permission: ['purchases:view'], icon: ClipboardText, group: 'Purchasing' },
   { path: '/purchase-returns', label: 'Purchase returns', permission: ['purchases:view'], icon: ArrowUUpLeft, group: 'Purchasing' },
   { path: '/supplier-balances', label: 'Supplier balances', permission: ['suppliers:ledger'], icon: Wallet, group: 'Purchasing' },
+  { path: '/vouchers', label: 'Vouchers', permission: ['accounts:view'], icon: Files, group: 'Accounts' },
+  { path: '/accounts', label: 'Chart of accounts', permission: ['accounts:view'], icon: TreeStructure, group: 'Accounts' },
+  { path: '/trial-balance', label: 'Trial balance', permission: ['accounts:view'], icon: Scales, group: 'Accounts' },
+  { path: '/accounts-settings', label: 'Accounts settings', permission: ['accounts:view'], icon: SlidersHorizontal, group: 'Accounts' },
   { path: '/reports', label: 'Reports', permission: ['reports:view'], icon: ChartLine, group: 'Insights' },
   { path: '/guide', label: 'User guide', permission: [], icon: BookOpen, group: 'Insights' },
   { path: '/how-it-works', label: 'How it works', permission: [], icon: FlowArrow, group: 'Insights' },

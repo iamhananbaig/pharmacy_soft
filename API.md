@@ -428,6 +428,28 @@ Keys: `general` — `{ pharmacy_name, address, phone, near_expiry_days: number[]
 | GET | `/backups` · `/backups/{name}` | `backups:manage` | Backups kept on the server (safety copies made before each restore) `[{ name, size, created_at }]`; download one. |
 | POST | `/backups/restore` | super-admin | multipart `file` (a backup from `/backups/download`, ≤200 MB), `confirm=RESTORE`. Refuses other or cut-off files (422) before touching anything; saves the current data as `before-restore-….sql.gz`, replaces every table, runs migrations → `{ restored, safety_copy }`. |
 
+## Accounts (double-entry books)
+
+Across branches: no `X-Branch-Id`; a branch is passed as `branch_id` and checked against the
+branches the user may use (403 otherwise). Without `?branch_id` reports cover every branch the
+user may use. Amounts in paisa. Nothing posts before the books' start date or into a closed
+month (422). Entries are never edited — `reverse` posts the opposite entry.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/accounts` | `accounts:view` | Every account in code order with `debit`, `credit`, `balance` (on its normal side; groups add up their children). `?branch_id&to`. Account: `{ id, code, name, type (asset · liability · equity · income · expense), parent_id, is_group, system_key, kind (general · cash · bank · wallet), branch (cash accounts), bank_name, account_number, description, is_active }` |
+| POST | `/accounts` | `accounts:manage` | `{ code, name, parent_id (a group), is_group?, kind? (general · bank · wallet — assets only), bank_name?, account_number?, description? }` → 201; the type comes from the parent. |
+| PUT | `/accounts/{id}` | `accounts:manage` | `{ code?, name?, parent_id? (group of the same type), bank_name?, account_number?, description?, is_active? }`. App accounts (`system_key`, branch cash) can't move or be deactivated; an account with a balance or used by a till method can't be deactivated. |
+| GET | `/accounts/settings` | `accounts:view` | `{ start_date, locked_through, method_accounts: { method: account id }, methods: [{ method, label }], has_entries }` |
+| PUT | `/accounts/settings` | `accounts:manage` | `{ start_date?, method_accounts? }`. The start can't be later than the first entry. Methods: card · jazzcash · easypaisa · bank_transfer · cheque → an active asset account that isn't a branch's cash or an app account. |
+| GET | `/accounts/opening-reference` | `accounts:view` | `?branch_id` → `{ stock_value, receivables, payables, cash_account, accounts: { receivables, payables, inventory, opening_balances } }` — figures to type the opening entry from. |
+| GET | `/accounts/{id}/ledger` | `accounts:view` | `?from&to&branch_id` → `{ account, opening, lines: [{ date, entry_id, number, type, memo, payee, reference, branch, debit, credit, balance }], total_debit, total_credit, closing }` (≤5000 lines). |
+| GET | `/accounts/trial-balance` | `accounts:view` | `?to&branch_id` → `{ to, rows: [{ account, debit, credit }], total_debit, total_credit }` |
+| GET | `/journal` | `accounts:view` | Day book, paginated, newest first. `?from&to&branch_id&type&account_id&search` (number, narration, payee, reference). Entry: `{ id, number (JV-2612-7), entry_date, type, type_label, is_manual, branch, memo, payee, reference, source_type, source_id, total, reversal_of, reversed_by, drawer_user, created_by, created_at, lines: [{ account, branch_id, debit, credit, memo }] }` |
+| GET | `/journal/{id}` | `accounts:view` | One entry with its lines. |
+| POST | `/journal` | `accounts:post` | `{ type, entry_date (≤ today), branch_id, memo?, payee?, reference? }` plus — `expense`: `account_id` (expense), `paid_from_id` (cash / bank / wallet), `amount`; `transfer`: `from_id`, `to_id`, `amount`; `capital` / `drawings`: `account_id` (money account), `amount`; `journal` / `opening`: `lines: [{ account_id, debit, credit, memo? }]` (debits = credits). Groups and inactive accounts are refused; Inventory, Accounts receivable and Accounts payable only in the opening entry. A branch's cash account always books to that branch. → 201 |
+| POST | `/journal/{id}/reverse` | `accounts:post` | `{ reason, date? }` → 201 the reversing entry. Only manual entries, once; a reversal can't be reversed. |
+
 ## Activity log
 
 | Method | Path | Permission | Notes |

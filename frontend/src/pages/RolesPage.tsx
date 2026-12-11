@@ -25,6 +25,7 @@ const ROLE_DESCRIPTIONS: Record<string, string> = {
   pharmacist: 'Dispenses and sells',
   cashier: 'Sells and takes payment',
   'store-keeper': 'Receives and counts stock',
+  accountant: 'Keeps the books: expenses, vouchers, accounts reports',
 };
 
 export function RolesPage() {

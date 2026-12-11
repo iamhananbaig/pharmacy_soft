@@ -16,6 +16,7 @@ const statusVariants: Record<string, 'default' | 'secondary' | 'outline' | 'dest
   pharmacist: 'outline',
   cashier: 'outline',
   'store-keeper': 'secondary',
+  accountant: 'outline',
 };
 
 export function StatusBadge({ status, variant, className }: StatusBadgeProps) {

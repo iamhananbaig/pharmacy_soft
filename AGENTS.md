@@ -20,7 +20,8 @@ api/                               Laravel 13 (PHP 8.4+)
                                    PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
                                    Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports),
                                    DayEnd (day-end summary), Setup (Getting started status), Device, Deal, HeldBill (bills on hold),
-                                   DiscountRequest (discounts over the branch limit → manager)
+                                   DiscountRequest (discounts over the branch limit → manager),
+                                   Account (chart, accounts settings, ledger, trial balance), Journal (vouchers)
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
@@ -29,18 +30,21 @@ api/                               Laravel 13 (PHP 8.4+)
                                    StockAdjustment, StockImport, StockImportRow, SupplierProduct, PurchaseOrder(+Item),
                                    Grn, GrnItem, PurchaseReturn(+Item), SupplierPayment, SupplierLedgerEntry, Customer,
                                    CustomerContact, Sale, SaleItem, SaleItemBatch, SalePayment, SaleReturn(+Item),
-                                   VoidRequest, CustomerLedgerEntry, CustomerPayment, CashClosing, FiscalSubmission
+                                   VoidRequest, CustomerLedgerEntry, CustomerPayment, CashClosing, FiscalSubmission,
+                                   Account, JournalEntry, JournalLine
   app/Services/                    ProductService (units + barcodes), PricingService (price resolution),
                                    CatalogImportService (distributor lists), StockService (every stock change),
                                    StockImportService (opening stock), ProductFinder (barcode / GS1 / code),
                                    PurchaseOrderService (POs + reorder suggestions), GrnService (receiving),
-                                   PurchaseReturnService, ReportService (report queries), SaleService (quote + sell), DealService (deals on a bill), SaleReturnService, VoidService,
+                                   PurchaseReturnService, ReportService (report queries), SaleService (quote + sell), DealService (deals on a bill), SaleReturnService, VoidService, JournalService (the only way into the books),
                                    Fiscal/ (FiscalProvider, NoopFiscalProvider — bound in AppServiceProvider)
   app/Support/                     Activity (audit log), Permissions (catalogue + role defaults), Sequence
                                    (counters), Barcode (EAN-13 / GTIN), CatalogText (match keys, pack parsing),
                                    Gs1 (DataMatrix parsing), ExpiryDate (spreadsheet dates), SupplierLedger
                                    (what a branch owes a supplier), CustomerLedger (balances + ageing), PaymentMethods,
-                                   ReportBranches (which branches a report covers), CashDrawers (expected cash per drawer)
+                                   ReportBranches (which branches a report covers), CashDrawers (expected cash per drawer),
+                                   ChartOfAccounts (starting chart, branch cash accounts), AccountsConfig, Books (balances,
+                                   ledger), AccountsAccess (branch checks for accounts routes)
   app/Exceptions/                  BusinessRuleException (→ 422)
   bootstrap/app.php                routing (/api/v1), middleware aliases, JSON errors
   config/jwt.php                   token lifetimes, cookie flag
@@ -56,7 +60,8 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    OpeningStock, StockLedger, Products, PriceLists, Labels, ProductImport, Suppliers, CatalogSetup,
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
-                                   Customers + CustomerAccount, Receivables, TillSettings, Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
+                                   Customers + CustomerAccount, Receivables, TillSettings, Vouchers, ChartOfAccounts + AccountLedger,
+                                   TrialBalance, AccountsSettings (components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Backup, Guide (staff user guide; text in lib/guide.ts — keep it in step with the screens), Login, NotFound; Setup + SetupShop/Branches/Catalogue/
                                    OpeningStock/Till/Staff/BackStore/Stickers/Balances (guided setups, components/setup/Wizard)
   src/lib/ean13.ts                 EAN-13 bars for label PDFs (jsPDF); lib/batchSticker.ts batch stickers
@@ -140,6 +145,12 @@ OpenAPI docs: http://localhost:8000/api/docs.
   `deal_discount`, sales `sale_deals`. A line's own discount over the branch limit
   (`Branch::discountLimit()`) needs a manager's `DiscountRequest` for that bill (`client_ref`);
   the till polls it, managers get `ApprovalAlert` on every page.
+- **Accounts**: double-entry books. Every entry goes through `JournalService::post()` (balanced,
+  no groups / inactive accounts, not before `AccountsConfig` start date or in a closed month)
+  and is never edited — `reverse()` posts the opposite. Inventory / receivables / payables
+  are control accounts: only automatic entries and the opening entry post to them. Each
+  branch has a cash account (`ChartOfAccounts::cashFor`). Financial year July–June.
+  Accounts routes aren't branch-scoped: `branch_id` comes with the request (`AccountsAccess`).
 - **Audit**: sensitive changes go through `Activity::log()` with before → after.
 
 ## Auth in one paragraph

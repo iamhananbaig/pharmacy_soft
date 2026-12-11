@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import api from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { showErrorToast, showToast } from '@/lib/toast';
+import { formatDate } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { PageHeader } from '@/components/PageHeader';
+import { FormField } from '@/components/FormField';
+import { PageSpinner } from '@/components/PageSpinner';
+import { AccountPicker, useAccounts } from '@/components/accounts/AccountsBits';
+import type { AccountsSettings } from '@/types/accounts';
+
+/** When the books start, and which account each non-cash till payment goes to. */
+export function AccountsSettingsPage() {
+  const { hasPermission } = useAuth();
+  const canManage = hasPermission('accounts:manage');
+  const [s, setS] = useState<AccountsSettings | null>(null);
+  const [start, setStart] = useState('');
+  const [methods, setMethods] = useState<Record<string, number | null>>({});
+  const [busy, setBusy] = useState(false);
+  const { accounts } = useAccounts();
+
+  useEffect(() => {
+    api.get<AccountsSettings>('/accounts/settings').then((r) => {
+      setS(r.data);
+      setStart(r.data.start_date);
+      setMethods(r.data.method_accounts);
+    }).catch((err) => showErrorToast(err, 'Failed to load accounts settings'));
+  }, []);
+
+  const save = async (body: object, what: string) => {
+    setBusy(true);
+    try {
+      const r = await api.put<AccountsSettings>('/accounts/settings', body);
+      setS(r.data);
+      setStart(r.data.start_date);
+      setMethods(r.data.method_accounts);
+      showToast(`${what} saved`, 'success');
+    } catch (err) {
+      showErrorToast(err, 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!s || !accounts) return <PageSpinner />;
+  // Till takings that aren't cash go to an asset account (a bank, a wallet, card payments to receive) — not a branch's cash or one the app keeps.
+  const eligible = (a: { type: string; kind: string; system_key: string | null }) => a.type === 'asset' && a.kind !== 'cash' && !a.system_key;
+
+  return (
+    <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6 max-w-3xl">
+      <PageHeader title="Accounts settings" description="When the books start, and where till payments other than cash are booked." />
+
+      <section className="space-y-3 rounded-xl border bg-card p-4">
+        <h3 className="font-semibold">Books start date</h3>
+        <p className="text-sm text-muted-foreground">
+          Nothing is posted before this day. On it, post the <b>opening entry</b> (Vouchers → Opening entry): what each account held that morning.
+          From then on, sales, purchases, payments and stock changes post by themselves. The financial year runs July to June.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <FormField label="Start date"><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} disabled={!canManage} className="w-44" /></FormField>
+          {canManage && <Button onClick={() => save({ start_date: start }, 'Start date')} disabled={busy || !start || start === s.start_date}>Save</Button>}
+          {s.start_date && <span className="pb-2 text-sm text-muted-foreground">Books start {formatDate(s.start_date)}{s.has_entries && ' · entries already posted: the date can only move earlier'}</span>}
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-xl border bg-card p-4">
+        <h3 className="font-semibold">Till payments</h3>
+        <p className="text-sm text-muted-foreground">
+          Cash goes to each branch’s own cash account and credit sales to Accounts receivable. Pick where the other methods go — e.g. card to
+          “Card payments to receive” until the bank pays it, JazzCash to the JazzCash wallet. Add bank accounts in the <Link to="/accounts" className="underline">Chart of accounts</Link>.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {s.methods.map((m) => (
+            <FormField key={m.method} label={m.label}>
+              <AccountPicker accounts={accounts} value={methods[m.method] ?? null} filter={eligible} placeholder="Not set"
+                onChange={(id) => setMethods({ ...methods, [m.method]: id })} />
+            </FormField>
+          ))}
+        </div>
+        {canManage && <Button onClick={() => save({ method_accounts: methods }, 'Till payment accounts')} disabled={busy}>Save</Button>}
+      </section>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DiscountRequestController;
 use App\Http\Controllers\Api\GrnController;
 use App\Http\Controllers\Api\HeldBillController;
+use App\Http\Controllers\Api\JournalController;
 use App\Http\Controllers\Api\LabelController;
 use App\Http\Controllers\Api\LookupController;
 use App\Http\Controllers\Api\PosController;
@@ -276,6 +278,20 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/setup/status', [SetupController::class, 'status'])->middleware('permission:settings:view|settings:edit');
     Route::get('/settings', [SettingController::class, 'index'])->middleware('permission:settings:view|settings:edit');
     Route::put('/settings/{key}', [SettingController::class, 'update'])->middleware('permission:settings:edit');
+
+    // Accounts (double-entry books): across branches, the branch comes with each request
+    Route::get('/accounts', [AccountController::class, 'index'])->middleware('permission:accounts:view');
+    Route::post('/accounts', [AccountController::class, 'store'])->middleware('permission:accounts:manage');
+    Route::get('/accounts/settings', [AccountController::class, 'settings'])->middleware('permission:accounts:view');
+    Route::put('/accounts/settings', [AccountController::class, 'updateSettings'])->middleware('permission:accounts:manage');
+    Route::get('/accounts/opening-reference', [AccountController::class, 'openingReference'])->middleware('permission:accounts:view');
+    Route::get('/accounts/trial-balance', [AccountController::class, 'trialBalance'])->middleware('permission:accounts:view');
+    Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts:manage');
+    Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts:view');
+    Route::get('/journal', [JournalController::class, 'index'])->middleware('permission:accounts:view');
+    Route::post('/journal', [JournalController::class, 'store'])->middleware('permission:accounts:post');
+    Route::get('/journal/{entry}', [JournalController::class, 'show'])->middleware('permission:accounts:view');
+    Route::post('/journal/{entry}/reverse', [JournalController::class, 'reverse'])->middleware('permission:accounts:post');
 
     // Activity log
     Route::get('/activity', [ActivityLogController::class, 'index'])->middleware('permission:activity:view');

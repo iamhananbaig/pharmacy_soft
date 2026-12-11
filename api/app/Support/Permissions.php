@@ -72,6 +72,11 @@ final class Permissions
             'reports:view' => 'See the dashboard and reports of your branch (costs and profit also need “See cost prices”)',
             'reports:all-branches' => 'See reports for all branches together',
         ],
+        'Accounts' => [
+            'accounts:view' => 'See the chart of accounts, vouchers, ledgers, trial balance and financial statements',
+            'accounts:post' => 'Record expenses, transfers, owner capital / drawings, journal vouchers and the opening entry; reverse them',
+            'accounts:manage' => 'Edit the chart of accounts and bank accounts, the books’ start date, till payment-method accounts and closed months',
+        ],
         'Settings' => [
             'settings:view' => 'See settings',
             'settings:edit' => 'Change settings',
@@ -98,6 +103,11 @@ final class Permissions
         'pharmacist' => [
             'products:view', 'products:edit', 'suppliers:view', 'stock:view', 'stock:levels', 'purchases:view', 'purchases:receive',
             'sales:create', 'sales:discount', 'sales:return', 'customers:view',
+        ],
+        'accountant' => [
+            'accounts:view', 'accounts:post', 'accounts:manage', 'branches:all',
+            'suppliers:view', 'suppliers:ledger', 'customers:view',
+            'stock:view', 'stock:view-cost', 'reports:view', 'reports:all-branches',
         ],
         'cashier' => ['products:view', 'sales:create', 'sales:discount', 'customers:view'],
         'store-keeper' => [

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ChartOfAccounts;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -12,6 +13,12 @@ class Branch extends Model
 
     /** Same as the column defaults, so new models serialise them before a refresh. */
     protected $attributes = ['type' => 'store', 'has_back_store' => false, 'fbr_enabled' => false, 'is_active' => true];
+
+    /** Every branch gets its own cash account in the books. */
+    protected static function booted(): void
+    {
+        static::created(fn (Branch $branch) => ChartOfAccounts::cashFor($branch));
+    }
 
     /** Highest discount % a cashier may give here without a manager (the branch's own, else the shop-wide one). */
     public function discountLimit(): float

@@ -435,3 +435,30 @@ counted_cash, variance (= counted − float − expected), note, closed_by, time
 Outbox for a future FBR provider: `sale_id, provider, status (pending · submitted ·
 failed), attempts, request, response (json), last_error, timestamps`. Unused while the
 provider is `NoopFiscalProvider`.
+
+## accounts
+The chart of accounts (one tree for every branch). `code (unique), name, type (asset ·
+liability · equity · income · expense), parent_id (→ accounts, RESTRICT), is_group,
+system_key (unique, null — accounts the app posts to: receivables, payables, inventory,
+sales, sales_returns, sales_tax, cogs, rounding, stock_loss, expired_stock,
+purchase_return_diff, advance_tax, capital, drawings, opening_balances, retained_earnings,
+cash_over_short, and the cash / bank / wallet / expense groups), kind (general · cash · bank
+· wallet), branch_id (→ branches, unique, RESTRICT — set on a branch's cash account, made
+when the branch is created), bank_name, account_number, description, is_active, timestamps`.
+Groups only add up; entries post to the others. Starting chart: `App\Support\ChartOfAccounts`.
+
+## journal_entries · journal_lines
+Vouchers; never edited or deleted (a mistake is reversed by another entry).
+`journal_entries`: `number (unique, JV-YYMM-n), entry_date, branch_id (RESTRICT), type
+(opening · journal · expense · transfer · capital · drawings · reversal, and the automatic
+ones), memo, payee, reference, source_type · source_id (the document an automatic entry came
+from), reversal_of_id (→ journal_entries, unique), drawer_user_id (→ users: paid from that
+cashier's drawer), total (paisa), created_by, timestamps`. `journal_lines`: `journal_entry_id
+(CASCADE), account_id · branch_id (RESTRICT), entry_date (copied for ledger queries), debit ·
+credit (bigint paisa, one of them 0), memo`. Indexes `(account_id, entry_date)`, `(branch_id,
+account_id, entry_date)`.
+
+Accounts settings live in `settings` under the key `accounts` (`start_date`,
+`locked_through`, `method_accounts`) — read through `App\Support\AccountsConfig`, not the
+general settings API.
+

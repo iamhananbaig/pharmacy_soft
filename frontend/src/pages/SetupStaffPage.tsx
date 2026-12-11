@@ -20,6 +20,7 @@ const ROLE_TEXT: Record<string, string> = {
   pharmacist: 'Sells, gives discounts within the limit, handles returns and prescriptions, checks stock.',
   cashier: 'Bills customers and takes payment. Nothing else.',
   'store-keeper': 'Receives goods, keeps stock: counts, adjustments, back store, opening stock.',
+  accountant: 'Keeps the books for every branch: expenses, transfers, the owner’s money, journal vouchers and accounts reports. Can’t sell.',
 };
 const STEPS = ['Roles', 'Add people', 'Their first sign-in'];
 

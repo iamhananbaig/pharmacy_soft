@@ -51,6 +51,11 @@ const ReorderPage = lazy(() => import('@/pages/ReorderPage').then((m) => ({ defa
 const PurchaseOrdersPage = lazy(() => import('@/pages/PurchaseOrdersPage').then((m) => ({ default: m.PurchaseOrdersPage })));
 const PurchaseOrderPage = lazy(() => import('@/pages/PurchaseOrderPage').then((m) => ({ default: m.PurchaseOrderPage })));
 const PurchaseReturnsPage = lazy(() => import('@/pages/PurchaseReturnsPage').then((m) => ({ default: m.PurchaseReturnsPage })));
+const VouchersPage = lazy(() => import('@/pages/VouchersPage').then((m) => ({ default: m.VouchersPage })));
+const ChartOfAccountsPage = lazy(() => import('@/pages/ChartOfAccountsPage').then((m) => ({ default: m.ChartOfAccountsPage })));
+const AccountLedgerPage = lazy(() => import('@/pages/AccountLedgerPage').then((m) => ({ default: m.AccountLedgerPage })));
+const TrialBalancePage = lazy(() => import('@/pages/TrialBalancePage').then((m) => ({ default: m.TrialBalancePage })));
+const AccountsSettingsPage = lazy(() => import('@/pages/AccountsSettingsPage').then((m) => ({ default: m.AccountsSettingsPage })));
 const SupplierBalancesPage = lazy(() => import('@/pages/SupplierBalancesPage').then((m) => ({ default: m.SupplierBalancesPage })));
 const SupplierLedgerPage = lazy(() => import('@/pages/SupplierLedgerPage').then((m) => ({ default: m.SupplierLedgerPage })));
 const PosPage = lazy(() => import('@/pages/PosPage').then((m) => ({ default: m.PosPage })));
@@ -131,6 +136,11 @@ export default function App() {
                 <Route path="purchase-returns" element={page('/purchase-returns', <PurchaseReturnsPage />)} />
                 <Route path="supplier-balances" element={page('/supplier-balances', <SupplierBalancesPage />)} />
                 <Route path="supplier-balances/:id" element={page('/supplier-balances', <SupplierLedgerPage />)} />
+                <Route path="vouchers" element={page('/vouchers', <VouchersPage />)} />
+                <Route path="accounts" element={page('/accounts', <ChartOfAccountsPage />)} />
+                <Route path="accounts/:id" element={page('/accounts', <AccountLedgerPage />)} />
+                <Route path="trial-balance" element={page('/trial-balance', <TrialBalancePage />)} />
+                <Route path="accounts-settings" element={page('/accounts-settings', <AccountsSettingsPage />)} />
                 <Route path="reports" element={page('/reports', <ReportsPage />)} />
                 <Route path="guide" element={page('/guide', <GuidePage />)} />
                 <Route path="how-it-works" element={page('/how-it-works', <HowItWorksPage />)} />
