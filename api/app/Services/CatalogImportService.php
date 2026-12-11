@@ -21,13 +21,14 @@ use Illuminate\Support\Str;
 /**
  * Imports a distributor's product / price list. The browser reads the spreadsheet and
  * maps its columns; this service gets plain rows:
- *   { row, name, strength?, pack?, dosage_form?, manufacturer?, generic?, category?, barcode?, price? (paisa, per pack) }
+ *   { row, name, strength?, pack?, dosage_form?, manufacturer?, generic?, category?, barcode?, price? (paisa, per pack),
+ *     discountable? (yes / no; blank = leave as it is — new products: yes) }
  *
  * Each row is matched to an existing product by barcode, else by name + strength + pack
  * size (CatalogText::matchKey + largest multiplier). preview() reports what would happen;
  * commit() runs the same analysis again (the client is never trusted) and applies it:
  * new products are created with units from the pack, matched products only get their
- * price (and a barcode if they had none). Prices go on the chosen list, on the pack unit.
+ * price (and a barcode if they had none, and "discountable" when the column says so). Prices go on the chosen list, on the pack unit.
  */
 class CatalogImportService
 {
@@ -64,6 +65,7 @@ class CatalogImportService
                         'manufacturer_id' => $this->lookupId(Manufacturer::class, $input['manufacturer'], $lookups['manufacturer']),
                         'generic_id' => $this->lookupId(Generic::class, $input['generic'], $lookups['generic']),
                         'category_id' => $this->lookupId(Category::class, $input['category'], $lookups['category']),
+                        'is_discountable' => $input['discountable'] ?? true,
                         'units' => array_map(fn ($u) => [
                             ...$u,
                             'barcodes' => $u['is_purchase_unit'] && $input['barcode'] ? [$input['barcode']] : [],
@@ -72,6 +74,9 @@ class CatalogImportService
                     $unitId = $product->units()->where('is_purchase_unit', true)->value('id');
                 } elseif (in_array($row['status'], ['update', 'unchanged'], true)) {
                     $unitId = $row['unit_id'];
+                    if ($row['discountable_to'] !== null) {
+                        Product::whereKey($row['product_id'])->update(['is_discountable' => $row['discountable_to']]);
+                    }
                     if ($row['attach_barcode']) {
                         ProductBarcode::create([
                             'product_id' => $row['product_id'], 'product_unit_id' => $unitId,
@@ -120,6 +125,8 @@ class CatalogImportService
                 'row' => $input['row'], 'status' => 'error', 'errors' => $input['errors'], 'input' => $input,
                 'product_id' => null, 'product' => null, 'unit' => null, 'units' => $input['units'],
                 'price_from' => null, 'price_to' => $input['price'], 'unit_id' => null, 'attach_barcode' => false,
+                // Set only when it changes a product (new ones: what the column says).
+                'discountable_to' => $input['discountable'],
             ];
             if ($input['errors']) {
                 $result[] = $row;
@@ -159,9 +166,11 @@ class CatalogImportService
 
             $from = $currentPrices->get($unit->id);
             $changed = $input['price'] !== null && (int) $from !== $input['price'];
+            $flag = $input['discountable'] !== null && $input['discountable'] !== (bool) $unit->product->is_discountable ? $input['discountable'] : null;
             $result[] = [
                 ...$row,
-                'status' => $changed || $row['attach_barcode'] ? 'update' : 'unchanged',
+                'discountable_to' => $flag,
+                'status' => $changed || $row['attach_barcode'] || $flag !== null ? 'update' : 'unchanged',
                 'product_id' => $unit->product_id,
                 'product' => $unit->product->code.' — '.$unit->product->displayName(),
                 'unit' => "{$unit->name} ×{$unit->multiplier}",
@@ -204,6 +213,18 @@ class CatalogImportService
             $errors[] = 'Barcode has invalid characters.';
         }
 
+        // Yes / No (Y/N, 1/0, true/false); blank = leave it.
+        $flag = Str::lower((string) $text('discountable', 20));
+        $discountable = match (true) {
+            $flag === '' => null,
+            in_array($flag, ['yes', 'y', '1', 'true', 'discountable'], true) => true,
+            in_array($flag, ['no', 'n', '0', 'false', 'non-discountable', 'not discountable', 'x'], true) => false,
+            default => null,
+        };
+        if ($flag !== '' && $discountable === null) {
+            $errors[] = "Discountable “{$flag}” should be Yes or No.";
+        }
+
         $units = CatalogText::parsePack($text('pack', 30), $form);
         $strength = $text('strength', 50);
 
@@ -217,6 +238,7 @@ class CatalogImportService
             'category' => $text('category', 150),
             'barcode' => $barcode,
             'price' => $price,
+            'discountable' => $discountable,
             'units' => $units,
             'pack_size' => end($units)['multiplier'],
             'match_key' => $name ? CatalogText::matchKey($name, $strength) : null,

@@ -60,6 +60,27 @@ class CatalogImportTest extends TestCase
         $this->assertSame('Box ×100', $res->json('rows.0.unit'));
     }
 
+    public function test_discountable_column_sets_new_and_existing_products(): void
+    {
+        $this->postJson('/api/v1/catalog-import/commit', ['rows' => [
+            ['row' => 2, 'name' => 'Vitamin C', 'pack' => '30', 'price' => 50000, 'discountable' => 'No'],
+            ['row' => 3, 'name' => 'Omega 3', 'pack' => '60', 'price' => 90000],
+        ]], $this->admin())->assertOk()->assertJsonPath('summary.new', 2);
+        $this->assertSame([false, true], [Product::where('name', 'Vitamin C')->value('is_discountable'), Product::where('name', 'Omega 3')->value('is_discountable')]);
+
+        // Same prices: only the flag changes (an update); blank leaves it; nonsense is an error.
+        $res = $this->postJson('/api/v1/catalog-import/preview', ['rows' => [
+            ['row' => 2, 'name' => 'Vitamin C', 'pack' => '30', 'price' => 50000, 'discountable' => 'yes'],
+            ['row' => 3, 'name' => 'Omega 3', 'pack' => '60', 'price' => 90000, 'discountable' => ''],
+            ['row' => 4, 'name' => 'Zinc', 'pack' => '30', 'discountable' => 'maybe'],
+        ]], $this->admin())->assertOk();
+        $this->assertSame(['update', 'unchanged', 'error'], array_column($res->json('rows'), 'status'));
+        $this->assertSame([true, null], [$res->json('rows.0.discountable_to'), $res->json('rows.1.discountable_to')]);
+        $this->assertSame(['Discountable “maybe” should be Yes or No.'], $res->json('rows.2.errors'));
+        $this->postJson('/api/v1/catalog-import/commit', ['rows' => [['row' => 2, 'name' => 'Vitamin C', 'pack' => '30', 'price' => 50000, 'discountable' => 'Y']]], $this->admin())->assertOk();
+        $this->assertTrue(Product::where('name', 'Vitamin C')->value('is_discountable'));
+    }
+
     public function test_import_into_an_override_list_and_permission(): void
     {
         $listId = $this->postJson('/api/v1/price-lists', ['name' => 'BR2 rates'], $this->admin())->json('id');

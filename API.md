@@ -151,7 +151,7 @@ The browser reads the Excel/CSV file and maps its columns; the API gets rows.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| POST | `/catalog-import/preview` | `catalog:import` | `{ price_list_id? (default main), rows: [{ row, name, strength?, pack?, dosage_form?, manufacturer?, generic?, category?, barcode?, price? (paisa per pack) }] }` (≤10 000) → `{ summary: { total, new, update, unchanged, duplicate, error }, rows: [{ row, status, errors, product_id, product, unit, units, price_from, price_to }] }`. Writes nothing. |
+| POST | `/catalog-import/preview` | `catalog:import` | `{ price_list_id? (default main), rows: [{ row, name, strength?, pack?, dosage_form?, manufacturer?, generic?, category?, barcode?, price? (paisa per pack), discountable? (yes/no, y/n, 1/0; blank = leave as is) }] }` (≤10 000) → `{ summary: { total, new, update, unchanged, duplicate, error }, rows: [{ row, status, errors, product_id, product, unit, units, price_from, price_to, discountable_to (null = unchanged) }] }`. A flag change alone makes a row an `update`. Writes nothing. |
 | POST | `/catalog-import/commit` | `catalog:import` | Same body; re-checks every row, then in one transaction creates the `new` products (units from the pack, manufacturer / generic / category found by name or created) and sets prices for `new` and `update` rows → `{ summary }`. One `catalog.imported` audit entry. |
 
 Matching: barcode (any GTIN form) first, else name + strength + pack size — names are

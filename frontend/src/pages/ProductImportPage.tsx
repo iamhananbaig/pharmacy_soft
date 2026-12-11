@@ -25,6 +25,7 @@ const FIELDS = [
   { key: 'category', label: 'Category', guess: /categ|group|class/i },
   { key: 'dosage_form', label: 'Dosage form', guess: /form|type/i },
   { key: 'barcode', label: 'Barcode', guess: /barcode|ean|gtin/i },
+  { key: 'discountable', label: 'Discountable (Yes / No)', guess: /discountable|non[- ]?disc/i },
 ] as const;
 type FieldKey = (typeof FIELDS)[number]['key'];
 
@@ -37,6 +38,8 @@ interface PreviewRow {
   units: { name: string; multiplier: number }[];
   price_from: number | null;
   price_to: number | null;
+  /** The "can be discounted" switch this row sets (null = left as it is). */
+  discountable_to?: boolean | null;
 }
 interface Summary { total: number; new: number; update: number; unchanged: number; duplicate: number; error: number }
 
@@ -181,7 +184,7 @@ export function ProductImportPage() {
                 <Input value={maker} onChange={(e) => setMaker(e.target.value)} placeholder="e.g. Nutrifactor" className="max-w-sm" />
               </FormField>
             )}
-            <p className="text-xs text-muted-foreground">Use the retail price (MRP), not the trade price. Pack sizes like “10x10” become Tablet / Strip ×10 / Box ×100.</p>
+            <p className="text-xs text-muted-foreground">Use the retail price (MRP), not the trade price. Pack sizes like “10x10” become Tablet / Strip ×10 / Box ×100. “Discountable”: Yes / No — No means the till gives no discount on it; leave it empty to keep a product as it is.</p>
           </div>
 
           {rows.length > 0 && (
@@ -243,6 +246,8 @@ export function ProductImportPage() {
                       <TableCell><StatusBadge status={STATUS_LABEL[r.status]} variant={STATUS_VARIANT[r.status]} /></TableCell>
                       <TableCell className="text-sm">
                         <div>{r.product ?? `${String(source?.name ?? '')} ${String(source?.strength ?? '')}`}</div>
+                        {r.discountable_to === false && <StatusBadge status="Not discountable" variant="outline" className="mt-0.5" />}
+                        {r.discountable_to === true && r.status === 'update' && <StatusBadge status="Discountable again" variant="outline" className="mt-0.5" />}
                         {r.errors.length > 0 && <div className="text-xs text-destructive">{r.errors.join(' ')}</div>}
                       </TableCell>
                       <TableCell className="text-xs">{r.unit ?? r.units.map((u) => `${u.name} ×${u.multiplier}`).join(' · ')}</TableCell>
