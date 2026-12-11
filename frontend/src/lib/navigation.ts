@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -52,6 +52,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/purchase-returns', label: 'Purchase returns', permission: ['purchases:view'], icon: ArrowUUpLeft, group: 'Purchasing' },
   { path: '/supplier-balances', label: 'Supplier balances', permission: ['suppliers:ledger'], icon: Wallet, group: 'Purchasing' },
   { path: '/reports', label: 'Reports', permission: ['reports:view'], icon: ChartLine, group: 'Insights' },
+  { path: '/guide', label: 'User guide', permission: [], icon: BookOpen, group: 'Insights' },
   { path: '/how-it-works', label: 'How it works', permission: [], icon: FlowArrow, group: 'Insights' },
   { path: '/setup', label: 'Getting started', permission: ['settings:view', 'settings:edit'], icon: RocketLaunch, group: 'Admin' },
   { path: '/staff', label: 'Staff', permission: ['users:view'], icon: Users, group: 'Admin' },
