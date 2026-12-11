@@ -47,6 +47,8 @@ export function GrnPage() {
   const [lastLine, setLastLine] = useState<number | null>(null);
   const [quickAdd, setQuickAdd] = useState<{ barcode: string; code: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Adding / correcting the supplier's invoice on a posted GRN. */
+  const [inv, setInv] = useState<{ no: string; date: string } | null>(null);
   const scanInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -147,6 +149,19 @@ export function GrnPage() {
     }
   };
 
+  const saveInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inv || !inv.no.trim()) return;
+    try {
+      const r = await api.put<Grn & { notice: string | null }>(`/grns/${grn.id}/invoice`, { supplier_invoice_no: inv.no.trim(), invoice_date: inv.date || null });
+      setGrn(r.data);
+      setInv(null);
+      showToast(r.data.notice ?? 'Invoice saved', r.data.notice ? 'info' : 'success');
+    } catch (err) {
+      showErrorToast(err, 'Could not save the invoice');
+    }
+  };
+
   const act = async (action: 'post' | 'delete' | 'reverse') => {
     let reason = '';
     if (action === 'reverse') {
@@ -200,7 +215,26 @@ export function GrnPage() {
             <div className="min-w-48 flex-1"><FormField label="Notes"><HeaderInput value={grn.notes ?? ''} onSave={(v) => updateHeader({ notes: v || null })} /></FormField></div>
           </>
         ) : (
-          <span className="text-sm text-muted-foreground">{grn.supplier_invoice_no ? `Invoice ${grn.supplier_invoice_no}` : 'No invoice no.'}{grn.invoice_date && `, dated ${formatDate(grn.invoice_date)}`}{grn.notes && ` · ${grn.notes}`}</span>
+          <>
+            {grn.invoice_pending && <StatusBadge status="Invoice pending" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400" />}
+            {inv ? (
+              <form onSubmit={saveInvoice} className="flex flex-wrap items-end gap-2">
+                <FormField label="Supplier invoice no." required><Input className="w-40" value={inv.no} onChange={(e) => setInv({ ...inv, no: e.target.value })} maxLength={50} required autoFocus /></FormField>
+                <FormField label="Invoice date"><Input type="date" className="w-40" value={inv.date} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => setInv({ ...inv, date: e.target.value })} /></FormField>
+                <Button type="submit" className="bg-accent text-accent-foreground hover:bg-accent/90">Save invoice</Button>
+                <Button type="button" variant="ghost" onClick={() => setInv(null)}>Cancel</Button>
+              </form>
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                {grn.supplier_invoice_no ? `Invoice ${grn.supplier_invoice_no}` : 'Received without the invoice'}{grn.supplier_invoice_no && grn.invoice_date && `, dated ${formatDate(grn.invoice_date)}`}{grn.notes && ` · ${grn.notes}`}
+                {grn.status === 'posted' && canReceive && (
+                  <Button variant={grn.invoice_pending ? 'outline' : 'link'} size="sm" className="ml-2" onClick={() => setInv({ no: grn.supplier_invoice_no ?? '', date: grn.invoice_pending ? new Date().toLocaleDateString('en-CA') : grn.invoice_date ?? '' })}>
+                    {grn.invoice_pending ? 'Add invoice' : 'Change'}
+                  </Button>
+                )}
+              </span>
+            )}
+          </>
         )}
       </div>
 

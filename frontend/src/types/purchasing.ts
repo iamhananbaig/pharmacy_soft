@@ -41,6 +41,8 @@ export interface GrnSummary {
   supplier: { id: number; name: string };
   purchase_order: { id: number; number: string } | null;
   supplier_invoice_no: string | null; invoice_date: string | null;
+  /** Posted without the supplier's invoice no. (the invoice comes later). */
+  invoice_pending?: boolean;
   items: number; total: number;
   created_by: string | null; created_at: string; posted_at: string | null; reversed_at: string | null;
 }

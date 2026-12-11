@@ -361,7 +361,7 @@ class GrnService
                     .' — fine if the invoice came in parts; make sure the same goods are not received twice.';
             }
         } else {
-            $issues[0]['warnings'][] = 'No supplier invoice number.';
+            $issues[0]['warnings'][] = 'No supplier invoice number — fine if the invoice comes later: post now and add it on the GRN when it arrives.';
         }
 
         return $issues;

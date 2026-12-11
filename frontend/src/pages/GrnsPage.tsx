@@ -51,7 +51,7 @@ export function GrnsPage() {
         action={canReceive && <Button onClick={() => setCreating(true)} className="bg-accent hover:bg-accent/90 text-accent-foreground"><Plus className="size-4 sm:mr-1" /><span className="hidden sm:inline">Receive goods</span></Button>} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="GRN or invoice number…" /></div>
-        <FilterSelect label="Statuses" value={status} onChange={setStatus} options={[{ value: 'draft', label: 'Draft' }, { value: 'posted', label: 'Posted' }, { value: 'reversed', label: 'Reversed' }]} />
+        <FilterSelect label="Statuses" value={status} onChange={setStatus} options={[{ value: 'draft', label: 'Draft' }, { value: 'posted', label: 'Posted' }, { value: 'invoice_pending', label: 'Invoice pending' }, { value: 'reversed', label: 'Reversed' }]} />
       </div>
 
       {!data ? <TableSkeleton columns={6} /> : data.data.length === 0 ? <EmptyState title="Nothing received yet" description={canReceive ? 'Start with “Receive goods” when a delivery arrives' : undefined} /> : (
@@ -66,7 +66,7 @@ export function GrnsPage() {
                   <TableRow key={g.id} className={cn('cursor-pointer', g.status === 'reversed' && 'opacity-60')} onClick={() => navigate(`/grns/${g.id}`)}>
                     <TableCell className="font-mono text-xs">{g.number}{g.branch && <StatusBadge status={g.branch.code} variant="outline" className="ml-1.5 font-sans" />}{g.purchase_order && <div className="text-muted-foreground">{g.purchase_order.number}</div>}</TableCell>
                     <TableCell>{g.supplier.name}</TableCell>
-                    <TableCell className="text-sm">{g.supplier_invoice_no ?? '—'}{g.invoice_date && <div className="text-xs text-muted-foreground">{formatDate(g.invoice_date)}</div>}</TableCell>
+                    <TableCell className="text-sm">{g.invoice_pending ? <StatusBadge status="Invoice pending" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400" /> : g.supplier_invoice_no ?? '—'}{!g.invoice_pending && g.invoice_date && <div className="text-xs text-muted-foreground">{formatDate(g.invoice_date)}</div>}</TableCell>
                     <TableCell>{g.items}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatPKR(g.total)}</TableCell>
                     <TableCell><StatusBadge status={g.status} variant={GRN_STATUS_VARIANT[g.status]} /></TableCell>

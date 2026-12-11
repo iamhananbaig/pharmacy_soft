@@ -12,6 +12,7 @@ use App\Models\SaleItem;
 use App\Models\SupplierProduct;
 use App\Services\GrnService;
 use App\Services\StockService;
+use App\Support\Activity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,11 +26,14 @@ class GrnController extends Controller
 {
     public function __construct(private readonly GrnService $grns) {}
 
-    /** Paginated, newest first. `?status=draft|posted|reversed&supplier_id&search` (GRN or invoice no.). */
+    /**
+     * Paginated, newest first. `?status=draft|posted|reversed|invoice_pending&supplier_id&search`
+     * (GRN or invoice no.). `invoice_pending` = posted, still without the supplier's invoice no.
+     */
     public function index(Request $request)
     {
         $request->validate([
-            'status' => ['nullable', Rule::in(['draft', 'posted', 'reversed'])],
+            'status' => ['nullable', Rule::in(['draft', 'posted', 'reversed', 'invoice_pending'])],
             'supplier_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:50'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
@@ -37,7 +41,8 @@ class GrnController extends Controller
 
         return Grn::with(['supplier:id,name', 'creator:id,name', 'purchaseOrder:id,number', 'items.unit', 'branch:id,code,name'])
             ->where('branch_id', $this->branch($request)->id)
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->when($request->status === 'invoice_pending', fn ($q) => $q->where('status', 'posted')->whereNull('supplier_invoice_no'))
+            ->when($request->filled('status') && $request->status !== 'invoice_pending', fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->supplier_id))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('number', 'like', '%'.$request->search.'%')->orWhere('supplier_invoice_no', 'like', '%'.$request->search.'%')))
@@ -148,6 +153,36 @@ class GrnController extends Controller
         return $this->detail($grn->refresh());
     }
 
+    /**
+     * The supplier's invoice arrived after the goods: `{ supplier_invoice_no, invoice_date? }` on a
+     * posted GRN. Stock, costs and the amount owed stay as posted. → detail + `notice` when the
+     * same invoice no. is already on another GRN of this supplier.
+     */
+    public function invoice(Request $request, Grn $grn): array
+    {
+        $this->own($request, $grn);
+        $data = $request->validate([
+            'supplier_invoice_no' => ['required', 'string', 'max:50'],
+            'invoice_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ]);
+        if ($grn->status !== 'posted') {
+            throw new BusinessRuleException($grn->status === 'draft' ? 'Enter the invoice on the draft itself.' : 'This GRN was reversed.');
+        }
+        $data['supplier_invoice_no'] = trim($data['supplier_invoice_no']);
+        $before = $grn->only(['supplier_invoice_no', 'invoice_date']);
+        $grn->update(['supplier_invoice_no' => $data['supplier_invoice_no'], 'invoice_date' => $data['invoice_date'] ?? $grn->invoice_date]);
+        Activity::log('grn.invoice', "{$grn->number}: supplier invoice {$grn->supplier_invoice_no} entered", $grn,
+            Activity::diff(['supplier_invoice_no' => $before['supplier_invoice_no'], 'invoice_date' => $before['invoice_date']?->toDateString()],
+                ['supplier_invoice_no' => $grn->supplier_invoice_no, 'invoice_date' => $grn->invoice_date?->toDateString()]));
+        $others = Grn::where('supplier_id', $grn->supplier_id)->where('supplier_invoice_no', $grn->supplier_invoice_no)
+            ->where('status', 'posted')->where('id', '!=', $grn->id)->pluck('number');
+
+        return [
+            ...$this->detail($grn->refresh()),
+            'notice' => $others->isNotEmpty() ? "Invoice {$grn->supplier_invoice_no} is also on ".$others->join(', ').' — fine if it covers both deliveries.' : null,
+        ];
+    }
+
     /** Throw away a draft. */
     public function destroy(Request $request, Grn $grn)
     {
@@ -248,6 +283,8 @@ class GrnController extends Controller
             'purchase_order' => $g->purchaseOrder ? ['id' => $g->purchaseOrder->id, 'number' => $g->purchaseOrder->number] : null,
             'supplier_invoice_no' => $g->supplier_invoice_no,
             'invoice_date' => $g->invoice_date?->toDateString(),
+            // Goods received, the supplier's invoice not yet.
+            'invoice_pending' => $g->status === 'posted' && ! $g->supplier_invoice_no,
             'items' => $g->items->count(),
             'total' => $totals['total'] ?? $g->total,
             'created_by' => $g->creator?->name,

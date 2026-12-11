@@ -181,6 +181,7 @@ Route::middleware('auth:api')->group(function () {
             Route::post('/grns/{grn}/items/{item}/split', [GrnController::class, 'splitItem']);
             Route::post('/grns/{grn}/post', [GrnController::class, 'post']);
             Route::post('/grns/{grn}/reverse', [GrnController::class, 'reverse']);
+            Route::put('/grns/{grn}/invoice', [GrnController::class, 'invoice']);
         });
 
         Route::get('/purchase-returns', [PurchaseReturnController::class, 'index'])->middleware('permission:purchases:view');
