@@ -380,7 +380,7 @@ export const GUIDE: GuideSection[] = [
         title: 'Products',
         blocks: [
           { list: [
-            'Products → Add product: name, packs (e.g. Bottle, Box ×20) and barcodes. Untick “Can be discounted” for items that must never get a discount.',
+            'Products → Add product: the name, then under Packs & prices each pack (e.g. Bottle, and a Box that contains 20 Bottles), its barcodes and selling price; press Buy in on the pack you order. Untick “Can be discounted” for items that must never get a discount.',
             'Import product list loads a whole Excel / CSV list (download the sample file there to see the columns).',
             'Labels prints barcode labels (shelf or pack) — for products without a printed barcode, and batch stickers after receiving.',
           ] },
