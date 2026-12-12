@@ -20,7 +20,7 @@ export function MobileTabBar() {
 
   return (
     <nav
-      className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background"
+      className="print:hidden md:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-background"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       aria-label="Main"
     >

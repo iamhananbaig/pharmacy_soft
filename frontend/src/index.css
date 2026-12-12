@@ -172,3 +172,15 @@ td.text-right > [data-slot="native-select-wrapper"] {
     margin-left: auto;
 }
 td.text-right > .flex { justify-content: flex-end; }
+
+/* Printing (the user guide, reports…): only the page itself, at its full length, with its colours.
+   On screen the app is a fixed-height frame with its own scrolling area, which would print one screen. */
+@media print {
+  html, body, #root { height: auto !important; overflow: visible !important; background: #fff !important; }
+  [data-slot="sidebar"], [data-slot="sidebar-gap"], [data-slot="sidebar-container"], [data-slot="sidebar-rail"] { display: none !important; }
+  [data-slot="sidebar-wrapper"] { display: block !important; min-height: 0 !important; }
+  [data-slot="sidebar-inset"] { margin: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  img, figure, table tr { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+}

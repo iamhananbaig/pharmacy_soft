@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router';
-import { ArrowUp, Lightbulb, PresentationChart, Printer, WarningCircle } from '@phosphor-icons/react';
+import { ArrowUp, DownloadSimple, Lightbulb, PresentationChart, Printer, WarningCircle } from '@phosphor-icons/react';
+import { buildSlides, downloadSlidesPdf } from '@/lib/guideSlides';
+import { showErrorToast, showToast } from '@/lib/toast';
 
 const textOf = (b: GuideBlock): string =>
   'p' in b ? b.p : 'steps' in b ? b.steps.join(' ') : 'list' in b ? b.list.join(' ') : 'tip' in b ? b.tip : 'warn' in b ? b.warn
@@ -22,6 +24,18 @@ const textOf = (b: GuideBlock): string =>
 export function GuidePage() {
   const { hasPermission } = useAuth();
   const navigate = useNavigate();
+  const [making, setMaking] = useState(false);
+  const downloadDeck = async () => {
+    setMaking(true);
+    try {
+      await downloadSlidesPdf(buildSlides());
+      showToast('Training slides downloaded as a PDF', 'success');
+    } catch (err) {
+      showErrorToast(err, 'Could not make the PDF');
+    } finally {
+      setMaking(false);
+    }
+  };
   const [search, setSearch] = useState('');
   const [all, setAll] = useState(false);
   const [zoom, setZoom] = useState<{ src: string; caption: string } | null>(null);
@@ -41,6 +55,7 @@ export function GuidePage() {
         action={(
           <div className="flex gap-2 print:hidden">
             <Button onClick={() => navigate('/guide/slides')} className="bg-accent hover:bg-accent/90 text-accent-foreground"><PresentationChart className="size-4 sm:mr-1" /><span className="hidden sm:inline">Present as slides</span></Button>
+            <Button variant="outline" onClick={downloadDeck} disabled={making}><DownloadSimple className="size-4 sm:mr-1" /><span className="hidden sm:inline">{making ? 'Making PDF…' : 'Download slides'}</span></Button>
             <Button variant="outline" onClick={() => window.print()}><Printer className="size-4 sm:mr-1" /><span className="hidden sm:inline">Print</span></Button>
           </div>
         )} />
@@ -80,7 +95,7 @@ export function GuidePage() {
                 className="text-xs text-muted-foreground hover:underline print:hidden" aria-label="Back to the sections"><ArrowUp className="inline size-3.5" /> Top</a>
             </div>
             {s.topics.map((t) => (
-              <div key={t.title} className="space-y-3 break-inside-avoid-page">
+              <div key={t.title} className="space-y-3">
                 <h3 className="text-base font-semibold">{t.title}</h3>
                 {t.blocks.map((b, j) => <Block key={j} b={b} onZoom={setZoom} />)}
               </div>
@@ -105,9 +120,9 @@ function Block({ b, onZoom }: { b: GuideBlock; onZoom: (z: { src: string; captio
   if ('p' in b) return <p className="text-sm leading-relaxed">{b.p}</p>;
   if ('img' in b) {
     return (
-      <figure className="space-y-1.5">
-        <button type="button" onClick={() => onZoom({ src: b.img, caption: b.caption })} className="block w-full overflow-hidden rounded-lg border bg-muted/30 shadow-sm" aria-label={`Enlarge: ${b.caption}`}>
-          <img src={b.img} alt={b.caption} loading="lazy" className="block w-full" />
+      <figure className="space-y-1.5 break-inside-avoid">
+        <button type="button" onClick={() => onZoom({ src: b.img, caption: b.caption })} className="block w-full overflow-hidden rounded-lg border bg-muted/30 shadow-sm print:shadow-none" aria-label={`Enlarge: ${b.caption}`}>
+          <img src={b.img} alt={b.caption} loading="lazy" className="block w-full print:mx-auto print:max-h-[85mm] print:w-auto" />
         </button>
         <figcaption className="text-xs text-muted-foreground">{b.caption}</figcaption>
       </figure>
