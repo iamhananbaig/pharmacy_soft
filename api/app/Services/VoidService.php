@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Branch;
 use App\Models\CashClosing;
+use App\Models\ReturnRequest;
 use App\Models\Sale;
 use App\Models\SaleItemBatch;
 use App\Models\User;
@@ -101,6 +102,9 @@ class VoidService
         if (CashClosing::where('branch_id', $sale->branch_id)->where('user_id', $sale->user_id)->whereDate('date', $sale->created_at->toDateString())
             ->where('period_to', '>=', $sale->created_at)->exists()) {
             throw new BusinessRuleException('This bill’s shift is already closed — the drawer was counted. Take the items back as a return instead.');
+        }
+        if (ReturnRequest::where('sale_id', $sale->id)->where('status', ReturnRequest::PENDING)->exists()) {
+            throw new BusinessRuleException("A return on {$sale->number} is waiting for approval — settle it first.");
         }
         if ($sale->returns()->exists()) {
             throw new BusinessRuleException("Items from {$sale->number} were returned — return the rest instead of voiding.");

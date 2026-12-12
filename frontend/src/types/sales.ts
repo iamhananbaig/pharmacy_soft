@@ -98,6 +98,13 @@ export const METHOD_LABELS: Record<string, string> = {
   cash: 'Cash', card: 'Card', jazzcash: 'JazzCash', easypaisa: 'Easypaisa', bank_transfer: 'Bank transfer', cheque: 'Cheque', credit: 'On account',
 };
 
+export interface ReturnRequestRow {
+  id: number; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; reason: string; amount: number; refund_method: string; refund_label: string;
+  items: { sale_item_id: number; base_qty: number; product: string | null; unit: string | null; quantity: number }[];
+  sale: { id: number; number: string; total: number; cashier: string | null; created_at: string };
+  return: { id: number; number: string; total: number } | null;
+  requested_by: string; reviewed_by: string | null; review_note: string | null; created_at: string; reviewed_at: string | null;
+}
 export interface VoidRequestRow {
   id: number; status: 'pending' | 'approved' | 'rejected'; reason: string;
   sale: { id: number; number: string; total: number; cashier: string | null; created_at: string };

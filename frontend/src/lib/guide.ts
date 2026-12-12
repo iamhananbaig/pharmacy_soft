@@ -327,15 +327,16 @@ export const GUIDE: GuideSection[] = [
           { steps: [
             'Open the bill and press Return items.',
             'Type how many of each item come back (part of a pack is fine, e.g. 4 tablets).',
-            'Choose the refund (cash, or back to the customer’s account) and confirm.',
+            'Choose the refund (cash, or back to the customer’s account), give the reason and press Ask for approval.',
+            'A manager approves it in Sell → Void & return requests → Returns (or rejects it). Only then give the customer the refund — your request shows “Approved — give the customer Rs … cash”.',
           ] },
-          { p: 'Items go back into stock in the same batches. Cash refunds are rounded to the rupee.' },
+          { p: 'Nothing moves until a manager approves: then the items go back into stock in the same batches and the refund comes out of your drawer. Managers return straight away without asking. Cash refunds are rounded to the rupee.' },
         ],
       },
       {
         title: 'Cancel (void) a bill',
         blocks: [
-          { p: 'Only for a mistake on today’s bill, before your drawer is closed. Open the bill → Request void → the reason. A manager approves it in Void requests. For anything else, use Return.' },
+          { p: 'Only for a mistake on today’s bill, before your drawer is closed. Open the bill → Request void → the reason. A manager approves it in Void & return requests. For anything else, use Return.' },
         ],
       },
     ],

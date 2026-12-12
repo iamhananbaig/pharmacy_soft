@@ -8,6 +8,7 @@ use App\Models\PriceList;
 use App\Models\Sale;
 use App\Models\SaleDeal;
 use App\Models\SaleItem;
+use App\Models\SaleReturn;
 use App\Models\StockMovement;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -358,6 +359,45 @@ class SalesTest extends TestCase
 
         $this->postJson('/api/v1/auth/logout', [], $this->br1())->assertNoContent();
         $this->assertNotNull($logged('auth.logout'));
+    }
+
+    public function test_returns_need_a_managers_approval(): void
+    {
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $asCashier = $this->bearer($cashier['token'], $this->branches['BR1']);
+        $sale = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 3]], [], $asCashier)->json();
+        $line = $sale['lines'][0]['id'];
+        $stock = $this->qty($this->batchA);
+
+        // Staff can't return straight away; they ask. Nothing moves yet.
+        $this->postJson("/api/v1/sales/{$sale['id']}/returns", ['items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $asCashier)->assertForbidden();
+        $this->postJson("/api/v1/sales/{$sale['id']}/return-requests", ['items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $asCashier)->assertUnprocessable(); // reason needed
+        $req = $this->postJson("/api/v1/sales/{$sale['id']}/return-requests", ['reason' => 'Wrong strength', 'items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $asCashier)
+            ->assertCreated()->assertJsonPath('status', 'pending')->assertJsonPath('amount', 3300)->json('id');
+        $this->assertSame($stock, $this->qty($this->batchA));
+        $this->postJson("/api/v1/sales/{$sale['id']}/return-requests", ['reason' => 'Again', 'items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $asCashier)->assertUnprocessable();
+        $this->assertStringContainsString('waiting for approval', $this->postJson("/api/v1/sales/{$sale['id']}/void-requests", ['reason' => 'Void instead'], $this->br1())->assertUnprocessable()->json('message'));
+        $this->postJson("/api/v1/return-requests/{$req}/approve", [], $asCashier)->assertForbidden();
+        $todo = collect($this->getJson('/api/v1/todo', $this->br1())->json('items'))->keyBy('key');
+        $this->assertSame(1, $todo['returns']['count']);
+
+        // Approved: the return is made in the cashier's name (their drawer pays the cash back).
+        $this->postJson("/api/v1/return-requests/{$req}/approve", ['note' => 'OK'], $this->br1())->assertOk()
+            ->assertJsonPath('status', 'approved')->assertJsonPath('return.total', 3300)->assertJsonPath('items.0.quantity', 1);
+        $this->assertSame($stock + 10, $this->qty($this->batchA));
+        $this->assertSame($cashier['id'], SaleReturn::latest('id')->value('user_id'));
+        $row = collect($this->getJson('/api/v1/cash-closing', $this->br1())->json('cashiers'))->firstWhere('user_id', $cashier['id']);
+        $this->assertSame(3 * 3300 - 3300, $row['expected_cash']);
+        $this->postJson("/api/v1/return-requests/{$req}/approve", [], $this->br1())->assertUnprocessable();
+
+        // Rejected and cancelled requests move nothing.
+        $r2 = $this->postJson("/api/v1/sales/{$sale['id']}/return-requests", ['reason' => 'More', 'items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $asCashier)->json('id');
+        $this->postJson("/api/v1/return-requests/{$r2}/reject", ['note' => 'No'], $this->br1())->assertOk()->assertJsonPath('status', 'rejected');
+        $r3 = $this->postJson("/api/v1/sales/{$sale['id']}/return-requests", ['reason' => 'More', 'items' => [['sale_item_id' => $line, 'base_qty' => 10]]], $asCashier)->json('id');
+        $this->postJson("/api/v1/return-requests/{$r3}/cancel", [], $asCashier)->assertOk()->assertJsonPath('status', 'cancelled');
+        $this->assertSame($stock + 10, $this->qty($this->batchA));
+        // The cashier sees their own requests.
+        $this->assertSame(3, $this->getJson('/api/v1/return-requests', $asCashier)->json('total'));
     }
 
     public function test_stock_movement_report_adds_up(): void

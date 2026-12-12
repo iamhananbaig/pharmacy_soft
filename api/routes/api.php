@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PurchaseOrderController;
 use App\Http\Controllers\Api\PurchaseReturnController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\ReturnRequestController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\SettingController;
@@ -217,7 +218,14 @@ Route::middleware('auth:api')->group(function () {
         Route::get('/sales/day', [SaleController::class, 'day'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::get('/sales/{sale}', [SaleController::class, 'show'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::get('/sales/{sale}/receipt', [SaleController::class, 'receipt'])->middleware('permission:sales:create|sales:view|sales:return');
-        Route::post('/sales/{sale}/returns', [SaleController::class, 'storeReturn'])->middleware('permission:sales:return');
+        // Returning straight away needs return approval; everyone else asks (return-requests).
+        Route::post('/sales/{sale}/returns', [SaleController::class, 'storeReturn'])->middleware('permission:sales:return-approve');
+        Route::post('/sales/{sale}/return-requests', [SaleController::class, 'requestReturn'])->middleware('permission:sales:create|sales:return|sales:return-approve');
+        Route::get('/return-requests', [ReturnRequestController::class, 'index'])->middleware('permission:sales:create|sales:return|sales:return-approve');
+        Route::get('/return-requests/{returnRequest}', [ReturnRequestController::class, 'show'])->middleware('permission:sales:create|sales:return|sales:return-approve');
+        Route::post('/return-requests/{returnRequest}/cancel', [ReturnRequestController::class, 'cancel'])->middleware('permission:sales:create|sales:return|sales:return-approve');
+        Route::post('/return-requests/{returnRequest}/approve', [ReturnRequestController::class, 'approve'])->middleware('permission:sales:return-approve');
+        Route::post('/return-requests/{returnRequest}/reject', [ReturnRequestController::class, 'reject'])->middleware('permission:sales:return-approve');
         Route::post('/sales/{sale}/void-requests', [SaleController::class, 'requestVoid'])->middleware('permission:sales:create|sales:void-approve');
         Route::get('/discount-requests', [DiscountRequestController::class, 'index'])->middleware('permission:sales:create|sales:discount-override');
         Route::post('/discount-requests', [DiscountRequestController::class, 'store'])->middleware('permission:sales:create');

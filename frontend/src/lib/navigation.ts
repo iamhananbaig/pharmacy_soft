@@ -26,7 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/stock-check', label: 'Price & stock check', short: 'Price check', permission: ['products:view'], icon: Scan, mobileTab: true, group: 'Sell' },
   { path: '/sales', label: 'Sales', permission: ['sales:create', 'sales:view', 'sales:return'], icon: Receipt, group: 'Sell' },
   { path: '/approvals', label: 'Discount approvals', permission: ['sales:create', 'sales:discount-override'], icon: HandPalm, group: 'Sell' },
-  { path: '/voids', label: 'Void requests', permission: ['sales:create', 'sales:void-approve'], icon: Prohibit, group: 'Sell' },
+  { path: '/voids', label: 'Void & return requests', short: 'Requests', permission: ['sales:create', 'sales:void-approve', 'sales:return', 'sales:return-approve'], icon: Prohibit, group: 'Sell' },
   { path: '/cash-closing', label: 'Cash closing', permission: ['cash:close'], icon: Coins, group: 'Sell' },
   { path: '/day-end', label: 'Day end', permission: ['reports:view', 'cash:close'], icon: CalendarCheck, group: 'Sell' },
   { path: '/customers', label: 'Customers', permission: ['customers:view', 'customers:manage'], icon: AddressBook, group: 'Sell' },

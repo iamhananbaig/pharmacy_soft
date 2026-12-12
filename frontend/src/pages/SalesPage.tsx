@@ -121,7 +121,8 @@ function SaleSheet({ id, onClose, onChanged }: { id: number | null; onClose: () 
     }
   };
 
-  const canReturn = hasPermission('sales:return') && sale && !sale.voided_at && sale.lines.some((l) => l.returned_qty < l.base_qty);
+  // Approvers return at once; other staff ask for a return (a manager approves).
+  const canReturn = (hasPermission('sales:return') || hasPermission('sales:return-approve') || hasPermission('sales:create')) && sale && !sale.voided_at && sale.lines.some((l) => l.returned_qty < l.base_qty);
 
   return (
     <Sheet open={id !== null} onOpenChange={(o) => !o && onClose()}>
@@ -180,6 +181,8 @@ function Line({ l, r }: { l: React.ReactNode; r: React.ReactNode }) {
 
 /** Pick what comes back (in the line's pack or loose units) and how to refund. */
 function ReturnDialog({ sale, open, onClose, onDone }: { sale: Sale; open: boolean; onClose: () => void; onDone: (s: Sale) => void }) {
+  const { hasPermission } = useAuth();
+  const direct = hasPermission('sales:return-approve');
   const [qty, setQty] = useState<Record<number, { n: string; loose: boolean }>>({});
   const [reason, setReason] = useState('');
   const [method, setMethod] = useState('');
@@ -199,9 +202,14 @@ function ReturnDialog({ sale, open, onClose, onDone }: { sale: Sale; open: boole
   const submit = async () => {
     setBusy(true);
     try {
-      const r = await api.post<{ number: string; total: number; sale: Sale }>(`/sales/${sale.id}/returns`, {
-        client_ref: ref, reason: reason.trim() || null, refund_method: method, items: chosen.map((i) => ({ sale_item_id: i.line.id, base_qty: i.base })),
-      });
+      const body = { client_ref: ref, reason: reason.trim() || null, refund_method: method, items: chosen.map((i) => ({ sale_item_id: i.line.id, base_qty: i.base })) };
+      if (!direct) {
+        await api.post(`/sales/${sale.id}/return-requests`, body);
+        showToast('Sent to a manager for approval — give the refund once it is approved (Void & return requests)', 'success');
+        onClose();
+        return;
+      }
+      const r = await api.post<{ number: string; total: number; sale: Sale }>(`/sales/${sale.id}/returns`, body);
       showToast(`${r.data.number}: refund ${formatPKR(r.data.total)} ${method === 'credit' ? 'to the account' : `(${METHOD_LABELS[method] ?? method})`}`, 'success');
       onDone(r.data.sale);
     } catch (err) {
@@ -214,7 +222,7 @@ function ReturnDialog({ sale, open, onClose, onDone }: { sale: Sale; open: boole
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
-        <DialogHeader><DialogTitle>Return from {sale.number}</DialogTitle><DialogDescription>Stock goes back to the batches it was sold from.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Return from {sale.number}</DialogTitle><DialogDescription>{direct ? 'Stock goes back to the batches it was sold from.' : 'A manager approves the return; nothing is refunded until then.'}</DialogDescription></DialogHeader>
         <ul className="space-y-2 text-sm">
           {items.map(({ line: l, open: left, base }) => (
             <li key={l.id} className={cn('flex items-center justify-between gap-2', left === 0 && 'opacity-50')}>
@@ -240,12 +248,12 @@ function ReturnDialog({ sale, open, onClose, onDone }: { sale: Sale; open: boole
             {sale.payments.filter((p) => !['cash', 'credit'].includes(p.method)).map((p) => <NativeSelectOption key={p.method} value={p.method}>Refund to {p.label}</NativeSelectOption>)}
             {sale.customer && <NativeSelectOption value="credit">Credit {sale.customer.name}’s account</NativeSelectOption>}
           </NativeSelect>
-          <Input placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={255} />
+          <Input placeholder={direct ? 'Reason (optional)' : 'Reason (needed)'} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={255} />
         </div>
         <DialogFooter>
           <span className="mr-auto self-center text-sm">Refund about <b>{formatPKR(estimate)}</b></span>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={submit} disabled={busy || chosen.length === 0 || invalid} className="bg-accent hover:bg-accent/90 text-accent-foreground">Return</Button>
+          <Button onClick={submit} disabled={busy || chosen.length === 0 || invalid || (!direct && reason.trim().length < 3)} className="bg-accent hover:bg-accent/90 text-accent-foreground">{direct ? 'Return' : 'Ask for approval'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

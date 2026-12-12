@@ -11,6 +11,7 @@ use App\Models\SaleItem;
 use App\Models\SaleReturn;
 use App\Models\Setting;
 use App\Models\VoidRequest;
+use App\Services\ReturnRequestService;
 use App\Services\SaleReturnService;
 use App\Services\SaleService;
 use App\Services\VoidService;
@@ -262,6 +263,26 @@ class SaleController extends Controller
             'id' => $return->id, 'number' => $return->number, 'total' => $return->total, 'refund_method' => $return->refund_method,
             'sale' => $this->detail($sale->refresh(), $request),
         ], $replayed ? 200 : 201);
+    }
+
+    /**
+     * Ask to take items back: `{ reason, refund_method?, client_ref?, items: [{ sale_item_id, base_qty }] }`
+     * → 201 the request. Nothing moves until a manager (`sales:return-approve`) approves it.
+     */
+    public function requestReturn(Request $request, Sale $sale, ReturnRequestService $requests): JsonResponse
+    {
+        abort_if($sale->branch_id !== $this->branch($request)->id, 404);
+        $data = $request->validate([
+            'client_ref' => ['nullable', 'uuid'],
+            'reason' => ['required', 'string', 'min:3', 'max:255'],
+            'refund_method' => ['nullable', 'string', 'max:20'],
+            'items' => ['required', 'array', 'min:1', 'max:200'],
+            'items.*.sale_item_id' => ['required', 'integer'],
+            'items.*.base_qty' => ['required', 'integer', 'min:1'],
+        ]);
+        $r = $requests->request($sale, $this->branch($request), $request->user(), $data);
+
+        return response()->json(['id' => $r->id, 'status' => $r->status, 'amount' => $r->amount], 201);
     }
 
     /** Ask for the sale to be voided: `{ reason }` → 201 the request (approved at once for `sales:void-approve`). */

@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\DiscountRequest;
 use App\Models\Grn;
 use App\Models\PurchaseOrder;
+use App\Models\ReturnRequest;
 use App\Models\VoidRequest;
 use App\Services\SettlementService;
 use App\Support\CashDrawers;
@@ -53,6 +54,11 @@ class TodoController extends Controller
         if ($user->can('sales:void-approve')) {
             $n = VoidRequest::where('status', VoidRequest::PENDING)->whereHas('sale', fn ($q) => $q->where('branch_id', $branch->id))->count();
             $add('voids', 'warn', $n, $plural($n, 'void request').' waiting', 'Approve or reject so the drawers can close', '/voids');
+        }
+        if ($user->can('sales:return-approve')) {
+            $q = ReturnRequest::where('status', ReturnRequest::PENDING)->where('branch_id', $branch->id);
+            $n = (clone $q)->count();
+            $add('returns', 'warn', $n, $plural($n, 'return request').' waiting', 'About '.$rs((int) $q->sum('amount')).' to refund — approve or reject', '/voids?tab=returns');
         }
         if ($user->can('sales:discount-override')) {
             $n = DiscountRequest::where('status', DiscountRequest::PENDING)->where('branch_id', $branch->id)->count();

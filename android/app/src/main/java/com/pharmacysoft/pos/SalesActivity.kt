@@ -206,7 +206,9 @@ class SalesActivity : BaseActivity() {
         returns.forEach { r -> sheet.body.addView(text("Return ${r.optString("number")}: ${rs(r.optLong("total"))} · ${r.optString("user")}", 14f, R.color.warning)) }
 
         sheet.button("Reprint receipt", ButtonKind.SECONDARY) { printReceipt(id, reprint = true) }
-        if (!voided && session.can("sales:return")) sheet.button("Take items back (return)", ButtonKind.SECONDARY) { startReturn(s) }
+        if (!voided && (session.can("sales:return") || session.can("sales:return-approve") || session.can("sales:create"))) {
+            sheet.button(if (session.can("sales:return-approve")) "Take items back (return)" else "Ask to take items back", ButtonKind.SECONDARY) { startReturn(s) }
+        }
         if (!voided && pendingVoid == null && returns.isEmpty() && sameDay && (session.can("sales:create") || session.can("sales:void-approve"))) {
             sheet.button(if (session.can("sales:void-approve")) "Void this bill" else "Ask to void this bill", ButtonKind.DANGER_QUIET) { askVoid(id, number) }
         }
@@ -242,10 +244,15 @@ class SalesActivity : BaseActivity() {
         reason.requestFocus()
     }
 
-    /** Choose what comes back; stock returns to the batches it was sold from. */
+    /**
+     * Choose what comes back; stock returns to the batches it was sold from. Without return approval
+     * it is sent to a manager (POST return-requests) and nothing moves until they approve.
+     */
     private fun startReturn(s: JSONObject) {
         val id = s.getInt("id")
-        val sheet = Sheet(this).title("Return from ${s.optString("number")}", "Choose what the customer brings back. The refund is worked out by the server.")
+        val direct = session.can("sales:return-approve")
+        val sheet = Sheet(this).title("Return from ${s.optString("number")}",
+            if (direct) "Choose what the customer brings back. The refund is worked out by the server." else "Choose what comes back. A manager approves it — give the refund only after that.")
         val picks = mutableListOf<Triple<Int, Long, () -> Long>>() // sale_item_id, max base qty, chosen base qty
         s.optJSONArray("lines").objects().forEach { l ->
             val remaining = l.optLong("base_qty") - l.optLong("returned_qty")
@@ -270,18 +277,26 @@ class SalesActivity : BaseActivity() {
             picks += Triple(l.getInt("id"), remaining) { chosen }
         }
         if (picks.isEmpty()) { showError("Nothing to return", "Everything on this bill has been returned already."); return }
-        sheet.body.addView(label("Reason (optional)"))
+        sheet.body.addView(label(if (direct) "Reason (optional)" else "Reason"))
         val reason = field("e.g. Wrong medicine", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 255)
         sheet.body.addView(reason)
         val ref = UUID.randomUUID().toString()
-        sheet.button("Take back and refund", keepOpen = true) {
+        sheet.button(if (direct) "Take back and refund" else "Ask for approval", keepOpen = true) {
             val items = JSONArray()
             picks.forEach { (lineId, _, chosen) -> chosen().takeIf { it > 0 }?.let { items.put(JSONObject().put("sale_item_id", lineId).put("base_qty", it)) } }
             if (items.length() == 0) { toast("Choose what comes back"); return@button }
+            if (!direct && reason.text.toString().trim().length < 3) { toast("Give a reason"); return@button }
             lifecycleScope.launch {
                 try {
                     val body = JSONObject().put("client_ref", ref).put("items", items)
                     reason.text.toString().trim().takeIf { it.isNotEmpty() }?.let { body.put("reason", it) }
+                    if (!direct) {
+                        val res = api.post("/sales/$id/return-requests", body) as JSONObject
+                        sheet.dismiss()
+                        Sheet(this@SalesActivity, centered = true).title("Sent for approval")
+                            .message("About ${rs(res.optLong("amount"))} to refund. Give it to the customer only after a manager approves — you'll see it under ☰ → Void & return requests.").apply { button("OK") }.show()
+                        return@launch
+                    }
                     val res = api.post("/sales/$id/returns", body) as JSONObject
                     sheet.dismiss()
                     Sheet(this@SalesActivity, centered = true).title("Return ${res.optString("number")}")
