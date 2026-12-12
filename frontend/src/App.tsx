@@ -17,6 +17,7 @@ const RolesPage = lazy(() => import('@/pages/RolesPage').then((m) => ({ default:
 const DevicesPage = lazy(() => import('@/pages/DevicesPage').then((m) => ({ default: m.DevicesPage })));
 const BranchesPage = lazy(() => import('@/pages/BranchesPage').then((m) => ({ default: m.BranchesPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const GuideSlidesPage = lazy(() => import('@/pages/GuideSlidesPage').then((m) => ({ default: m.GuideSlidesPage })));
 const GuidePage = lazy(() => import('@/pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const HowItWorksPage = lazy(() => import('@/pages/HowItWorksPage').then((m) => ({ default: m.HowItWorksPage })));
 const ActivityPage = lazy(() => import('@/pages/ActivityPage').then((m) => ({ default: m.ActivityPage })));
@@ -151,6 +152,7 @@ export default function App() {
                 <Route path="accounts-settings" element={page('/accounts-settings', <AccountsSettingsPage />)} />
                 <Route path="reports" element={page('/reports', <ReportsPage />)} />
                 <Route path="guide" element={page('/guide', <GuidePage />)} />
+                <Route path="guide/slides" element={page('/guide', <GuideSlidesPage />)} />
                 <Route path="how-it-works" element={page('/how-it-works', <HowItWorksPage />)} />
                 <Route path="staff" element={page('/staff', <StaffPage />)} />
                 <Route path="roles" element={page('/roles', <RolesPage />)} />
