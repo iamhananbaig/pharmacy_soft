@@ -263,6 +263,43 @@ class SalesTest extends TestCase
         $this->assertSame(2, $this->getJson("/api/v1/reports/sales-register?from={$today}&to={$today}&search=".urlencode($sale->json('number')).'&all=1', $this->br1())->json('total'));
     }
 
+    public function test_sales_register_shows_voids_and_returns_as_minus_rows_on_their_own_day(): void
+    {
+        $today = today()->toDateString();
+        $url = "/api/v1/reports/sales-register?from={$today}&to={$today}";
+        // Yesterday's bill, one strip of it returned today: only the return shows today.
+        $old = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]])->json();
+        Sale::whereKey($old['id'])->update(['created_at' => now()->subDay()]);
+        $this->postJson("/api/v1/sales/{$old['id']}/returns", ['items' => [['sale_item_id' => $old['lines'][0]['id'], 'base_qty' => 10]], 'refund_method' => 'cash'], $this->br1())->assertCreated();
+        // Today's bill, voided today: its sale row and a minus void row.
+        $void = $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 1]])->json();
+        $this->postJson("/api/v1/sales/{$void['id']}/void-requests", ['reason' => 'Wrong'], $this->br1())->assertCreated()->assertJsonPath('status', 'approved'); // a manager's is approved at once
+        $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->assertCreated(); // 3300
+
+        $r = $this->getJson($url.'&all=1', $this->br1())->assertOk();
+        $rows = collect($r->json('data'));
+        $this->assertEquals(['return' => 1, 'sale' => 2, 'void' => 1], $rows->countBy('type')->sortKeys()->all());
+        $this->assertEqualsCanonicalizing([['sale', 33000], ['sale', 3300], ['void', -33000], ['return', -3300]], $rows->map(fn ($x) => [$x['type'], $x['amount']])->all());
+        $ret = $rows->firstWhere('type', 'return');
+        $this->assertSame([$old['number'], -1, -3300], [$ret['number'], $ret['quantity'], $ret['gross']]);
+        $this->assertSame($void['number'], $rows->firstWhere('type', 'void')['number']);
+        $t = $r->json('totals');
+        $this->assertSame([36300, -33000, -3300, 0, 1, 1], [$t['sales'], $t['voids'], $t['returns'], $t['amount'], $t['void_bills'], $t['return_count']]);
+        $this->assertSame($t['amount'] - $t['cost'], $t['profit']);
+        // Paid by method, in separate columns: each bill's payments spread over its lines; voids and refunds minus.
+        $this->assertEquals(['cash' => 0], $t['payments']);
+        $this->assertSame([['method' => 'cash', 'label' => 'Cash']], $r->json('methods'));
+        $this->assertEquals(['cash' => -3300], $ret['payments']);
+        $mixed = $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 1], ['product_unit_id' => $this->units['Strip'], 'quantity' => 1]],
+            ['payments' => [['method' => 'card', 'amount' => 10000, 'reference' => '1'], ['method' => 'cash', 'amount' => 26300]]])->assertCreated()->json('number');
+        $lines = collect($this->getJson($url.'&search='.urlencode($mixed), $this->br1())->json('data'));
+        $this->assertSame(10000, $lines->sum(fn ($l) => $l['payments']['card'] ?? 0));
+        $this->assertSame(26300, $lines->sum(fn ($l) => $l['payments']['cash'] ?? 0));
+        $this->assertSame(33000 + 3300, $lines->sum(fn ($l) => array_sum($l['payments'])));
+        // One kind only.
+        $this->assertSame(1, $this->getJson($url.'&type=return', $this->br1())->json('total'));
+    }
+
     public function test_stock_movement_report_adds_up(): void
     {
         $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]])->assertCreated();

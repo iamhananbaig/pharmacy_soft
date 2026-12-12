@@ -386,54 +386,139 @@ class ReportService
     }
 
     /**
-     * The sales register: every line sold, newest first — bill, date, branch, cashier, customer,
-     * product, pack, qty, rate, gross, discounts (own %, deals, bill share), amount, payment, what
-     * came back. `$filters`: search (bill no., product, patient, customer), user_id, include_voided.
-     * Returns the query (paginate or get it) and the totals of the whole selection.
+     * How each register row was paid, by method: `[row key => [method => paisa]]` (key = kind-line_id;
+     * returns as `return-{line_id}-{at}`). A bill's payments are spread over its lines in proportion
+     * to their amounts (cumulative rounding, so a bill's lines add up to its payments exactly); a
+     * void takes the same amounts back; a return is refunded by its refund method.
      *
-     * @param  int[]  $branchIds
-     * @return array{0: Builder, 1: array<string, int>}
+     * @param  iterable<object{kind: string, sale_id: int, line_id: int, total: int, methods: ?string, at: string}>  $rows
+     */
+    public function registerPayments(iterable $rows): array
+    {
+        $rows = collect($rows);
+        $saleIds = $rows->whereIn('kind', ['sale', 'void'])->pluck('sale_id')->unique()->values();
+        $split = [];
+        foreach ($saleIds->chunk(1000) as $chunk) {
+            $payments = DB::table('sale_payments')->whereIn('sale_id', $chunk)->groupBy('sale_id', 'method')
+                ->selectRaw('sale_id, method, SUM(amount) as amount')->get()->groupBy('sale_id');
+            $lines = DB::table('sale_items')->whereIn('sale_id', $chunk)->orderBy('id')->get(['id', 'sale_id', 'total'])->groupBy('sale_id');
+            foreach ($lines as $saleId => $ls) {
+                $sum = (int) $ls->sum('total');
+                foreach ($payments[$saleId] ?? [] as $pay) {
+                    $amount = (int) $pay->amount;
+                    $cum = 0;
+                    $given = 0;
+                    foreach ($ls as $l) {
+                        $cum += (int) $l->total;
+                        $upTo = $sum > 0 ? (int) round($amount * $cum / $sum) : $amount; // free lines: all on the first
+                        $split[$l->id][$pay->method] = $upTo - $given;
+                        $given = $upTo;
+                    }
+                }
+            }
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            $key = self::registerKey($r);
+            if ($r->kind === 'return') {
+                $out[$key] = [(string) $r->methods => (int) $r->total];
+            } else {
+                $sign = $r->kind === 'void' ? -1 : 1;
+                $out[$key] = array_map(fn ($a) => $sign * $a, array_filter($split[$r->line_id] ?? [], fn ($a) => $a !== 0));
+            }
+        }
+
+        return $out;
+    }
+
+    public static function registerKey(object $r): string
+    {
+        return $r->kind === 'return' ? "return-{$r->line_id}-{$r->at}" : "{$r->kind}-{$r->line_id}";
+    }
+
+    /**
+     * Sales register rows: every line sold (+), every line of a voided bill again on the day it was
+     * voided (−), and every line returned on the day of the return (−). All rows carry the bill's
+     * own number; `kind` says which (sale · void · return). Filters: `search`, `user_id` (who did
+     * it: sold, voided or took the return), `type` (one kind). Returns [query, totals].
      */
     public function salesRegister(array $branchIds, string $from, string $to, array $filters = []): array
     {
         $search = trim((string) ($filters['search'] ?? ''));
-        $base = DB::table('sale_items as si')
-            ->join('sales as s', 's.id', '=', 'si.sale_id')
-            ->join('products as p', 'p.id', '=', 'si.product_id')
+        $start = $from.' 00:00:00';
+        $end = date('Y-m-d', strtotime($to.' +1 day')).' 00:00:00';
+        $type = $filters['type'] ?? null;
+        $user = ! empty($filters['user_id']) ? (int) $filters['user_id'] : null;
+        $common = fn ($q) => $q->join('products as p', 'p.id', '=', 'si.product_id')
             ->whereIn('s.branch_id', $branchIds)
-            ->where('s.created_at', '>=', $from.' 00:00:00')
-            ->where('s.created_at', '<', date('Y-m-d', strtotime($to.' +1 day')).' 00:00:00')
-            ->when(empty($filters['include_voided']), fn ($q) => $q->whereNull('s.voided_at'))
-            ->when(! empty($filters['user_id']), fn ($q) => $q->where('s.user_id', $filters['user_id']))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('s.number', 'like', "%{$search}%")
                 ->orWhere('p.name', 'like', "%{$search}%")->orWhere('p.code', $search)
                 ->orWhere('s.patient_name', 'like', "%{$search}%")
                 ->orWhereIn('s.customer_id', DB::table('customers')->where('name', 'like', "%{$search}%")->select('id'))));
+        $methods = '(SELECT GROUP_CONCAT(DISTINCT sp.method ORDER BY sp.method) FROM sale_payments sp WHERE sp.sale_id = s.id)';
+        $cols = fn (string $kind, string $at, string $by) => [
+            DB::raw("'{$kind}' as kind"), DB::raw("{$at} as at"), DB::raw("{$by} as by_user"), 's.id as sale_id', 's.number', 's.branch_id', 's.customer_id', 's.patient_name',
+            'si.id as line_id', 'si.product_id', 'si.product_unit_id', 'si.unit_price', 'si.discount_percent',
+        ];
 
-        $totals = (clone $base)->selectRaw('COUNT(*) as lines_count, COUNT(DISTINCT s.id) as bills, SUM(si.quantity * si.unit_price) as gross,
-            SUM(si.discount_amount) as discount, SUM(si.total) as amount, SUM(si.cost) as cost')->first();
+        $sold = $common(DB::table('sale_items as si')->join('sales as s', 's.id', '=', 'si.sale_id'))
+            ->where('s.created_at', '>=', $start)->where('s.created_at', '<', $end)
+            ->when($user, fn ($q) => $q->where('s.user_id', $user))
+            ->select([...$cols('sale', 's.created_at', 's.user_id'),
+                DB::raw('si.quantity as quantity'), DB::raw('si.quantity * si.unit_price as gross'), DB::raw('si.discount_amount as discount_amount'),
+                DB::raw('si.deal_discount as deal_discount'), DB::raw('si.bill_discount as bill_discount'), DB::raw('si.total as total'), DB::raw('si.cost as cost'),
+                DB::raw("{$methods} as methods")]);
+        $voided = $common(DB::table('sale_items as si')->join('sales as s', 's.id', '=', 'si.sale_id'))
+            ->whereNotNull('s.voided_at')->where('s.voided_at', '>=', $start)->where('s.voided_at', '<', $end)
+            ->when($user, fn ($q) => $q->where('s.voided_by', $user))
+            ->select([...$cols('void', 's.voided_at', 's.voided_by'),
+                DB::raw('-si.quantity as quantity'), DB::raw('-(si.quantity * si.unit_price) as gross'), DB::raw('-si.discount_amount as discount_amount'),
+                DB::raw('-si.deal_discount as deal_discount'), DB::raw('-si.bill_discount as bill_discount'), DB::raw('-si.total as total'), DB::raw('-si.cost as cost'),
+                DB::raw("{$methods} as methods")]);
+        // A return takes back part of a line: its share of the line's packs, gross and cost.
+        $share = 'ri.base_qty / NULLIF(si.base_qty, 0)';
+        $returned = $common(DB::table('sale_return_items as ri')->join('sale_returns as r', 'r.id', '=', 'ri.sale_return_id')
+            ->join('sale_items as si', 'si.id', '=', 'ri.sale_item_id')->join('sales as s', 's.id', '=', 'si.sale_id'))
+            ->where('r.created_at', '>=', $start)->where('r.created_at', '<', $end)
+            ->when($user, fn ($q) => $q->where('r.user_id', $user))
+            ->select([...$cols('return', 'r.created_at', 'r.user_id'),
+                DB::raw("-ROUND(si.quantity * {$share}, 2) as quantity"), DB::raw("-ROUND(si.quantity * si.unit_price * {$share}) as gross"),
+                DB::raw("-(ROUND(si.quantity * si.unit_price * {$share}) - ri.amount) as discount_amount"), DB::raw('0 as deal_discount'), DB::raw('0 as bill_discount'),
+                DB::raw('-CAST(ri.amount AS SIGNED) as total'), DB::raw("-ROUND(si.cost * {$share}) as cost"), DB::raw('r.refund_method as methods')]);
 
-        $query = $base
-            ->join('product_units as u', 'u.id', '=', 'si.product_unit_id')
-            ->join('branches as b', 'b.id', '=', 's.branch_id')
-            ->leftJoin('users as c', 'c.id', '=', 's.user_id')
-            ->leftJoin('customers as cu', 'cu.id', '=', 's.customer_id')
-            ->select([
-                's.id as sale_id', 's.number', 's.created_at', 's.voided_at', 'b.code as branch', 'c.name as cashier', 'cu.name as customer', 's.patient_name',
-                'p.code', 'p.name', 'p.strength', 'u.name as unit', 'u.multiplier', 'si.quantity', 'si.unit_price', 'si.discount_percent',
-                'si.discount_amount', 'si.deal_discount', 'si.bill_discount', 'si.total', 'si.cost', 'si.returned_qty', 'si.base_qty',
-                DB::raw('(SELECT GROUP_CONCAT(DISTINCT sp.method ORDER BY sp.method) FROM sale_payments sp WHERE sp.sale_id = s.id) as methods'),
-            ])
-            ->orderByDesc('s.id')->orderBy('si.id');
+        $parts = collect(['sale' => $sold, 'void' => $voided, 'return' => $returned])->only($type ? [$type] : ['sale', 'void', 'return'])->values();
+        $union = $parts->slice(1)->reduce(fn ($u, $q) => $u->unionAll($q), $parts->first());
+        $x = fn () => DB::query()->fromSub($union, 'x');
+
+        $t = $x()->selectRaw("COUNT(*) as lines_count, COUNT(DISTINCT CASE WHEN kind = 'sale' THEN sale_id END) as bills,
+            COALESCE(SUM(gross), 0) as gross, COALESCE(SUM(discount_amount), 0) as discount, COALESCE(SUM(total), 0) as amount, COALESCE(SUM(cost), 0) as cost,
+            COALESCE(SUM(CASE WHEN kind = 'sale' THEN total END), 0) as sales, COALESCE(SUM(CASE WHEN kind = 'void' THEN total END), 0) as voids,
+            COALESCE(SUM(CASE WHEN kind = 'return' THEN total END), 0) as returns_amount,
+            COUNT(DISTINCT CASE WHEN kind = 'void' THEN sale_id END) as void_bills,
+            COUNT(DISTINCT CASE WHEN kind = 'return' THEN CONCAT(sale_id, '-', at) END) as return_count")->first();
+
+        $query = $x()
+            ->join('products as p', 'p.id', '=', 'x.product_id')
+            ->join('product_units as u', 'u.id', '=', 'x.product_unit_id')
+            ->join('branches as b', 'b.id', '=', 'x.branch_id')
+            ->leftJoin('users as c', 'c.id', '=', 'x.by_user')
+            ->leftJoin('customers as cu', 'cu.id', '=', 'x.customer_id')
+            ->select(['x.*', 'b.code as branch', 'c.name as cashier', 'cu.name as customer', 'p.code', 'p.name', 'p.strength', 'u.name as unit'])
+            ->orderByDesc('x.at')->orderByDesc('x.sale_id')->orderBy('x.line_id');
 
         return [$query, [
-            'lines' => (int) $totals->lines_count,
-            'bills' => (int) $totals->bills,
-            'gross' => (int) $totals->gross,
-            'discount' => (int) $totals->discount,
-            'amount' => (int) $totals->amount,
-            'cost' => (int) $totals->cost,
+            'lines' => (int) $t->lines_count,
+            'bills' => (int) $t->bills,
+            'gross' => (int) $t->gross,
+            'discount' => (int) $t->discount,
+            'amount' => (int) $t->amount,
+            'cost' => (int) $t->cost,
+            'sales' => (int) $t->sales,
+            'voids' => (int) $t->voids,
+            'void_bills' => (int) $t->void_bills,
+            'returns' => (int) $t->returns_amount,
+            'return_count' => (int) $t->return_count,
         ]];
     }
 }

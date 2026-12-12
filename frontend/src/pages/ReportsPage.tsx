@@ -142,7 +142,7 @@ function SalesReport({ scope, scopeLabel, several }: Props) {
           <Stat label="Rounding" value={formatPKR(s.rounding)} sub="to whole rupees, on top of net" />
         </div>
       )}
-      {!data ? <TableSkeleton columns={6} /> : data.rows.length === 0 ? <EmptyState title="No sales in this period" /> : isPayment ? (
+      {!data ? <TableSkeleton columns={6} /> : data.rows.length === 0 ? <EmptyState title="Nothing in this period" /> : isPayment ? (
         <DataTable columns={payColumns} rows={data.rows as PaymentRow[]} />
       ) : (
         <DataTable columns={columns} rows={data.rows as SalesRow[]} totals={s ? ['Total', ...(group === 'product' ? [''] : []), s.bills, formatPKR(s.gross), formatPKR(s.discount), formatPKR(s.returns), formatPKR(s.net), ...(canCost ? [formatPKR(s.cost ?? 0), formatPKR(s.profit ?? 0), s.margin !== null ? `${s.margin}` : ''] : [])] : undefined} />
@@ -185,15 +185,21 @@ function StockReport({ scope, scopeLabel, several }: Props) {
   );
 }
 
+type RegisterType = 'sale' | 'void' | 'return';
+const TYPE_LABEL: Record<RegisterType, string> = { sale: 'Sale', void: 'Void', return: 'Return' };
 interface RegisterRow {
-  sale_id: number; number: string; date: string; time: string; branch: string; cashier: string | null; customer: string | null;
+  type: RegisterType; sale_id: number; number: string; date: string; time: string; branch: string; cashier: string | null; customer: string | null;
   code: string; product: string; unit: string; quantity: number; rate: number; gross: number; discount_percent: number;
   deal_discount: number; bill_discount: number; discount: number; amount: number; cost: number | null; profit: number | null;
-  payment: string; returned: number; voided: boolean;
+  payment: string; payments: Record<string, number>;
 }
-interface RegisterTotals { lines: number; bills: number; gross: number; discount: number; amount: number; cost: number | null; profit: number | null }
+interface RegisterTotals {
+  lines: number; bills: number; gross: number; discount: number; amount: number; cost: number | null; profit: number | null;
+  sales: number; voids: number; void_bills: number; returns: number; return_count: number; payments: Record<string, number>;
+}
+interface PayMethod { method: string; label: string }
 
-/** Every line sold: bill, date, product, qty, rate, discounts, amount, payment — searchable, paged, exportable in full. */
+/** Every line sold (+), voided (−) and returned (−, on the day of the return), each with its bill number and type — searchable, paged, exportable in full. */
 function RegisterReport({ scope, scopeLabel, several }: Props) {
   const { hasPermission } = useAuth();
   const canCost = hasPermission('stock:view-cost');
@@ -201,16 +207,16 @@ function RegisterReport({ scope, scopeLabel, several }: Props) {
   const [range, setRange] = useState<DateRange>({ from: new Date(), to: new Date() });
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
-  const [voided, setVoided] = useState('');
+  const [type, setType] = useState('');
   const [page, setPage] = useState(1);
   useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [search]);
   const from = ymd(range.from), to = ymd(range.to);
-  const params = { from, to, branches: scope, search: q || undefined, include_voided: voided ? 1 : undefined };
-  const data = useLoad<Paginated<RegisterRow> & { totals: RegisterTotals }>('/reports/sales-register', { ...params, page }, [from, to, scope, q, voided, page]);
+  const params = { from, to, branches: scope, search: q || undefined, type: type || undefined };
+  const data = useLoad<Paginated<RegisterRow> & { totals: RegisterTotals; methods: PayMethod[] }>('/reports/sales-register', { ...params, page }, [from, to, scope, q, type, page]);
   const t = data?.totals;
   const discountText = (r: RegisterRow) => [r.discount_percent ? `${r.discount_percent}%` : '', r.deal_discount ? `deal ${formatPKR(r.deal_discount)}` : '', r.bill_discount ? `bill ${formatPKR(r.bill_discount)}` : ''].filter(Boolean).join(' · ');
   const columns: ExportColumn<RegisterRow>[] = [
-    { header: 'Date', value: (r) => formatDate(r.date) }, { header: 'Time', value: (r) => r.time }, { header: 'Bill no.', value: (r) => r.number },
+    { header: 'Date', value: (r) => formatDate(r.date) }, { header: 'Time', value: (r) => r.time }, { header: 'Type', value: (r) => TYPE_LABEL[r.type] }, { header: 'Bill no.', value: (r) => r.number },
     ...(several ? [{ header: 'Branch', value: (r: RegisterRow) => r.branch }] : []),
     { header: 'Cashier', value: (r) => r.cashier ?? '' }, { header: 'Customer / patient', value: (r) => r.customer ?? '' },
     { header: 'Code', value: (r) => r.code }, { header: 'Product', value: (r) => r.product, width: 30 }, { header: 'Pack', value: (r) => r.unit },
@@ -218,12 +224,15 @@ function RegisterReport({ scope, scopeLabel, several }: Props) {
     { header: 'Gross', value: (r) => rupees(r.gross), type: 'money' }, { header: 'Discount', value: (r) => rupees(r.discount), type: 'money' },
     { header: 'Discount detail', value: discountText }, { header: 'Amount', value: (r) => rupees(r.amount), type: 'money' },
     ...(canCost ? [{ header: 'Cost', value: (r: RegisterRow) => rupees(r.cost), type: 'money' as const }, { header: 'Profit', value: (r: RegisterRow) => rupees(r.profit), type: 'money' as const }] : []),
-    { header: 'Payment', value: (r) => r.payment }, { header: 'Returned', value: (r) => r.returned || '', type: 'number' }, { header: 'Voided', value: (r) => (r.voided ? 'Voided' : '') },
   ];
+  // One amount column per payment method used in the period (Cash, Card, JazzCash…).
+  const payColumns = (methods: PayMethod[]): ExportColumn<RegisterRow>[] =>
+    methods.map((m) => ({ header: m.label, value: (r: RegisterRow) => (r.payments[m.method] ? rupees(r.payments[m.method]) : ''), type: 'money' as const }));
   const exportDoc = async (): Promise<ExportDocument | null> => {
-    const all = (await api.get<{ data: RegisterRow[] }>('/reports/sales-register', { params: { ...params, all: 1 } })).data.data;
+    const res = (await api.get<{ data: RegisterRow[]; methods: PayMethod[] }>('/reports/sales-register', { params: { ...params, all: 1 } })).data;
+    const all = res.data;
     return { filename: `sales_register_${from}_${to}`, heading: `Sales register — ${format(range.from, 'dd MMM yyyy')} to ${format(range.to, 'dd MMM yyyy')}`, subheading: scopeLabel,
-      tables: [{ title: 'Sales register', columns, rows: all }] };
+      tables: [{ title: 'Sales register', columns: [...columns, ...payColumns(res.methods)], rows: all }] };
   };
   return (
     <div className="space-y-4">
@@ -231,33 +240,44 @@ function RegisterReport({ scope, scopeLabel, several }: Props) {
         <DateRangeFilter value={range} onChange={(r) => { setRange(r); setPage(1); }} />
         <div className="flex flex-1 flex-wrap justify-end gap-2">
           <div className="w-64"><SearchInput value={search} onChange={setSearch} placeholder="Bill no., product, customer…" /></div>
-          <FilterSelect label="Without voided bills" value={voided} onChange={(v) => { setVoided(v); setPage(1); }} options={[{ value: '1', label: 'With voided bills' }]} className="w-52" />
+          <FilterSelect label="Sales, voids & returns" value={type} onChange={(v) => { setType(v); setPage(1); }} options={[{ value: 'sale', label: 'Sales only' }, { value: 'void', label: 'Voids only' }, { value: 'return', label: 'Returns only' }]} className="w-52" />
           <ExportMenu build={exportDoc} disabled={!data?.total} />
         </div>
       </div>
       {t && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <Stat label="Amount" value={formatPKR(t.amount)} sub={`${t.bills} bills · ${t.lines} lines`} />
-          <Stat label="Gross" value={formatPKR(t.gross)} />
-          <Stat label="Discounts" value={formatPKR(t.discount)} />
+          <Stat label="Sales" value={formatPKR(t.sales)} sub={`${t.bills} bills`} />
+          <Stat label="Voids" value={formatPKR(t.voids)} sub={`${t.void_bills} bill${t.void_bills === 1 ? '' : 's'}`} />
+          <Stat label="Returns" value={formatPKR(t.returns)} sub={`${t.return_count} return${t.return_count === 1 ? '' : 's'}`} />
+          <Stat label="Net" value={formatPKR(t.amount)} sub={`discounts ${formatPKR(t.discount)} · ${t.lines} lines`} />
           {t.profit !== null && <Stat label="Profit" value={formatPKR(t.profit)} sub={`cost ${formatPKR(t.cost ?? 0)}`} />}
         </div>
       )}
-      {!data ? <TableSkeleton columns={10} /> : data.data.length === 0 ? <EmptyState title="No sales in this period" /> : (
+      {data && data.methods.length > 0 && (
+        <div className="flex flex-wrap gap-x-6 gap-y-1 rounded-xl border bg-card px-4 py-2.5 text-sm">
+          <span className="text-muted-foreground">Taken, net of voids and refunds:</span>
+          {data.methods.map((m) => <span key={m.method}>{m.label} <b className={cn('tabular-nums', (t?.payments[m.method] ?? 0) < 0 && 'text-destructive')}>{formatPKR(t?.payments[m.method] ?? 0)}</b></span>)}
+        </div>
+      )}
+      {!data ? <TableSkeleton columns={10} /> : data.data.length === 0 ? <EmptyState title="Nothing in this period" /> : (
         <div className="overflow-x-auto rounded-xl border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Bill</TableHead><TableHead>Product</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Rate</TableHead>
-                <TableHead className="text-right">Gross</TableHead><TableHead className="text-right">Discount</TableHead><TableHead className="text-right">Amount</TableHead>
-                {canCost && <TableHead className="text-right">Profit</TableHead>}<TableHead>Payment</TableHead>
+                <TableHead>Bill</TableHead><TableHead>Type</TableHead><TableHead>Product</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Rate</TableHead>
+<TableHead className="text-right">Discount</TableHead><TableHead className="text-right">Amount</TableHead>
+                {canCost && <TableHead className="text-right">Profit</TableHead>}
+                {data.methods.map((m) => <TableHead key={m.method} className="text-right">{m.label}</TableHead>)}
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.data.map((r, i) => {
-                const first = i === 0 || data.data[i - 1].sale_id !== r.sale_id;
+                const prev = data.data[i - 1];
+                // One bill's lines of one kind at one moment are grouped under a single heading.
+                const first = i === 0 || prev.sale_id !== r.sale_id || prev.type !== r.type || prev.date !== r.date || prev.time !== r.time;
+                const minus = r.type !== 'sale';
                 return (
-                  <TableRow key={`${r.sale_id}-${i}`} className={cn(r.voided && 'opacity-50 line-through', !first && 'border-t-0')}>
+                  <TableRow key={`${r.sale_id}-${r.type}-${i}`} className={cn(minus && 'bg-destructive/5', !first && 'border-t-0')}>
                     <TableCell className="whitespace-nowrap text-sm">
                       {first && <>
                         <button type="button" className="font-mono text-xs underline" onClick={() => navigate(`/sales?search=${encodeURIComponent(r.number)}`)}>{r.number}</button>
@@ -265,14 +285,18 @@ function RegisterReport({ scope, scopeLabel, several }: Props) {
                         <div className="text-xs text-muted-foreground">{formatDate(r.date)} {r.time} · {r.cashier}{r.customer && ` · ${r.customer}`}</div>
                       </>}
                     </TableCell>
-                    <TableCell className="text-sm"><div className="font-medium">{r.product}</div><div className="text-xs text-muted-foreground">{r.code}{r.returned ? ` · ${r.returned} ${r.unit} returned` : ''}</div></TableCell>
+                    <TableCell className="text-sm">{first && <StatusBadge status={TYPE_LABEL[r.type]} variant={r.type === 'sale' ? 'outline' : 'destructive'} />}</TableCell>
+                    <TableCell className="text-sm"><div className="font-medium">{r.product}</div><div className="text-xs text-muted-foreground">{r.code}</div></TableCell>
                     <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">{r.quantity} {r.unit}</TableCell>
                     <TableCell className="text-right text-sm tabular-nums">{formatPKR(r.rate)}</TableCell>
-                    <TableCell className="text-right text-sm tabular-nums">{formatPKR(r.gross)}</TableCell>
                     <TableCell className="text-right text-sm tabular-nums">{r.discount ? <>{formatPKR(-r.discount)}<div className="text-xs text-muted-foreground">{discountText(r)}</div></> : '—'}</TableCell>
-                    <TableCell className="text-right text-sm font-medium tabular-nums">{formatPKR(r.amount)}</TableCell>
+                    <TableCell className={cn('text-right text-sm font-medium tabular-nums', minus && 'text-destructive')}>{formatPKR(r.amount)}</TableCell>
                     {canCost && <TableCell className="text-right text-sm tabular-nums">{r.profit !== null ? formatPKR(r.profit) : '—'}</TableCell>}
-                    <TableCell className="text-sm">{first ? r.payment : ''}</TableCell>
+                    {data.methods.map((m) => (
+                      <TableCell key={m.method} className={cn('text-right text-sm tabular-nums', (r.payments[m.method] ?? 0) < 0 && 'text-destructive')}>
+                        {r.payments[m.method] ? formatPKR(r.payments[m.method]) : ''}
+                      </TableCell>
+                    ))}
                   </TableRow>
                 );
               })}
@@ -281,7 +305,7 @@ function RegisterReport({ scope, scopeLabel, several }: Props) {
         </div>
       )}
       {data && <Pager page={data.current_page} lastPage={data.last_page} total={data.total} onChange={setPage} />}
-      <p className="text-xs text-muted-foreground">Amounts are what each line was sold for (before bill rounding). Returns stay on their own day in “Sales & profit”; here “returned” shows what came back of a line. Export gives every line of the period, not just this page.</p>
+      <p className="text-xs text-muted-foreground">Sales are plus; voids and returns are minus, on the day they happened, with the bill’s own number — a return counts on the day it is taken back, not the day of the sale. Amounts are before bill rounding. Payment columns spread each bill’s payments over its lines in proportion to their amounts; a return is refunded in its refund method’s column. Export gives every row of the period, not just this page.</p>
     </div>
   );
 }

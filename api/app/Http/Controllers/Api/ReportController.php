@@ -126,10 +126,12 @@ class ReportController extends Controller
     }
 
     /**
-     * Sales register — one row per line sold: `?from&to&search&user_id&include_voided&page&per_page`
-     * (`all=1`: every row, up to 20 000, for export). → `{ data: [...], current_page, last_page,
-     * total, totals: { lines, bills, gross, discount, amount, cost?, profit? } }`. Cost / profit
-     * need `stock:view-cost`. Amounts are what the line was sold for; `returned` is in packs.
+     * Sales register — one row per line: sold (+), voided (−, on the day of the void) and returned
+     * (−, on the day of the return); every row carries the bill's number and `type`
+     * (sale · void · return). `?from&to&search&user_id&type&page&per_page` (`all=1`: every row, up
+     * to 20 000, for export). → `{ data: [...], current_page, last_page, total, totals: { lines,
+     * bills, gross, discount, amount (net), sales, voids, void_bills, returns, return_count, cost?,
+     * profit? } }`. Cost / profit need `stock:view-cost`. Amounts are before bill rounding.
      */
     public function salesRegister(Request $request): array
     {
@@ -137,45 +139,63 @@ class ReportController extends Controller
             ...$this->periodRules(),
             'search' => ['nullable', 'string', 'max:100'],
             'user_id' => ['nullable', 'integer'],
-            'include_voided' => ['nullable', 'boolean'],
+            'type' => ['nullable', Rule::in(['sale', 'void', 'return'])],
             'all' => ['nullable', 'boolean'],
             'per_page' => ['nullable', 'integer', 'min:10', 'max:500'],
         ]);
         [$ids] = $this->scope($request);
         $cost = $request->user()->can('stock:view-cost');
         [$query, $totals] = $this->reports->salesRegister($ids, $data['from'], $data['to'], $data);
-        $row = fn ($r) => [
-            'sale_id' => $r->sale_id,
-            'number' => $r->number,
-            'date' => substr($r->created_at, 0, 10),
-            'time' => substr($r->created_at, 11, 5),
-            'branch' => $r->branch,
-            'cashier' => $r->cashier,
-            'customer' => $r->customer ?? $r->patient_name,
-            'code' => $r->code,
-            'product' => trim($r->name.' '.$r->strength),
-            'unit' => $r->unit,
-            'quantity' => (int) $r->quantity,
-            'rate' => (int) $r->unit_price,
-            'gross' => (int) $r->quantity * (int) $r->unit_price,
-            'discount_percent' => (float) $r->discount_percent,
-            'deal_discount' => (int) $r->deal_discount,
-            'bill_discount' => (int) $r->bill_discount,
-            'discount' => (int) $r->discount_amount,
-            'amount' => (int) $r->total,
-            'cost' => $cost ? (int) $r->cost : null,
-            'profit' => $cost ? (int) $r->total - (int) $r->cost : null,
-            'payment' => collect(explode(',', (string) $r->methods))->filter()->map(fn ($m) => PaymentMethods::label($m))->join(' + '),
-            'returned' => $r->returned_qty ? round($r->returned_qty / max(1, $r->multiplier), 2) : 0,
-            'voided' => $r->voided_at !== null,
-        ];
+        $pay = [];
+        $row = function ($r) use (&$pay, $cost) {
+            return [
+                'type' => $r->kind,
+                'sale_id' => $r->sale_id,
+                'number' => $r->number,
+                'date' => substr($r->at, 0, 10),
+                'time' => substr($r->at, 11, 5),
+                'branch' => $r->branch,
+                'cashier' => $r->cashier,
+                'customer' => $r->customer ?? $r->patient_name,
+                'code' => $r->code,
+                'product' => trim($r->name.' '.$r->strength),
+                'unit' => $r->unit,
+                'quantity' => (float) $r->quantity == (int) $r->quantity ? (int) $r->quantity : round((float) $r->quantity, 2),
+                'rate' => (int) $r->unit_price,
+                'gross' => (int) $r->gross,
+                'discount_percent' => (float) $r->discount_percent,
+                'deal_discount' => (int) $r->deal_discount,
+                'bill_discount' => (int) $r->bill_discount,
+                'discount' => (int) $r->discount_amount,
+                'amount' => (int) $r->total,
+                'cost' => $cost ? (int) $r->cost : null,
+                'profit' => $cost ? (int) $r->total - (int) $r->cost : null,
+                'payment' => collect(explode(',', (string) $r->methods))->filter()->map(fn ($m) => PaymentMethods::label($m))->join(' + '),
+                // Amount by method (cash, card, jazzcash…): the bill's payments spread over its lines.
+                'payments' => (object) ($pay[ReportService::registerKey($r)] ?? []),
+            ];
+        };
+        // Totals by method over every row of the period (not just this page), and the methods used.
+        $byMethod = [];
+        foreach ($this->reports->registerPayments((clone $query)->reorder()->select(['x.kind', 'x.sale_id', 'x.line_id', 'x.total', 'x.methods', 'x.at'])->get()) as $split) {
+            foreach ($split as $m => $a) {
+                $byMethod[$m] = ($byMethod[$m] ?? 0) + $a;
+            }
+        }
+        $order = array_keys(PaymentMethods::LABELS);
+        $methods = collect(array_keys($byMethod))->sortBy(fn ($m) => ($i = array_search($m, $order, true)) === false ? 99 : $i)->values()
+            ->map(fn ($m) => ['method' => $m, 'label' => PaymentMethods::label($m)])->all();
+        $totals['payments'] = (object) $byMethod;
         $totals = [...$totals, 'cost' => $cost ? $totals['cost'] : null, 'profit' => $cost ? $totals['amount'] - $totals['cost'] : null];
         if ($request->boolean('all')) {
-            $rows = $query->limit(20000)->get()->map($row);
+            $items = $query->limit(20000)->get();
+            $pay = $this->reports->registerPayments($items);
+            $rows = $items->map($row);
 
-            return ['data' => $rows, 'current_page' => 1, 'last_page' => 1, 'total' => $rows->count(), 'totals' => $totals];
+            return ['data' => $rows, 'current_page' => 1, 'last_page' => 1, 'total' => $rows->count(), 'totals' => $totals, 'methods' => $methods];
         }
         $page = $query->paginate($request->integer('per_page', 100));
+        $pay = $this->reports->registerPayments($page->items());
 
         return [
             'data' => collect($page->items())->map($row),
@@ -183,6 +203,7 @@ class ReportController extends Controller
             'last_page' => $page->lastPage(),
             'total' => $page->total(),
             'totals' => $totals,
+            'methods' => $methods,
         ];
     }
 
