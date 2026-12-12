@@ -494,6 +494,39 @@ class SalesTest extends TestCase
         $this->assertSame([true, 2, 36300, 36000, -300, 0], [$d['closed'], $d['shifts'], $d['expected_cash'], $d['counted_cash'], $d['variance'], $d['open_expected_cash']]);
     }
 
+    public function test_closing_counts_notes_checks_card_slips_prints_a_slip_and_old_drawers_are_flagged(): void
+    {
+        $date = today()->toDateString();
+        // Yesterday: a bill nobody counted.
+        $old = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json('id');
+        Sale::whereKey($old)->update(['created_at' => now()->subDay()]);
+        $flag = $this->getJson('/api/v1/cash-closing/uncounted', $this->br1())->assertOk();
+        $this->assertSame([today()->subDay()->toDateString(), 3300, 0], [$flag->json('days.0.date'), $flag->json('days.0.drawers.0.expected_cash'), $flag->json('days.0.drawers.0.shifts')]);
+
+        $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 1]])->assertCreated(); // 33000 cash
+        $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]], ['payments' => [['method' => 'card', 'amount' => 6600, 'reference' => '1234']]])->assertCreated();
+        $row = collect($this->getJson('/api/v1/cash-closing', $this->br1())->json('cashiers'))->firstWhere('user_id', $this->admin->id);
+        $this->assertSame([1, 6600], [$row['open']['card_count'], $row['open']['card_amount']]);
+
+        // Notes that aren't notes, or a total that doesn't match them, are refused.
+        $base = ['date' => $date, 'user_id' => $this->admin->id];
+        $this->postJson('/api/v1/cash-closing', [...$base, 'denominations' => ['3' => 1]], $this->br1())->assertStatus(422);
+        $this->postJson('/api/v1/cash-closing', [...$base, 'denominations' => ['100' => 1], 'counted_cash' => 999], $this->br1())->assertStatus(422);
+
+        // Rs 5,000 float + Rs 330 takings, counted in notes: Rs 10 short. The terminal settled Rs 60, not Rs 66.
+        $this->postJson('/api/v1/cash-closing', [...$base, 'denominations' => ['5000' => 1, '100' => 3, '20' => 1, '10' => 0], 'opening_float' => 500000,
+            'card_slips' => 1, 'card_settled' => 6000], $this->br1())
+            ->assertOk()->assertJsonPath('variance', -1000)->assertJsonPath('card_variance', -600);
+        $shift = collect($this->getJson('/api/v1/cash-closing', $this->br1())->json('cashiers'))->firstWhere('user_id', $this->admin->id)['shifts'][0];
+        $this->assertSame([532000, 1, 6000, -600], [$shift['counted_cash'], $shift['card_slips'], $shift['card_settled'], $shift['card_variance']]);
+        $this->assertEquals(['5000' => 1, '100' => 3, '20' => 1], $shift['denominations']);
+
+        $slip = $this->getJson("/api/v1/cash-closings/{$shift['id']}/slip", $this->br1())->assertOk();
+        $rows = collect($slip->json('rows'))->mapWithKeys(fn ($r) => [$r['left'] => $r['right']]);
+        $this->assertSame(['Rs.330', 'Short Rs.10', 'Rs.5,000', 'Rs.60', 'Short Rs.6'], [$rows['Cash expected'], $rows['Difference'], $rows['5000 x 1'], $rows['Settlement report'], $rows['Card difference']]);
+        $this->assertNotNull($slip->json('settings.paper_width'));
+    }
+
     public function test_receipt_and_item_history(): void
     {
         $sale = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]], ['patient_name' => 'Ayesha', 'amount_received' => 10000])->assertCreated();

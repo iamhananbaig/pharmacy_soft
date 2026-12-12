@@ -129,6 +129,7 @@ object EscPos {
             when {
                 r.left == "-" -> p.rule('-', w)
                 r.right == null -> { p.feed(1); p.bold(true); p.text(r.left + "\n"); p.bold(false) }
+                r.right.isEmpty() -> { p.bold(r.bold); p.text(wrap(r.left, w).joinToString("\n") + "\n"); p.bold(false) } // a line of text (a note)
                 else -> { p.bold(r.bold); p.text(twoColumns(r.left, r.right, w)); p.bold(false) }
             }
         }

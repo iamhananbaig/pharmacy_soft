@@ -2,6 +2,7 @@ import { Outlet, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { BranchSwitcher } from '@/components/BranchSwitcher';
 import { ApprovalAlert } from '@/components/ApprovalAlert';
+import { UncountedDrawersAlert } from '@/components/UncountedDrawersAlert';
 import {
   SidebarProvider,
   Sidebar,
@@ -108,6 +109,7 @@ export function Layout() {
             <BranchSwitcher />
           </div>
         </header>
+        <UncountedDrawersAlert />
         {/* Bottom padding on phones keeps content clear of the tab bar */}
         <div className="flex-1 min-h-0 overflow-auto pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 print:overflow-visible print:pb-0">
           <Outlet />

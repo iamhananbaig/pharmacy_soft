@@ -10,12 +10,18 @@ class CashClosing extends Model
 {
     protected $fillable = [
         'branch_id', 'date', 'user_id', 'shift', 'period_from', 'period_to', 'sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'payouts',
-        'credit_amount', 'non_cash_amount', 'expected_cash', 'opening_float', 'counted_cash', 'variance', 'note', 'closed_by',
+        'credit_amount', 'non_cash_amount', 'card_count', 'card_amount', 'card_slips', 'card_settled', 'card_variance', 'expected_cash', 'opening_float',
+        'counted_cash', 'denominations', 'variance', 'note', 'closed_by',
     ];
 
     protected function casts(): array
     {
-        return ['date' => 'date:Y-m-d', 'period_from' => 'datetime', 'period_to' => 'datetime'];
+        return ['date' => 'date:Y-m-d', 'period_from' => 'datetime', 'period_to' => 'datetime', 'denominations' => 'array'];
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function cashier(): BelongsTo

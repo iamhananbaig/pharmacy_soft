@@ -22,6 +22,9 @@ use Illuminate\Support\Facades\DB;
  */
 class CashDrawers
 {
+    /** Notes and coins (rupees) a drawer is counted in. */
+    public const NOTES = [5000, 1000, 500, 100, 50, 20, 10, 5, 2, 1];
+
     /**
      * Live figures per cashier for a day, keyed by user id. `$from` / `$to` narrow it to a shift:
      * after `$from` (exclusive) up to `$to` (inclusive), by when each thing was entered.
@@ -39,7 +42,7 @@ class CashDrawers
         $byMethod = $in(DB::table('sale_payments as p')->join('sales as s', 's.id', '=', 'p.sale_id')
             ->where('s.branch_id', $branch->id)->whereDate('s.created_at', $date)->whereNull('s.voided_at')->where('p.method', '!=', 'credit')
             ->when($userId, fn ($q) => $q->where('s.user_id', $userId)), 's.created_at')
-            ->groupBy('s.user_id', 'p.method')->select('s.user_id', 'p.method')->selectRaw('SUM(p.amount) as amount')->get()->groupBy('user_id');
+            ->groupBy('s.user_id', 'p.method')->select('s.user_id', 'p.method')->selectRaw('COUNT(*) as n, SUM(p.amount) as amount')->get()->groupBy('user_id');
         $refunds = $in(SaleReturn::where('branch_id', $branch->id)->whereDate('created_at', $date)->where('refund_method', 'cash')
             ->when($userId, fn ($q) => $q->where('user_id', $userId)), 'created_at')->groupBy('user_id')->selectRaw('user_id, SUM(total) as t')->pluck('t', 'user_id');
         $receipts = $in(CustomerPayment::where('branch_id', $branch->id)->whereDate('created_at', $date)->whereNull('voided_at')->where('method', 'cash')
@@ -55,6 +58,7 @@ class CashDrawers
             $methods = collect($byMethod[$id] ?? []);
             $cash = (int) ($methods->firstWhere('method', 'cash')->amount ?? 0);
             $nonCash = $methods->where('method', '!=', 'cash')->map(fn ($m) => ['method' => $m->method, 'label' => PaymentMethods::label($m->method), 'amount' => (int) $m->amount])->values();
+            $card = $methods->firstWhere('method', 'card');
             $refund = (int) ($refunds[$id] ?? 0);
             $receipt = (int) ($receipts[$id] ?? 0);
             $payout = (int) ($payouts[$id] ?? 0);
@@ -71,6 +75,9 @@ class CashDrawers
                 'credit_amount' => (int) ($r->credit ?? 0),
                 'non_cash_amount' => (int) $nonCash->sum('amount'),
                 'non_cash' => $nonCash,
+                // Card payments (slips) the till took: checked at closing against the terminal.
+                'card_count' => (int) ($card->n ?? 0),
+                'card_amount' => (int) ($card->amount ?? 0),
                 'expected_cash' => $cash - $refund + $receipt - $payout,
                 'pending_voids' => (int) ($pending[$id] ?? 0),
             ]];
@@ -142,7 +149,7 @@ class CashDrawers
     {
         return [
             'sales_count' => 0, 'gross_amount' => 0, 'voided_count' => 0, 'voided_amount' => 0, 'cash_sales' => 0, 'refunds' => 0, 'receipts' => 0, 'payouts' => 0,
-            'credit_amount' => 0, 'non_cash_amount' => 0, 'non_cash' => [], 'expected_cash' => 0, 'pending_voids' => 0,
+            'credit_amount' => 0, 'non_cash_amount' => 0, 'non_cash' => [], 'card_count' => 0, 'card_amount' => 0, 'expected_cash' => 0, 'pending_voids' => 0,
         ];
     }
 }

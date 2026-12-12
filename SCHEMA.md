@@ -431,7 +431,10 @@ covers what was entered after `period_from` (exclusive; null = start of the day,
 shift's `period_to`) up to `period_to` (the closing time). `sales_count, gross_amount,
 voided_count, voided_amount, refunds (cash), receipts (cash on accounts), payouts, credit_amount,
 non_cash_amount, expected_cash (= cash sales − refunds + receipts − payouts), opening_float,
-counted_cash, variance (= counted − float − expected), note, closed_by, timestamps`.
+counted_cash, denominations (json, note value → count; null = total typed), variance (= counted − float − expected),
+card_count / card_amount (card payments at the till in the shift), card_slips (counted), card_settled
+(card machine's settlement report total), card_variance (= settled − card_amount; null = not checked), note,
+closed_by, timestamps`.
 
 ## fiscal_submissions
 Outbox for a future FBR provider: `sale_id, provider, status (pending · submitted ·

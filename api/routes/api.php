@@ -226,6 +226,8 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/void-requests/{voidRequest}/reject', [VoidRequestController::class, 'reject'])->middleware('permission:sales:void-approve');
         Route::get('/cash-closing', [CashClosingController::class, 'show'])->middleware('permission:cash:close');
         Route::post('/cash-closing', [CashClosingController::class, 'store'])->middleware('permission:cash:close');
+        Route::get('/cash-closing/uncounted', [CashClosingController::class, 'uncounted'])->middleware('permission:cash:close');
+        Route::get('/cash-closings/{closing}/slip', [CashClosingController::class, 'slip'])->middleware('permission:cash:close');
 
         // Day-end summary (cashiers: their branch only)
         Route::get('/reports/day-end', [DayEndController::class, 'show'])->middleware('permission:reports:view|cash:close');

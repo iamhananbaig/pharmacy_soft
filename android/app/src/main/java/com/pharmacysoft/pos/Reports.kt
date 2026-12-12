@@ -459,6 +459,12 @@ class DayEndActivity : ReportScreenActivity() {
         val counted = sheet.moneyInput("Cash counted (Rs.)", null)
         val float = sheet.moneyInput("Opening float in it (Rs.)", null, "0")
         val diff = text("", 15f, bold = true).also { sheet.body.addView(it, lp().apply { topMargin = dp(8) }) }
+        val cards = w.optInt("open_card_count")
+        val cardAmount = w.optLong("open_card_amount")
+        sheet.section("Card machine: till took ${plural(cards, "card payment")} · ${rs(cardAmount)}")
+        val slips = sheet.textInput("Card slips counted", null, if (cards > 0) "$cards at the till" else "Optional", type = android.text.InputType.TYPE_CLASS_NUMBER, max = 6)
+        val settled = sheet.moneyInput("Settlement report total (Rs.)", null, if (cards > 0) "From the card machine" else "Optional")
+        val cardDiff = text("", 14f, bold = true).also { sheet.body.addView(it, lp().apply { topMargin = dp(4) }) }
         val note = sheet.textInput("Note", null, "Optional", max = 255)
         val error = sheet.errorLine()
         fun update() {
@@ -467,26 +473,46 @@ class DayEndActivity : ReportScreenActivity() {
             diff.text = signed(c - f - expected)
             diff.setTextColor(getColor(if (c - f - expected < 0) R.color.danger else if (c - f - expected > 0) R.color.warning else R.color.success))
         }
-        listOf(counted, float).forEach { it.addTextChangedListener(object : android.text.TextWatcher {
+        fun updateCard() {
+            val s = settled.paisa().getOrNull() ?: return run { cardDiff.text = "" }
+            cardDiff.text = "Card: ${signed(s - cardAmount).replaceFirstChar { it.lowercase() }}"
+            cardDiff.setTextColor(getColor(if (s < cardAmount) R.color.danger else if (s > cardAmount) R.color.warning else R.color.success))
+        }
+        listOf(counted, float, settled).forEach { it.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) = update()
+            override fun afterTextChanged(s: android.text.Editable?) { update(); updateCard() }
         }) }
         sheet.button("Close drawer", keepOpen = true) {
             val c = counted.paisa().getOrElse { error.showError("Check the cash counted."); return@button }
                 ?: run { error.showError("Type the cash you counted."); return@button }
             val f = float.paisa().getOrElse { error.showError("Check the float."); return@button } ?: 0
+            val slipCount = slips.text.toString().trim().ifEmpty { null }?.toIntOrNull()
+            val settledPaisa = settled.paisa().getOrElse { error.showError("Check the settlement total."); return@button }
+            if (cards > 0 && (slipCount == null || settledPaisa == null)) { error.showError("Count the card slips and type the card machine's settlement total."); return@button }
             confirm("Close this drawer?", "Counted ${rs(c)}${if (f > 0) " with a ${rs(f)} float" else ""}: ${signed(c - f - expected).replaceFirstChar { it.lowercase() }}. This can't be changed afterwards.", "Close drawer") {
                 working("Closing…", "Not closed") {
-                    api.post("/cash-closing", JSONObject().put("date", date).put("user_id", w.optInt("user_id")).put("counted_cash", c)
-                        .put("opening_float", f).put("note", note.text.toString().trim().ifEmpty { JSONObject.NULL }))
+                    val r = api.post("/cash-closing", JSONObject().put("date", date).put("user_id", w.optInt("user_id")).put("counted_cash", c)
+                        .put("opening_float", f).put("note", note.text.toString().trim().ifEmpty { JSONObject.NULL })
+                        .put("card_slips", slipCount ?: JSONObject.NULL).put("card_settled", settledPaisa ?: JSONObject.NULL)) as JSONObject
                     sheet.dismiss()
+                    if (Printers.current(this@DayEndActivity).kind != Printers.Kind.NONE) printClosing(r.optInt("id"))
                     toast(if (shift > 1) "Shift $shift closed" else "Drawer closed")
                     reload()
                 }
             }
         }
         sheet.show()
+    }
+
+    /** The closing slip, as the server lays it out (GET /cash-closings/{id}/slip). */
+    private fun printClosing(id: Int) {
+        lifecycleScope.launch {
+            val slip = runCatching { api.get("/cash-closings/$id/slip") as JSONObject }.getOrElse { return@launch toast("Slip not printed: ${it.message}") }
+            val sub = slip.optJSONArray("subheading").let { a -> (0 until (a?.length() ?: 0)).map { a!!.optString(it) } }
+            val rows = slip.optJSONArray("rows").objects().map { r -> EscPos.SlipRow(r.optString("left"), if (r.isNull("right")) null else r.optString("right"), r.optBoolean("bold")) }
+            printSlip("closing slip") { profile -> EscPos.slip(profile, slip.optString("heading"), sub, rows) }
+        }
     }
 
     /** Label / amount rows shared by Share and Print. */

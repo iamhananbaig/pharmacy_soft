@@ -87,6 +87,9 @@ class DayEndController extends Controller
                     // Every shift counted; else `open_expected_cash` is still in the drawer, uncounted.
                     'closed' => $split['open'] === null,
                     'open_expected_cash' => $split['open']['expected_cash'] ?? 0,
+                    // Card payments in the open shift, checked against the card machine at closing.
+                    'open_card_count' => $split['open']['card_count'] ?? 0,
+                    'open_card_amount' => $split['open']['card_amount'] ?? 0,
                     'changed_since_close' => collect($split['shifts'])->contains(fn ($s) => $s['closing']->expected_cash !== $s['live']['expected_cash']),
                     'pending_voids' => $f['pending_voids'],
                 ]);

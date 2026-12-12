@@ -449,12 +449,14 @@ export const GUIDE: GuideSection[] = [
           shot('cash-closing', 'Cash closing: each cashier’s takings and the cash expected'),
           { steps: [
             'At the end of each shift open Sell → Cash closing.',
-            'Press Count & close for the cashier, count the cash and type it in (with the opening float, if any).',
-            'Close drawer. Any difference (over / short) is saved with the note.',
+            'Press Count & close for the cashier. Type how many of each note and coin are in the drawer — the app adds them up (or switch to Total only) — and the opening float, if any.',
+            'Card machine: count the card slips and print the settlement report on the machine; type the number of slips and the report total. The screen shows any card difference.',
+            'Close drawer. Any difference (over / short) is saved with the note, and the closing slip prints — sign it and keep it with the cash. Reprint it any time with Slip on the closed shift.',
           ] },
           { p: 'Shifts: a drawer can be closed more than once a day. If the cashier keeps selling after a closing (or hands over to the next shift), the card shows "Shift 2 open" with only what came in since the last closing — count and close it the same way. Bills of a closed shift can’t be voided any more; take the items back as a return.' },
           { p: 'Cash expected = cash sales − cash refunds + cash received on accounts − cash paid out of the drawer (a supplier, or an expense marked as from this drawer).' },
           { warn: 'Settle every void request of the day first — the screen tells you if any are waiting.' },
+          { p: 'A drawer from an earlier day that nobody counted shows as a yellow strip at the top of every page until it is counted — press Count now.' },
         ],
       },
       {

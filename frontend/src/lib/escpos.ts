@@ -196,3 +196,25 @@ export function encodeReceipt(data: ReceiptData, { reprint = false, autoCut = fa
 }
 
 export { padRight };
+
+/** A row of a printed summary: a section heading (right = null), a label + amount, or a rule (left "-"). */
+export interface SlipRow { left: string; right?: string | null; bold?: boolean }
+export interface SlipData { heading: string; subheading: string[]; rows: SlipRow[]; settings: ReceiptSettings }
+
+/** A plain slip of label / amount rows (cash closing) — the same layout as Android's `EscPos.slip`. */
+export function encodeSlip(data: SlipData, { autoCut = false }: Pick<EncodeOptions, 'autoCut'> = {}): Uint8Array {
+  const p = profileFor(data.settings);
+  const W = p.columns - 3;
+  const rule = () => text('-'.repeat(W) + '\n');
+  const parts: Uint8Array[] = [initialize(), selectFont(p.font), setPrintWidth(p.printWidthDots), heading(data.heading, p), align('center')];
+  for (const l of data.subheading) parts.push(text(wrap(l, W).join('\n') + '\n'));
+  parts.push(rule(), align('left'));
+  for (const r of data.rows) {
+    if (r.left === '-') parts.push(rule());
+    else if (r.right == null) parts.push(feedLines(1), bold(true), text(r.left + '\n'), bold(false));
+    else parts.push(bold(!!r.bold), text(r.right === '' ? wrap(r.left, W).join('\n') + '\n' : twoColumns(r.left, r.right, W)), bold(false));
+  }
+  if (autoCut) parts.push(feedLines(3), cut());
+  else parts.push(feedLines(1), align('center'), text('- - - - - -  TEAR HERE  - - - - - -\n'), feedLines(3));
+  return concat(...parts);
+}
