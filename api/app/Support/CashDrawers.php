@@ -8,6 +8,7 @@ use App\Models\CustomerPayment;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\SupplierPayment;
+use App\Models\User;
 use App\Models\VoidRequest;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -137,6 +138,41 @@ class CashDrawers
         $open = self::figures($branch, $date, $userId, $last)[$userId] ?? self::empty();
 
         return ['shifts' => $shifts, 'open' => self::active($open) ? $open : null, 'open_from' => $last];
+    }
+
+    /**
+     * Drawers of the last `$days` days (before today) at a branch with cash taken since their last
+     * closing, newest day first: `[{ date, drawers: [{ user_id, name, expected_cash, shifts }] }]`.
+     */
+    public static function uncounted(Branch $branch, int $days = 14): array
+    {
+        $from = today()->subDays($days)->toDateString();
+        $to = today()->subDay()->toDateString();
+        $dates = collect([
+            Sale::where('branch_id', $branch->id),
+            SaleReturn::where('branch_id', $branch->id),
+            CustomerPayment::where('branch_id', $branch->id),
+        ])->flatMap(fn ($q) => $q->whereDate('created_at', '>=', $from)->whereDate('created_at', '<=', $to)->selectRaw('DATE(created_at) as d')->distinct()->pluck('d'))
+            ->merge(SupplierPayment::where('branch_id', $branch->id)->whereNotNull('drawer_user_id')->whereBetween('payment_date', [$from, $to])->distinct()->pluck('payment_date'))
+            ->map(fn ($d) => substr((string) $d, 0, 10))->unique()->sortDesc()->values();
+
+        $out = [];
+        foreach ($dates as $date) {
+            $closings = CashClosing::where('branch_id', $branch->id)->whereDate('date', $date)->orderBy('shift')->get()->groupBy('user_id');
+            $open = [];
+            foreach (self::figures($branch, $date) as $uid => $f) {
+                $split = self::shifts($branch, $date, (int) $uid, $closings[$uid] ?? collect(), $f);
+                if ($split['open'] !== null) {
+                    $open[] = ['user_id' => $uid, 'expected_cash' => $split['open']['expected_cash'], 'shifts' => count($split['shifts'])];
+                }
+            }
+            if ($open) {
+                $names = User::whereIn('id', array_column($open, 'user_id'))->pluck('name', 'id');
+                $out[] = ['date' => $date, 'drawers' => array_map(fn ($d) => [...$d, 'name' => $names[$d['user_id']] ?? 'Unknown'], $open)];
+            }
+        }
+
+        return $out;
     }
 
     /** Anything in the drawer's figures at all (a sale, void, refund, receipt, payout or waiting void). */

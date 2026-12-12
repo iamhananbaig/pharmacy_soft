@@ -527,6 +527,26 @@ class SalesTest extends TestCase
         $this->assertNotNull($slip->json('settings.paper_width'));
     }
 
+    public function test_home_checklist_lists_what_needs_doing_for_what_the_user_may_do(): void
+    {
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $asCashier = $this->bearer($cashier['token'], $this->branches['BR1']);
+        $old = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]], [], $asCashier)->json('id');
+        Sale::whereKey($old)->update(['created_at' => now()->subDay()]);
+        $today = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]], [], $asCashier)->json('id');
+        $this->postJson("/api/v1/sales/{$today}/void-requests", ['reason' => 'Wrong item'], $asCashier)->assertCreated();
+
+        $items = collect($this->getJson('/api/v1/todo', $this->br1())->assertOk()->json('items'))->keyBy('key');
+        $this->assertSame([1, 'bad', '/cash-closing?date='.today()->subDay()->toDateString()], [$items['drawers']['count'], $items['drawers']['tone'], $items['drawers']['to']]);
+        $this->assertSame(1, $items['voids']['count']);
+        $this->assertSame('drawers', $items->keys()->first()); // most urgent first
+
+        // A cashier can't count drawers or approve voids: nothing of that for them.
+        $mine = collect($this->getJson('/api/v1/todo', $asCashier)->assertOk()->json('items'))->pluck('key');
+        $this->assertNotContains('drawers', $mine);
+        $this->assertNotContains('voids', $mine);
+    }
+
     public function test_receipt_and_item_history(): void
     {
         $sale = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]], ['patient_name' => 'Ayesha', 'amount_received' => 10000])->assertCreated();

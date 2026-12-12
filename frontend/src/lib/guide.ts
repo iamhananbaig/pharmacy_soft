@@ -71,7 +71,7 @@ export const GUIDE: GuideSection[] = [
         blocks: [
           shot('home', 'Home: today’s figures, what needs attention, and the menu on the left'),
           { list: [
-            'Home shows today and this month at a glance, plus what needs attention: low stock, expiring stock, waiting requests.',
+            'Home shows today and this month at a glance, plus a Needs attention list — drawers not counted, waiting void and discount requests, goods received not posted, expired and expiring stock, items to reorder — showing only what you can act on. Tap a line to go there.',
             'The menu on the left shows only the screens your role can use. Click a heading (Sell, Stock…) to open or close it.',
             'Top right, “Working in …” is your branch. Sales, stock and receiving all go to that branch — check it before you start.',
             'On a phone, the bar at the bottom has the everyday screens: Home, POS, Price check, Stock.',

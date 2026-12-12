@@ -9,6 +9,7 @@ import type { Dashboard, SalesSummary } from '@/types/reports';
 import { PageHeader } from '@/components/PageHeader';
 import { SetupCard } from '@/components/setup/SetupCard';
 import { CounterHome } from '@/components/CounterHome';
+import { TodoCard } from '@/components/TodoCard';
 import { BranchFilter } from '@/components/BranchFilter';
 import { useBranchChoice } from '@/hooks/useBranchChoice';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -33,7 +34,7 @@ function change(now: number, before: number) {
   return <span className={cn(pct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')}>{pct >= 0 ? '▲' : '▼'} {Math.abs(pct)}%</span>;
 }
 
-/** Landing page: the branch's day and month at a glance (reports:view), plus stock alerts. */
+/** Landing page: what needs attention at the branch, the day and month at a glance (reports:view), plus stock alerts. */
 export function HomePage() {
   const { user, branch, hasPermission } = useAuth();
   const canStock = hasPermission('stock:view');
@@ -74,6 +75,8 @@ export function HomePage() {
           )}
         </Card>
       )}
+
+      {branch && <TodoCard showAllClear={canReports} />}
 
       {branch && !canReports && <CounterHome />}
 

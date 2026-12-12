@@ -19,7 +19,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    StockAdjustment, StockCount (near-expiry shelf counts), StockMove (back store ↔ shelf), StockImport (opening stock), PurchaseOrder (+ short list), Grn,
                                    PurchaseReturn, SupplierAccount (balances, ledger, payments), Pos (search / scan),
                                    Sale (+ returns, void requests, receipt), VoidRequest, CashClosing, Customer, Report (dashboard + reports),
-                                   DayEnd (day-end summary), Setup (Getting started status), Device, Deal, HeldBill (bills on hold),
+                                   DayEnd (day-end summary), Todo (Home checklist), Setup (Getting started status), Device, Deal, HeldBill (bills on hold),
                                    DiscountRequest (discounts over the branch limit → manager),
                                    Account (chart, accounts settings, ledger, trial balance), Journal (vouchers),
                                    Settlement (card / wallet payouts)

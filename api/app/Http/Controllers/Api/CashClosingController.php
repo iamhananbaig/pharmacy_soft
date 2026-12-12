@@ -6,11 +6,8 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\CashClosing;
-use App\Models\CustomerPayment;
 use App\Models\Sale;
-use App\Models\SaleReturn;
 use App\Models\Setting;
-use App\Models\SupplierPayment;
 use App\Models\User;
 use App\Services\Bookkeeper;
 use App\Support\Activity;
@@ -235,36 +232,7 @@ class CashClosingController extends Controller
      */
     public function uncounted(Request $request): array
     {
-        $branch = $this->branch($request);
-        $from = today()->subDays(14)->toDateString();
-        $to = today()->subDay()->toDateString();
-        $days = collect([
-            Sale::where('branch_id', $branch->id),
-            SaleReturn::where('branch_id', $branch->id),
-            CustomerPayment::where('branch_id', $branch->id),
-        ])->flatMap(fn ($q) => $q->whereDate('created_at', '>=', $from)->whereDate('created_at', '<=', $to)->selectRaw('DATE(created_at) as d')->distinct()->pluck('d'))
-            ->merge(SupplierPayment::where('branch_id', $branch->id)->whereNotNull('drawer_user_id')->whereBetween('payment_date', [$from, $to])->distinct()->pluck('payment_date')
-                ->map(fn ($d) => substr((string) $d, 0, 10)))
-            ->map(fn ($d) => substr((string) $d, 0, 10))->unique()->sortDesc()->values();
-
-        $out = [];
-        foreach ($days as $date) {
-            $day = $this->figures($branch, $date);
-            $closings = CashClosing::where('branch_id', $branch->id)->whereDate('date', $date)->orderBy('shift')->get()->groupBy('user_id');
-            $open = [];
-            foreach ($day as $uid => $f) {
-                $split = CashDrawers::shifts($branch, $date, (int) $uid, $closings[$uid] ?? collect(), $f);
-                if ($split['open'] !== null) {
-                    $open[] = ['user_id' => $uid, 'expected_cash' => $split['open']['expected_cash'], 'shifts' => count($split['shifts'])];
-                }
-            }
-            if ($open) {
-                $names = User::whereIn('id', array_column($open, 'user_id'))->pluck('name', 'id');
-                $out[] = ['date' => $date, 'drawers' => array_map(fn ($d) => [...$d, 'name' => $names[$d['user_id']] ?? 'Unknown'], $open)];
-            }
-        }
-
-        return ['days' => $out];
+        return ['days' => CashDrawers::uncounted($this->branch($request))];
     }
 
     /** A closed shift: what was counted against what was expected then, and the expected cash now. */

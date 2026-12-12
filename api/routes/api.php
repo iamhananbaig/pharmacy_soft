@@ -35,6 +35,7 @@ use App\Http\Controllers\Api\StockImportController;
 use App\Http\Controllers\Api\StockMoveController;
 use App\Http\Controllers\Api\SupplierAccountController;
 use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\TodoController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VoidRequestController;
 use Illuminate\Support\Facades\DB;
@@ -137,6 +138,7 @@ Route::middleware('auth:api')->group(function () {
     // Stock — everything here works in the branch sent in X-Branch-Id
     Route::middleware('branch')->group(function () {
         Route::get('/stock', [StockController::class, 'index'])->middleware('permission:stock:view');
+        Route::get('/todo', [TodoController::class, 'index']); // Home checklist: each item checks its own permission
         Route::get('/stock/alerts', [StockController::class, 'alerts'])->middleware('permission:stock:view');
         Route::get('/stock/expiry', [StockController::class, 'expiry'])->middleware('permission:stock:view');
         Route::get('/stock/count-sheet', [StockCountController::class, 'sheet'])->middleware('permission:stock:view');

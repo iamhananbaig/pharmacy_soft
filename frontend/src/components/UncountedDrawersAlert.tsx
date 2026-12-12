@@ -10,7 +10,8 @@ interface Uncounted { days: { date: string; drawers: { user_id: number; name: st
 
 /**
  * For whoever closes drawers (`cash:close`): a strip on every page while a drawer of an earlier
- * day at this branch still has cash nobody counted. Hidden for the session once dismissed.
+ * day at this branch still has cash nobody counted (not on Home, whose checklist has it). Hidden for
+ * the session once dismissed.
  */
 export function UncountedDrawersAlert() {
   const { hasPermission, branch } = useAuth();
@@ -34,7 +35,8 @@ export function UncountedDrawersAlert() {
   const days = data?.days ?? [];
   const drawers = days.flatMap((d) => d.drawers);
   const key = `${branch?.id}:${days.map((d) => d.date).join(',')}:${drawers.length}`;
-  if (!drawers.length || hidden === key) return null;
+  // Home lists them in its checklist.
+  if (!drawers.length || hidden === key || pathname === '/') return null;
   const first = days[0];
   const names = [...new Set(drawers.map((d) => d.name))];
   return (
