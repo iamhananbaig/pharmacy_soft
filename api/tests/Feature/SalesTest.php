@@ -300,6 +300,30 @@ class SalesTest extends TestCase
         $this->assertSame(1, $this->getJson($url.'&type=return', $this->br1())->json('total'));
     }
 
+    public function test_sales_day_lists_sales_voids_and_returns_separately_with_net_card_and_cash(): void
+    {
+        $old = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]])->json();
+        Sale::whereKey($old['id'])->update(['created_at' => now()->subDay()]);
+        $this->postJson("/api/v1/sales/{$old['id']}/returns", ['items' => [['sale_item_id' => $old['lines'][0]['id'], 'base_qty' => 10]], 'refund_method' => 'cash'], $this->br1())->assertCreated();
+        $void = $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 1]])->json();
+        $this->postJson("/api/v1/sales/{$void['id']}/void-requests", ['reason' => 'Wrong'], $this->br1())->assertCreated();
+        $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]], ['payments' => [['method' => 'card', 'amount' => 6600, 'reference' => '1']]])->assertCreated();
+
+        $d = $this->getJson('/api/v1/sales/day', $this->br1())->assertOk();
+        $rows = collect($d->json('rows'));
+        $this->assertEquals(['return' => 1, 'sale' => 2, 'void' => 1], $rows->countBy('type')->sortKeys()->all());
+        $ret = $rows->firstWhere('type', 'return');
+        $this->assertSame([$old['number'], -3300], [$ret['number'], $ret['amount']]);
+        $this->assertNotNull($ret['return_number']);
+        $t = $d->json('totals');
+        $this->assertSame([39600, -33000, -3300, 3300], [$t['sales'], $t['voids'], $t['returns'], $t['net']]);
+        $this->assertEquals(['cash' => -3300, 'card' => 6600], $t['payments']);
+
+        // A cashier sees only their own.
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $this->assertSame([], $this->getJson('/api/v1/sales/day', $this->bearer($cashier['token'], $this->branches['BR1']))->assertOk()->json('rows'));
+    }
+
     public function test_stock_movement_report_adds_up(): void
     {
         $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]])->assertCreated();

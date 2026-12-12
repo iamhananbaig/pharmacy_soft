@@ -213,6 +213,7 @@ Route::middleware('auth:api')->group(function () {
         });
         Route::get('/sales', [SaleController::class, 'index'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::get('/sales/find', [SaleController::class, 'find'])->middleware('permission:sales:create|sales:view|sales:return');
+        Route::get('/sales/day', [SaleController::class, 'day'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::get('/sales/{sale}', [SaleController::class, 'show'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::get('/sales/{sale}/receipt', [SaleController::class, 'receipt'])->middleware('permission:sales:create|sales:view|sales:return');
         Route::post('/sales/{sale}/returns', [SaleController::class, 'storeReturn'])->middleware('permission:sales:return');

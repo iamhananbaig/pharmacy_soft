@@ -24,14 +24,18 @@ import java.util.Date
 import java.util.UUID
 
 /**
- * Bills of a day (own ones, or all with `sales:view`): reprint, take items back (return),
- * ask for a void. Scan a receipt's barcode to open its bill.
+ * A day's sales (own ones, or all with `sales:view`) as separate rows — sales plus, voids and
+ * returns minus, each under its bill's number — with Net, Card and Cash on top (GET /sales/day).
+ * Tap a row to open its bill: reprint, take items back (return), ask for a void. Scan a receipt's
+ * barcode to open its bill.
  */
 class SalesActivity : BaseActivity() {
     private val adapter = SalesAdapter()
     private lateinit var state: StateView
     private lateinit var dateButton: TextView
     private var date = Date()
+    private var rows = listOf<JSONObject>()
+    private var type: String? = null
     private val scanner = HardwareScanReceiver { openByNumber(it) }
 
     private val scanReceipt = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -53,6 +57,7 @@ class SalesActivity : BaseActivity() {
         findViewById<View>(R.id.prevDay).setOnClickListener { shiftDay(-1) }
         findViewById<View>(R.id.nextDay).setOnClickListener { shiftDay(1) }
         dateButton.setOnClickListener { pickDate() }
+        findViewById<View>(R.id.filtersScroll).visibility = View.VISIBLE
         findViewById<RecyclerView>(R.id.list).apply {
             layoutManager = LinearLayoutManager(this@SalesActivity)
             adapter = this@SalesActivity.adapter
@@ -87,14 +92,12 @@ class SalesActivity : BaseActivity() {
         if (adapter.itemCount == 0) state.loading("Loading sales…") else busy(true)
         lifecycleScope.launch {
             try {
-                val res = api.get("/sales", mapOf("date" to Time.ymd(date), "per_page" to 200)) as JSONObject
-                val sales = res.optJSONArray("data").objects()
-                adapter.submit(sales)
+                val res = api.get("/sales/day", mapOf("date" to Time.ymd(date))) as JSONObject
+                rows = res.optJSONArray("rows").objects()
+                showTotals(res.optJSONObject("totals") ?: JSONObject())
+                showRows()
                 busy(false)
-                val live = sales.filter { it.isNull("voided_at") }
-                topSummary(if (sales.isEmpty()) null else "${live.size} bill${if (live.size == 1) "" else "s"} · ${rs(live.sumOf { it.optLong("total") })}")
-                if (sales.isEmpty()) state.empty(R.drawable.ic_receipt_long, "No sales", if (isToday) "Bills made today show up here." else "No bills on this day.")
-                else state.hide()
+                topSummary(null)
             } catch (e: Exception) {
                 busy(false)
                 if (handleAuth(e)) return@launch
@@ -102,6 +105,48 @@ class SalesActivity : BaseActivity() {
                 state.error(e) { load() }
             }
         }
+    }
+
+    /** Net, Card and Cash on top; then sales, voids, returns and any other method. */
+    private fun showTotals(t: JSONObject) {
+        val box = findViewById<LinearLayout>(R.id.stats)
+        box.removeAllViews()
+        box.orientation = LinearLayout.VERTICAL
+        box.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+        val pay = t.optJSONObject("payments") ?: JSONObject()
+        val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Net" to t.optLong("net"), "Card" to pay.optLong("card"), "Cash" to pay.optLong("cash")).forEachIndexed { i, (label, v) ->
+            tiles.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.card)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                addView(text(label, 13f, R.color.muted))
+                addView(text(rs(v), 18f, if (v < 0) R.color.danger else R.color.text, bold = true, money = true))
+            }, lp(0, weight = 1f).apply { if (i > 0) marginStart = dp(8) })
+        }
+        box.addView(tiles)
+        val others = (t.optJSONArray("methods").objects()).map { it.optString("method") to it.optString("label") }
+            .filter { (m, _) -> m != "cash" && m != "card" && pay.optLong(m) != 0L }
+            .joinToString("  ·  ") { (m, label) -> "$label ${rs(pay.optLong(m))}" }
+        val line = "Sales ${rs(t.optLong("sales"))} (${t.optInt("sales_count")})" +
+            (if (t.optInt("voids_count") > 0) "  ·  Voids ${rs(t.optLong("voids"))} (${t.optInt("voids_count")})" else "") +
+            (if (t.optInt("returns_count") > 0) "  ·  Returns ${rs(t.optLong("returns"))} (${t.optInt("returns_count")})" else "") +
+            (if (others.isNotEmpty()) "\n$others" else "")
+        box.addView(text(line, 13f, R.color.muted).apply { setPadding(dp(2), dp(8), 0, 0) })
+    }
+
+    /** All rows, or one kind (filter chips with counts). */
+    private fun showRows() {
+        val filters = findViewById<LinearLayout>(R.id.filters)
+        filters.removeAllViews()
+        listOf(null to "All", "sale" to "Sales", "void" to "Voids", "return" to "Returns").forEach { (k, label) ->
+            val n = if (k == null) rows.size else rows.count { it.optString("type") == k }
+            if (k == null || n > 0) filters.addView(chip("$label $n", type == k) { type = k; showRows() })
+        }
+        val shown = if (type == null) rows else rows.filter { it.optString("type") == type }
+        adapter.submit(shown)
+        if (rows.isEmpty()) state.empty(R.drawable.ic_receipt_long, "No sales", if (isToday) "Bills made today show up here." else "No bills on this day.")
+        else state.hide()
     }
 
     private fun openByNumber(number: String) {
@@ -279,19 +324,23 @@ class SalesActivity : BaseActivity() {
 
         override fun onBindViewHolder(h: Holder, position: Int) {
             val s = sales[position]
-            val voided = !s.isNull("voided_at")
-            h.title.text = "${s.optString("number")}  ·  ${Time.clock(s.optString("created_at"))}"
+            val kind = s.optString("type")
+            val pay = s.optJSONObject("payments") ?: JSONObject()
+            val payText = pay.keys().asSequence().map { m -> "${methodLabel(m)} ${rs(pay.optLong(m))}" }.joinToString(" + ")
+            h.title.text = "${s.optString("number")}  ·  ${Time.clock(s.optString("at"))}"
             h.items.text = listOfNotNull(
-                "${s.optInt("items")} item${if (s.optInt("items") == 1) "" else "s"}", s.optString("payment"),
-                s.optJSONObject("customer")?.optString("name") ?: s.optStringOrNull("patient_name"),
+                s.optStringOrNull("return_number"),
+                "${s.optInt("items")} item${if (s.optInt("items") == 1) "" else "s"}", payText.ifEmpty { null },
+                s.optStringOrNull("customer"),
                 if (session.can("sales:view")) s.optStringOrNull("cashier") else null,
             ).joinToString(" · ")
-            h.amount.text = rs(s.optLong("total"))
-            h.amount.alpha = if (voided) 0.5f else 1f
-            val (label, color, soft) = when {
-                voided -> Triple("Voided", R.color.danger, R.color.danger_soft)
-                s.optBoolean("has_returns") -> Triple("Returns", R.color.warning, R.color.warning_soft)
-                s.optLong("credit_amount") > 0 -> Triple("On account", R.color.primary, R.color.primary_soft)
+            val amount = s.optLong("amount")
+            h.amount.text = rs(amount)
+            h.amount.alpha = 1f
+            h.amount.setTextColor(getColor(if (amount < 0) R.color.danger else R.color.text))
+            val (label, color, soft) = when (kind) {
+                "void" -> Triple("Void", R.color.danger, R.color.danger_soft)
+                "return" -> Triple("Return", R.color.warning, R.color.warning_soft)
                 else -> Triple(null, 0, 0)
             }
             h.status.visibility = if (label == null) View.GONE else View.VISIBLE
@@ -300,7 +349,7 @@ class SalesActivity : BaseActivity() {
                 h.status.setTextColor(getColor(color))
                 h.status.backgroundTintList = ColorStateList.valueOf(getColor(soft))
             }
-            h.itemView.setOnClickListener { open(s.getInt("id")) }
+            h.itemView.setOnClickListener { open(s.getInt("sale_id")) }
         }
     }
 }

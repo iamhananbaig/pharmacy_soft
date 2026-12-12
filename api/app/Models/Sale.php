@@ -60,6 +60,12 @@ class Sale extends Model
         return $this->belongsTo(User::class, 'user_id');
     }
 
+    /** Who voided it (the manager who approved, or a manager voiding directly). */
+    public function voider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
+
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);

@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\DiscountRequest;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\SaleReturn;
 use App\Models\Setting;
 use App\Models\VoidRequest;
 use App\Services\SaleReturnService;
@@ -57,6 +58,66 @@ class SaleController extends Controller
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 25))
             ->through(fn (Sale $s) => $this->summary($s));
+    }
+
+    /**
+     * A day's sales at the branch as separate rows: every bill made that day (+), every bill voided
+     * that day (−) and every return taken that day (−, under its bill's number) — newest first.
+     * Cashiers without `sales:view` see their own. `?date` (default today) → `{ date, rows: [{ type:
+     * sale|void|return, sale_id, number, return_number?, at, items, amount, payments: { method: paisa },
+     * customer, cashier }], totals: { sales, sales_count, voids, voids_count, returns, returns_count,
+     * net, payments: { method: paisa } } }`; payments are net of voids and refunds.
+     */
+    public function day(Request $request): array
+    {
+        $date = $request->validate(['date' => ['nullable', 'date_format:Y-m-d']])['date'] ?? today()->toDateString();
+        $user = $request->user();
+        $own = ! $user->can('sales:view');
+        $branch = $this->branch($request);
+        $base = fn () => Sale::with(['cashier:id,name', 'customer:id,name', 'payments', 'voider:id,name'])->withCount('items')->where('branch_id', $branch->id);
+        $pays = fn (Sale $s, int $sign) => $s->payments->groupBy('method')->map(fn ($p) => $sign * (int) $p->sum('amount'))->all();
+        $who = fn (Sale $s) => $s->customer?->name ?? $s->patient_name;
+
+        $rows = collect();
+        foreach ($base()->whereDate('created_at', $date)->when($own, fn ($q) => $q->where('user_id', $user->id))->get() as $s) {
+            $rows->push(['type' => 'sale', 'sale_id' => $s->id, 'number' => $s->number, 'return_number' => null, 'at' => $s->created_at, 'items' => $s->items_count,
+                'amount' => $s->total, 'payments' => $pays($s, 1), 'customer' => $who($s), 'cashier' => $s->cashier?->name]);
+        }
+        foreach ($base()->whereNotNull('voided_at')->whereDate('voided_at', $date)->when($own, fn ($q) => $q->where('user_id', $user->id))->get() as $s) {
+            $rows->push(['type' => 'void', 'sale_id' => $s->id, 'number' => $s->number, 'return_number' => null, 'at' => $s->voided_at, 'items' => $s->items_count,
+                'amount' => -$s->total, 'payments' => $pays($s, -1), 'customer' => $who($s), 'cashier' => $s->voider?->name ?? $s->cashier?->name]);
+        }
+        $returns = SaleReturn::with(['sale.customer:id,name', 'user:id,name'])->withCount('items')->where('branch_id', $branch->id)->whereDate('created_at', $date)
+            ->when($own, fn ($q) => $q->where('user_id', $user->id))->get();
+        foreach ($returns as $r) {
+            $rows->push(['type' => 'return', 'sale_id' => $r->sale_id, 'number' => $r->sale->number, 'return_number' => $r->number, 'at' => $r->created_at, 'items' => $r->items_count,
+                'amount' => -$r->total, 'payments' => [$r->refund_method => -$r->total], 'customer' => $who($r->sale), 'cashier' => $r->user?->name]);
+        }
+        $rows = $rows->sortByDesc(fn ($r) => $r['at']->format('YmdHis').['sale' => 0, 'void' => 1, 'return' => 2][$r['type']])->values();
+
+        $byMethod = [];
+        foreach ($rows as $r) {
+            foreach ($r['payments'] as $m => $a) {
+                $byMethod[$m] = ($byMethod[$m] ?? 0) + $a;
+            }
+        }
+        $order = array_keys(PaymentMethods::LABELS);
+        $rank = fn ($m) => ($i = array_search($m, $order, true)) === false ? 99 : $i;
+        uksort($byMethod, fn ($a, $b) => $rank($a) <=> $rank($b));
+        $sum = fn (string $t) => (int) $rows->where('type', $t)->sum('amount');
+
+        return [
+            'date' => $date,
+            'rows' => $rows->map(fn ($r) => [...$r, 'payments' => (object) $r['payments']])->all(),
+            'totals' => [
+                'sales' => $sum('sale'), 'sales_count' => $rows->where('type', 'sale')->count(),
+                'voids' => $sum('void'), 'voids_count' => $rows->where('type', 'void')->count(),
+                'returns' => $sum('return'), 'returns_count' => $rows->where('type', 'return')->count(),
+                'net' => (int) $rows->sum('amount'),
+                'payments' => (object) $byMethod,
+                'methods' => collect(array_keys($byMethod))->map(fn ($m) => ['method' => $m, 'label' => PaymentMethods::label($m)])->all(),
+            ],
+        ];
     }
 
     /** Price the cart without selling (the till calls this as lines change): same `items`, `customer_id?`. */
