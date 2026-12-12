@@ -94,6 +94,8 @@ class DiscountRequestController extends Controller
             'limit_percent' => $quote['discount_limit'] ?? 0,
             'note' => $data['note'] ?? null,
         ]);
+        Activity::log('discount-request.requested', 'Asked for a discount of Rs '.number_format($r->discount / 100, 2).' on a Rs '.number_format($r->gross / 100, 2).' bill'
+            .($r->note ? " — {$r->note}" : ''), $r);
 
         return response()->json($this->row($r->load('requester:id,name')), 201);
     }
@@ -126,7 +128,9 @@ class DiscountRequestController extends Controller
             abort(403);
         }
         if (in_array($discountRequest->status, [DiscountRequest::PENDING, DiscountRequest::APPROVED], true)) {
+            $was = $discountRequest->status;
             $discountRequest->update(['status' => DiscountRequest::CANCELLED]);
+            Activity::log('discount-request.cancelled', "Cancelled a {$was} discount of Rs ".number_format($discountRequest->discount / 100, 2), $discountRequest);
         }
 
         return $this->row($discountRequest->refresh());

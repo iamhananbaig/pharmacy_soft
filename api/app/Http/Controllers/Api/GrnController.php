@@ -190,6 +190,9 @@ class GrnController extends Controller
         if ($grn->status !== 'draft') {
             throw new BusinessRuleException('Only drafts can be deleted. Reverse a posted GRN instead.');
         }
+        $grn->load('supplier:id,name')->loadCount('items');
+        Activity::log('grn.draft-deleted', "Deleted draft {$grn->number} ({$grn->supplier?->name}, {$grn->items_count} lines".($grn->supplier_invoice_no ? ", invoice {$grn->supplier_invoice_no}" : '').')', null,
+            ['before' => $grn->only(['id', 'number', 'supplier_id', 'supplier_invoice_no', 'total'])]);
         $grn->delete();
 
         return response()->noContent();

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Batch;
 use App\Models\PriceList;
 use App\Models\Sale;
@@ -322,6 +323,41 @@ class SalesTest extends TestCase
         // A cashier sees only their own.
         $cashier = $this->makeUser(['cashier'], ['BR1']);
         $this->assertSame([], $this->getJson('/api/v1/sales/day', $this->bearer($cashier['token'], $this->branches['BR1']))->assertOk()->json('rows'));
+    }
+
+    public function test_activity_log_notes_reprints_held_bills_contact_changes_discount_requests_and_sign_out(): void
+    {
+        $logged = fn (string $action) => ActivityLog::where('action', $action)->latest('id')->first();
+        $sale = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json();
+        $this->postJson("/api/v1/sales/{$sale['id']}/reprint", [], $this->br1())->assertNoContent();
+        $this->assertStringContainsString($sale['number'], $logged('sale.reprinted')->description);
+
+        $payload = ['lines' => [['product_unit_id' => $this->units['Box'], 'quantity' => 1]]];
+        $a = $this->postJson('/api/v1/held-bills', ['label' => 'Ali', 'payload' => $payload, 'item_count' => 1, 'total' => 33000], $this->br1())->assertCreated()->json('id');
+        $b = $this->postJson('/api/v1/held-bills', ['label' => 'Sara', 'payload' => $payload, 'item_count' => 1, 'total' => 33000], $this->br1())->assertCreated()->json('id');
+        $this->assertNotNull($logged('held-bill.held'));
+        $this->deleteJson("/api/v1/held-bills/{$a}", [], $this->br1())->assertOk();
+        $this->deleteJson("/api/v1/held-bills/{$b}?discard=1", [], $this->br1())->assertOk();
+        $this->assertStringContainsString('Ali', $logged('held-bill.resumed')->description);
+        $this->assertStringContainsString('Sara', $logged('held-bill.discarded')->description);
+
+        $customer = $this->postJson('/api/v1/customers', ['type' => 'corporate', 'name' => 'Acme', 'credit_limit' => 50000], $this->admin())->json('id');
+        $contact = $this->postJson("/api/v1/customers/{$customer}/contacts", ['name' => 'Bilal'], $this->admin())->json('contacts.0.id');
+        $this->putJson("/api/v1/customers/{$customer}/contacts/{$contact}", ['name' => 'Bilal Khan', 'is_active' => false], $this->admin())->assertOk();
+        $c = $logged('customer.contact-updated');
+        $this->assertEquals(['Bilal', 'Bilal Khan'], [$c->changes['before']['name'], $c->changes['after']['name']]);
+
+        // A cashier asks for a discount over the limit, then cancels it.
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $asCashier = $this->bearer($cashier['token'], $this->branches['BR1']);
+        $req = $this->postJson('/api/v1/discount-requests', ['client_ref' => (string) Str::uuid(), 'items' => [['product_unit_id' => $this->units['Box'], 'quantity' => 1, 'discount_percent' => 50]]], $asCashier);
+        $req->assertCreated();
+        $this->assertNotNull($logged('discount-request.requested'));
+        $this->postJson("/api/v1/discount-requests/{$req->json('id')}/cancel", [], $asCashier)->assertOk();
+        $this->assertNotNull($logged('discount-request.cancelled'));
+
+        $this->postJson('/api/v1/auth/logout', [], $this->br1())->assertNoContent();
+        $this->assertNotNull($logged('auth.logout'));
     }
 
     public function test_stock_movement_report_adds_up(): void

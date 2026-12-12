@@ -51,6 +51,7 @@ class PurchaseOrderService
             if (! in_array($order->status, ['draft', 'sent'], true) || $order->items()->where('received_qty', '>', 0)->exists()) {
                 throw new BusinessRuleException("{$order->number} is {$order->status} and can no longer be changed.");
             }
+            $before = $this->snapshot($order);
             if (isset($data['supplier_id']) && $data['supplier_id'] !== $order->supplier_id) {
                 $order->supplier_id = $this->activeSupplier($data['supplier_id'])->id;
             }
@@ -58,9 +59,22 @@ class PurchaseOrderService
             if (array_key_exists('items', $data)) {
                 $this->replaceItems($order, $data['items']);
             }
+            $after = $this->snapshot($order->refresh());
+            if ($before != $after) {
+                Activity::log('purchase-order.updated', "Changed {$order->number}".($order->status === 'sent' ? ' (already sent)' : ''), $order, compact('before', 'after'));
+            }
 
             return $order;
         });
+    }
+
+    /** What an edit can change: supplier, expected date, notes and the lines (unit, qty, price). */
+    private function snapshot(PurchaseOrder $order): array
+    {
+        return [
+            ...$order->only(['supplier_id', 'expected_date', 'notes']),
+            'items' => $order->items()->orderBy('id')->get()->map(fn ($i) => array_intersect_key($i->toArray(), array_flip(['product_id', 'product_unit_id', 'quantity', 'unit_cost', 'bonus_qty'])))->values()->all(),
+        ];
     }
 
     /** draft → sent (the order went to the supplier). */

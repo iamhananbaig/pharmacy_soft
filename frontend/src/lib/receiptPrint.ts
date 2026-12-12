@@ -6,6 +6,9 @@ import type { ReceiptData } from '@/types/receipt';
 
 export const fetchReceipt = async (saleId: number) => (await api.get<ReceiptData>(`/sales/${saleId}/receipt`)).data;
 
+/** A duplicate receipt was printed: the server notes it in the activity log (best effort). */
+export const noteReprint = (saleId: number) => api.post(`/sales/${saleId}/reprint`).catch(() => {});
+
 /**
  * Prints a sale receipt: on the paired thermal printer (USB serial / Bluetooth, ESC/POS)
  * if one is set up, otherwise through the browser's print dialog on a receipt-sized page —

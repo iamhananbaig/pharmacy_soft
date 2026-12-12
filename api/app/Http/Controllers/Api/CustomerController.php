@@ -98,7 +98,13 @@ class CustomerController extends Controller
     public function updateContact(Request $request, Customer $customer, CustomerContact $contact): array
     {
         abort_if($contact->customer_id !== $customer->id, 404);
-        $contact->update($request->validate($this->contactRules(true)));
+        $data = $request->validate($this->contactRules(true));
+        $before = $contact->only(array_keys($data));
+        $contact->update($data);
+        $after = $contact->only(array_keys($data));
+        if ($before != $after) {
+            Activity::log('customer.contact-updated', "Changed {$contact->name} on {$customer->name}'s account", $customer, ['before' => $before, 'after' => $after]);
+        }
 
         return $this->detail($customer);
     }

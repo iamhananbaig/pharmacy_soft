@@ -134,6 +134,9 @@ class AuthController extends Controller
         if ($sid = $request->attributes->get('session_id')) {
             $this->tokens->revokeFamily($sid);
         }
+        if ($request->user()) {
+            Activity::log('auth.logout', $request->user()->name.' signed out');
+        }
 
         return response()->json(null, 204)->withCookie($this->forgetCookie());
     }
@@ -180,6 +183,7 @@ class AuthController extends Controller
     {
         abort_unless($request->user()->refreshTokens()->active()->where('family_id', $id)->exists(), 404);
         $this->tokens->revokeFamily($id);
+        Activity::log('auth.session-ended', $request->user()->name.' signed out one of their other sessions');
 
         return response()->json(null, 204);
     }

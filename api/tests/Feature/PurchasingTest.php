@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Batch;
 use App\Models\SupplierProduct;
 use Tests\TestCase;
@@ -146,6 +147,20 @@ class PurchasingTest extends TestCase
         $this->assertSame(['INV-77', false, null], [$r->json('supplier_invoice_no'), $r->json('invoice_pending'), $r->json('notice')]);
         $this->assertSame([], $this->getJson('/api/v1/grns?status=invoice_pending', $this->br1())->json('data'));
         $this->putJson("/api/v1/grns/{$id}/invoice", ['supplier_invoice_no' => 'INV-77', 'invoice_date' => today()->addDay()->toDateString()], $this->br1())->assertUnprocessable();
+    }
+
+    public function test_editing_a_purchase_order_and_deleting_a_draft_grn_are_logged(): void
+    {
+        $po = $this->postJson('/api/v1/purchase-orders', ['supplier_id' => $this->supplierId, 'items' => [
+            ['product_id' => $this->productId, 'quantity' => 10, 'unit_cost' => 28000],
+        ]], $this->br1())->assertCreated()->json();
+        $this->putJson("/api/v1/purchase-orders/{$po['id']}", ['items' => [['product_id' => $this->productId, 'quantity' => 12, 'unit_cost' => 27000]]], $this->br1())->assertOk();
+        $log = ActivityLog::where('action', 'purchase-order.updated')->latest('id')->first();
+        $this->assertSame([10, 12], [$log->changes['before']['items'][0]['quantity'], $log->changes['after']['items'][0]['quantity']]);
+
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => 'DRAFT-9'], $this->br1())->assertCreated()->json();
+        $this->deleteJson("/api/v1/grns/{$grn['id']}", [], $this->br1())->assertNoContent();
+        $this->assertStringContainsString('DRAFT-9', ActivityLog::where('action', 'grn.draft-deleted')->latest('id')->value('description'));
     }
 
     public function test_grn_against_a_purchase_order_receives_in_parts_and_can_be_reversed(): void

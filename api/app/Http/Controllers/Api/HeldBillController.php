@@ -6,6 +6,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\HeldBill;
+use App\Support\Activity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -45,6 +46,7 @@ class HeldBillController extends Controller
             throw new BusinessRuleException('This bill is too big to hold.');
         }
         $held = HeldBill::create([...$data, 'branch_id' => $branch->id, 'user_id' => $request->user()->id]);
+        Activity::log('held-bill.held', 'Put a bill on hold: '.$this->describe($held), $held);
 
         return response()->json($this->row($held->load('user:id,name')), 201);
     }
@@ -54,9 +56,18 @@ class HeldBillController extends Controller
     {
         abort_if($heldBill->branch_id !== $this->branch($request)->id, 404);
         $row = $this->row($heldBill->load('user:id,name'));
+        // Taken back to a till, or thrown away (`?discard=1`).
+        $resumed = ! $request->boolean('discard');
+        Activity::log($resumed ? 'held-bill.resumed' : 'held-bill.discarded', ($resumed ? 'Took back' : 'Threw away').' a held bill: '.$this->describe($heldBill)
+            .($heldBill->user_id !== $request->user()->id ? " (held by {$heldBill->user?->name})" : ''));
         $heldBill->delete();
 
         return $row;
+    }
+
+    private function describe(HeldBill $h): string
+    {
+        return ($h->label ? "“{$h->label}”, " : '')."{$h->item_count} item".($h->item_count === 1 ? '' : 's').', Rs '.number_format($h->total / 100, 2);
     }
 
     private function row(HeldBill $h): array

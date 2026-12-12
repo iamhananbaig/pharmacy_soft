@@ -146,6 +146,8 @@ class StockImportController extends Controller
         if ($stockImport->status !== 'draft') {
             throw new BusinessRuleException('Only drafts can be deleted. Reverse a posted import instead.');
         }
+        $rows = $stockImport->rows()->count();
+        Activity::log('stock.opening-draft-deleted', "Deleted opening-stock draft #{$stockImport->id} ({$rows} rows)", null, ['before' => ['id' => $stockImport->id, 'rows' => $rows]]);
         $stockImport->delete();
 
         return response()->noContent();

@@ -14,6 +14,7 @@ use App\Models\VoidRequest;
 use App\Services\SaleReturnService;
 use App\Services\SaleService;
 use App\Services\VoidService;
+use App\Support\Activity;
 use App\Support\PaymentMethods;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -118,6 +119,15 @@ class SaleController extends Controller
                 'methods' => collect(array_keys($byMethod))->map(fn ($m) => ['method' => $m, 'label' => PaymentMethods::label($m)])->all(),
             ],
         ];
+    }
+
+    /** `POST /sales/{sale}/reprint`: the till printed a duplicate receipt — noted in the activity log. → 204 */
+    public function reprinted(Request $request, Sale $sale): JsonResponse
+    {
+        $this->own($request, $sale);
+        Activity::log('sale.reprinted', "Reprinted the receipt of {$sale->number} (Rs ".number_format($sale->total / 100, 2).($sale->voided_at ? ', voided bill' : '').')', $sale);
+
+        return response()->json(null, 204);
     }
 
     /** Price the cart without selling (the till calls this as lines change): same `items`, `customer_id?`. */

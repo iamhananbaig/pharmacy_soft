@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
 import { billFigures, formatPKR, toPaisa } from '@/lib/format';
 import { packBreakdown } from '@/lib/qty';
-import { fetchReceipt, printReceipt } from '@/lib/receiptPrint';
+import { fetchReceipt, noteReprint, printReceipt } from '@/lib/receiptPrint';
 import { CameraScanButton } from '@/components/CameraScanButton';
 import { useScanListener } from '@/hooks/useScanListener';
 import { METHOD_LABELS, type Customer, type CustomerDetail, type DiscountRequest, type HeldBill, type PosDeal, type PosLookup, type PosProduct, type PosUnit, type Quote } from '@/types/sales';
@@ -328,7 +328,7 @@ export function PosPage() {
 
   const reprint = useCallback(async () => {
     if (!lastSale) return;
-    try { await printReceipt(await fetchReceipt(lastSale.id), { reprint: true }); } catch (err) { showErrorToast(err, 'Printing failed'); }
+    try { await printReceipt(await fetchReceipt(lastSale.id), { reprint: true }); noteReprint(lastSale.id); } catch (err) { showErrorToast(err, 'Printing failed'); }
   }, [lastSale]);
 
   /** Park this bill (the customer steps aside); any till of the branch can pick it up. */
@@ -741,7 +741,7 @@ export function PosPage() {
                     <Button size="sm" onClick={() => void resumeBill(h)}>Open</Button>
                     <Button size="sm" variant="ghost" aria-label="Throw away" onClick={async () => {
                       if (!await confirmDialog(`Throw away the held bill ${h.label ?? ''}?`)) return;
-                      await api.delete(`/held-bills/${h.id}`).catch(() => {});
+                      await api.delete(`/held-bills/${h.id}`, { params: { discard: 1 } }).catch(() => {});
                       loadHeld();
                     }}><Trash className="size-4" /></Button>
                   </div>

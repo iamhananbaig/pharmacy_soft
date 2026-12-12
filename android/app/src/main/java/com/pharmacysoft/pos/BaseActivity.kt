@@ -283,6 +283,8 @@ abstract class BaseActivity : ScreenActivity() {
                 Printers.print(this@BaseActivity, EscPos.receipt(data, Printers.profile(this@BaseActivity, data.settings), reprint, Printers.autoCut(this@BaseActivity)))
                 popup.dismiss()
                 toast("Printed ${data.number}")
+                // A duplicate is noted in the activity log (best effort).
+                if (reprint) runCatching { api.post("/sales/$saleId/reprint") }
                 onDone()
             } catch (e: Exception) {
                 popup.dismiss()

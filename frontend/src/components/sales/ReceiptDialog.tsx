@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { encodeReceipt } from '@/lib/escpos';
-import { fetchReceipt, printReceipt } from '@/lib/receiptPrint';
+import { fetchReceipt, noteReprint, printReceipt } from '@/lib/receiptPrint';
 import { showErrorToast, showToast } from '@/lib/toast';
 import { printer } from '@/services/printer';
 import type { ReceiptData } from '@/types/receipt';
@@ -25,6 +25,7 @@ export function ReceiptDialog({ saleId, onClose }: { saleId: number | null; onCl
     setBusy(true);
     try {
       const how = await printReceipt(data, { reprint: true });
+      if (saleId) noteReprint(saleId);
       if (how === 'thermal') showToast('Printed', 'success');
     } catch (err) {
       showErrorToast(err, 'Printing failed');

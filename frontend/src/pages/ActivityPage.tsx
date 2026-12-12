@@ -33,10 +33,29 @@ const GROUPS: { value: string; label: string }[] = [
   { value: 'branch', label: 'Branches' },
   { value: 'settings', label: 'Settings' },
   { value: 'auth', label: 'Sign-ins' },
+  { value: 'sale', label: 'Sales: returns, reprints, discounts' },
+  { value: 'void', label: 'Voids' },
+  { value: 'discount-request', label: 'Discount requests' },
+  { value: 'held-bill', label: 'Held bills' },
+  { value: 'cash', label: 'Cash closing' },
+  { value: 'customer', label: 'Customers & payments' },
+  { value: 'supplier', label: 'Suppliers & payments' },
+  { value: 'grn', label: 'Goods received' },
+  { value: 'purchase-order', label: 'Purchase orders' },
+  { value: 'purchase-return', label: 'Purchase returns' },
+  { value: 'stock', label: 'Stock' },
+  { value: 'product', label: 'Products' },
+  { value: 'price-list', label: 'Prices' },
+  { value: 'deal', label: 'Deals' },
+  { value: 'journal', label: 'Vouchers' },
+  { value: 'account', label: 'Accounts' },
+  { value: 'settlement', label: 'Card & wallet payouts' },
+  { value: 'backup', label: 'Backups' },
+  { value: 'device', label: 'Devices' },
 ];
 
 const tone = (action: string) =>
-  action.startsWith('auth.failed') || action === 'auth.refresh-reuse' || action.endsWith('deleted') || action.endsWith('deactivated')
+  action.startsWith('auth.failed') || action === 'auth.refresh-reuse' || action.endsWith('deleted') || action.endsWith('deactivated') || action.endsWith('discarded') || action === 'sale.reprinted'
     ? 'destructive' as const
     : action.startsWith('role') || action.startsWith('user') || action.startsWith('settings') ? 'default' as const : 'secondary' as const;
 
