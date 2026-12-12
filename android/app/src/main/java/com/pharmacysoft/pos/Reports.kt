@@ -355,7 +355,7 @@ class DayEndActivity : ReportScreenActivity() {
             if (profit != null) Triple("Profit", rs(profit), (s.optDoubleOrNull("margin")?.let { "${fmt1(it)}% margin" } ?: "—") to R.color.muted)
             else Triple("Returns", rs(s.optLong("returns")), plural(s.optInt("returns_count"), "return") to R.color.muted),
         )
-        val counted = cash.optInt("closed") > 0
+        val counted = d.optJSONArray("drawers").objects().any { it.optInt("shifts") > 0 }
         tiles(
             Triple("Cash expected", rs(cash.optLong("expected")), "${cash.optInt("closed")} of ${plural(cash.optInt("drawers"), "drawer")} counted" to R.color.muted),
             Triple("Cash difference", if (counted) signed(cash.optLong("variance")) else "—",
@@ -394,6 +394,7 @@ class DayEndActivity : ReportScreenActivity() {
             drawers.forEach { w ->
                 val name = (if (several) "${w.optString("branch_code")}  " else "") + w.optString("name")
                 val closed = w.optBoolean("closed")
+                val shifts = w.optInt("shifts")
                 val v = w.optLong("variance")
                 addView(LinearLayout(this@DayEndActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -402,10 +403,11 @@ class DayEndActivity : ReportScreenActivity() {
                     val left = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                     left.addView(text(name, 15f))
                     left.addView(text("Expected ${rs(w.optLong("expected_cash"))}" +
-                        (if (closed) " · counted ${rs(w.optLong("counted_cash") - w.optLong("opening_float"))}" else ""), 13f, R.color.muted))
+                        (if (shifts > 0) " · counted ${rs(w.optLong("counted_cash") - w.optLong("opening_float"))}" + (if (shifts > 1) " in $shifts shifts" else "") else "") +
+                        (if (shifts > 0 && !closed) " · ${rs(w.optLong("open_expected_cash"))} since, not counted" else ""), 13f, R.color.muted))
                     addView(left, lp(0, weight = 1f))
                     if (closed) addView(text(signed(v), 15f, if (v < 0) R.color.danger else if (v > 0) R.color.warning else R.color.success, bold = true))
-                    else addView(statusPill("Not counted", R.color.warning, R.color.warning_soft))
+                    else addView(statusPill(if (shifts > 0) "Shift open" else "Not counted", R.color.warning, R.color.warning_soft))
                     // Count it here (only drawers of the branch this phone works in).
                     if (!closed && canCount && w.optInt("branch_id") == session.branchId) {
                         foreground = getDrawable(R.drawable.ripple_row)
@@ -444,14 +446,16 @@ class DayEndActivity : ReportScreenActivity() {
         }
     }
 
-    /** Count a drawer and close it (POST /cash-closing). Final, like on the web. */
+    /** Count a drawer and close its shift — what came since its last closing (POST /cash-closing). Final, like on the web. */
     private fun countDrawer(w: JSONObject) {
         if (w.optInt("pending_voids") > 0) {
             showError("Void requests waiting", "Settle ${plural(w.optInt("pending_voids"), "void request")} for ${w.optString("name")} first.")
             return
         }
-        val expected = w.optLong("expected_cash")
-        val sheet = Sheet(this).title("Count ${w.optString("name")}'s drawer", "Cash expected ${rs(expected)}")
+        val expected = w.optLong("open_expected_cash")
+        val shift = w.optInt("shifts") + 1
+        val sheet = Sheet(this).title("Count ${w.optString("name")}'s drawer" + (if (shift > 1) " — shift $shift" else ""),
+            "Cash expected ${rs(expected)}" + (if (shift > 1) " since the last closing" else ""))
         val counted = sheet.moneyInput("Cash counted (Rs.)", null)
         val float = sheet.moneyInput("Opening float in it (Rs.)", null, "0")
         val diff = text("", 15f, bold = true).also { sheet.body.addView(it, lp().apply { topMargin = dp(8) }) }
@@ -477,7 +481,7 @@ class DayEndActivity : ReportScreenActivity() {
                     api.post("/cash-closing", JSONObject().put("date", date).put("user_id", w.optInt("user_id")).put("counted_cash", c)
                         .put("opening_float", f).put("note", note.text.toString().trim().ifEmpty { JSONObject.NULL }))
                     sheet.dismiss()
-                    toast("Drawer closed")
+                    toast(if (shift > 1) "Shift $shift closed" else "Drawer closed")
                     reload()
                 }
             }
@@ -506,14 +510,18 @@ class DayEndActivity : ReportScreenActivity() {
         add("CASH")
         add("Expected", rs(cash.optLong("expected")), bold = true)
         add("Drawers counted", "${cash.optInt("closed")}/${cash.optInt("drawers")}")
-        if (cash.optInt("closed") > 0) {
+        if (d.optJSONArray("drawers").objects().any { it.optInt("shifts") > 0 }) {
             add("Counted (less floats)", rs(cash.optLong("counted") - cash.optLong("floats")))
             add("Difference", signed(cash.optLong("variance")), bold = true)
         }
         val several = d.optJSONArray("branches").objects().size > 1
         d.optJSONArray("drawers").objects().forEach { w ->
             val who = (if (several) w.optString("branch_code") + " " else "") + w.optString("name")
-            add("  $who", if (w.optBoolean("closed")) signed(w.optLong("variance")) else "not counted")
+            add("  $who", when {
+                w.optBoolean("closed") -> signed(w.optLong("variance"))
+                w.optInt("shifts") > 0 -> "${signed(w.optLong("variance"))}, shift open"
+                else -> "not counted"
+            })
         }
         d.optJSONObject("purchases")?.let { p ->
             add("PURCHASING")

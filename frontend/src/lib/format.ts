@@ -63,3 +63,7 @@ export function formatDate(date: Date | string): string {
 export function formatDateTime(date: Date | string): string {
   return format(parseLocal(date), 'dd-MMM-yy hh:mm a');
 }
+
+export function formatTime(date: Date | string): string {
+  return format(parseLocal(date), 'h:mm a');
+}

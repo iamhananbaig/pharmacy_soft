@@ -61,27 +61,33 @@ class DayEndController extends Controller
         ];
     }
 
-    /** Every drawer of the day (anyone who sold, refunded or took a payment), closed or not. */
+    /** Every drawer of the day (anyone who sold, refunded or took a payment): its shifts counted so far and what is still open. */
     private function drawers(Collection $branches, string $date): Collection
     {
         $rows = collect();
         foreach ($branches as $b) {
             $live = CashDrawers::figures($b, $date);
-            $closings = CashClosing::where('branch_id', $b->id)->whereDate('date', $date)->get()->keyBy('user_id');
+            $closings = CashClosing::where('branch_id', $b->id)->whereDate('date', $date)->orderBy('shift')->get()->groupBy('user_id');
             foreach ($live->keys()->merge($closings->keys())->unique() as $uid) {
                 $f = $live[$uid] ?? CashDrawers::empty();
-                $c = $closings[$uid] ?? null;
+                $cs = $closings[$uid] ?? collect();
+                $split = CashDrawers::shifts($b, $date, (int) $uid, $cs, $f);
+                $counted = $cs->isNotEmpty();
                 $rows->push([
                     'branch_id' => $b->id,
                     'branch_code' => $b->code,
                     'user_id' => $uid,
                     'sales_count' => $f['sales_count'],
                     'expected_cash' => $f['expected_cash'],
-                    'counted_cash' => $c?->counted_cash,
-                    'opening_float' => $c?->opening_float,
-                    'variance' => $c?->variance,
-                    'closed' => $c !== null,
-                    'changed_since_close' => $c !== null && $c->expected_cash !== $f['expected_cash'],
+                    // Over the shifts counted so far.
+                    'shifts' => $cs->count(),
+                    'counted_cash' => $counted ? (int) $cs->sum('counted_cash') : null,
+                    'opening_float' => $counted ? (int) $cs->sum('opening_float') : null,
+                    'variance' => $counted ? (int) $cs->sum('variance') : null,
+                    // Every shift counted; else `open_expected_cash` is still in the drawer, uncounted.
+                    'closed' => $split['open'] === null,
+                    'open_expected_cash' => $split['open']['expected_cash'] ?? 0,
+                    'changed_since_close' => collect($split['shifts'])->contains(fn ($s) => $s['closing']->expected_cash !== $s['live']['expected_cash']),
                     'pending_voids' => $f['pending_voids'],
                 ]);
             }
@@ -93,17 +99,17 @@ class DayEndController extends Controller
 
     private function cashTotals(Collection $drawers): array
     {
-        $closed = $drawers->where('closed', true);
+        $counted = $drawers->where('shifts', '>', 0);
 
         return [
             'expected' => $drawers->sum('expected_cash'),
-            'counted' => $closed->sum('counted_cash'),
-            'floats' => $closed->sum('opening_float'),
-            'variance' => $closed->sum('variance'),
+            'counted' => $counted->sum('counted_cash'),
+            'floats' => $counted->sum('opening_float'),
+            'variance' => $counted->sum('variance'),
             'drawers' => $drawers->count(),
-            'closed' => $closed->count(),
-            // Cash that should be there but nobody has counted yet.
-            'not_counted' => $drawers->where('closed', false)->sum('expected_cash'),
+            'closed' => $drawers->where('closed', true)->count(),
+            // Cash that should be there but nobody has counted yet (since each drawer's last closing).
+            'not_counted' => $drawers->sum('open_expected_cash'),
         ];
     }
 

@@ -204,7 +204,7 @@ No restructuring of existing tables.
 - `supplier_ledger` — GRNs, payments, purchase returns, opening balance, per branch.
 - `sale_returns` — partial return to the original batches, refund method.
 - `void_requests` — same request → approve flow as mess_soft.
-- `cash_closings` — per cashier, per branch, per day (same formula).
+- `cash_closings` — per cashier, per branch, per shift: a drawer can close several times a day, each closing covering what came after the previous one (same formula).
 
 **System** — `users` (+ `token_version`), `refresh_tokens`, `devices` (§7), `roles`, `permissions`, `settings`
 (global + per-branch JSON), `activity_logs`.

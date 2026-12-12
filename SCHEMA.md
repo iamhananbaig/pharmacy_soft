@@ -426,9 +426,11 @@ created_at`. Payments: `branch_id, customer_id, number (RCP-…), payment_date, 
 method, reference, notes, created_by, voided_at/by, void_reason, timestamps`.
 
 ## cash_closings
-One row per branch × day × cashier (unique): `sales_count, gross_amount, voided_count,
-voided_amount, refunds (cash), receipts (cash on accounts), credit_amount,
-non_cash_amount, expected_cash (= cash sales − refunds + receipts), opening_float,
+One row per counted shift: branch × day × cashier × `shift` (1, 2, … — unique). A shift
+covers what was entered after `period_from` (exclusive; null = start of the day, = the previous
+shift's `period_to`) up to `period_to` (the closing time). `sales_count, gross_amount,
+voided_count, voided_amount, refunds (cash), receipts (cash on accounts), payouts, credit_amount,
+non_cash_amount, expected_cash (= cash sales − refunds + receipts − payouts), opening_float,
 counted_cash, variance (= counted − float − expected), note, closed_by, timestamps`.
 
 ## fiscal_submissions

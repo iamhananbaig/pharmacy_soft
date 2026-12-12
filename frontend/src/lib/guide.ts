@@ -448,10 +448,11 @@ export const GUIDE: GuideSection[] = [
         blocks: [
           shot('cash-closing', 'Cash closing: each cashier’s takings and the cash expected'),
           { steps: [
-            'At the end of the shift open Sell → Cash closing.',
+            'At the end of each shift open Sell → Cash closing.',
             'Press Count & close for the cashier, count the cash and type it in (with the opening float, if any).',
             'Close drawer. Any difference (over / short) is saved with the note.',
           ] },
+          { p: 'Shifts: a drawer can be closed more than once a day. If the cashier keeps selling after a closing (or hands over to the next shift), the card shows "Shift 2 open" with only what came in since the last closing — count and close it the same way. Bills of a closed shift can’t be voided any more; take the items back as a return.' },
           { p: 'Cash expected = cash sales − cash refunds + cash received on accounts − cash paid out of the drawer (a supplier, or an expense marked as from this drawer).' },
           { warn: 'Settle every void request of the day first — the screen tells you if any are waiting.' },
         ],

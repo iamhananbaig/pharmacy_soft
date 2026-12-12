@@ -5,17 +5,17 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** A cashier's drawer for one day at one branch, counted. Final once saved. */
+/** One shift of a cashier's drawer at a branch (after the previous closing up to `period_to`), counted. Final once saved. */
 class CashClosing extends Model
 {
     protected $fillable = [
-        'branch_id', 'date', 'user_id', 'sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'payouts',
+        'branch_id', 'date', 'user_id', 'shift', 'period_from', 'period_to', 'sales_count', 'gross_amount', 'voided_count', 'voided_amount', 'refunds', 'receipts', 'payouts',
         'credit_amount', 'non_cash_amount', 'expected_cash', 'opening_float', 'counted_cash', 'variance', 'note', 'closed_by',
     ];
 
     protected function casts(): array
     {
-        return ['date' => 'date:Y-m-d'];
+        return ['date' => 'date:Y-m-d', 'period_from' => 'datetime', 'period_to' => 'datetime'];
     }
 
     public function cashier(): BelongsTo

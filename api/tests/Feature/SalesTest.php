@@ -435,7 +435,7 @@ class SalesTest extends TestCase
 
         $today = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json('id');
         $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $this->admin->id, 'counted_cash' => 0], $this->br1())->assertOk();
-        $this->assertStringContainsString('drawer is already closed', $this->postJson("/api/v1/sales/{$today}/void-requests", ['reason' => 'After closing'], $this->br1())->assertStatus(422)->json('message'));
+        $this->assertStringContainsString('shift is already closed', $this->postJson("/api/v1/sales/{$today}/void-requests", ['reason' => 'After closing'], $this->br1())->assertStatus(422)->json('message'));
     }
 
     public function test_cash_closing_counts_cash_sales_refunds_and_receipts(): void
@@ -451,8 +451,47 @@ class SalesTest extends TestCase
 
         $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $cashier['id'], 'counted_cash' => 35000, 'opening_float' => 2000], $this->br1())
             ->assertOk()->assertJsonPath('variance', 0);
-        $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $cashier['id'], 'counted_cash' => 1], $this->br1())->assertStatus(422);
+        // Nothing since that closing: no second shift to close.
+        $this->assertStringContainsString('since it was closed', $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $cashier['id'], 'counted_cash' => 1], $this->br1())->assertStatus(422)->json('message'));
         $this->getJson('/api/v1/cash-closing', $asCashier)->assertForbidden();
+    }
+
+    public function test_a_drawer_closes_per_shift_and_each_closing_counts_only_what_came_after_the_last(): void
+    {
+        $this->travelTo(today()->setTime(10, 0));
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $asCashier = $this->bearer($cashier['token'], $this->branches['BR1']);
+        $first = $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 1]], [], $asCashier)->assertCreated()->json('id'); // 33000 cash
+
+        $this->travelTo(today()->setTime(14, 0));
+        $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $cashier['id'], 'counted_cash' => 33000], $this->br1())
+            ->assertOk()->assertJsonPath('shift', 1)->assertJsonPath('variance', 0);
+        $row = fn () => collect($this->getJson('/api/v1/cash-closing', $this->br1())->assertOk()->json('cashiers'))->firstWhere('user_id', $cashier['id']);
+        $this->assertNull($row()['open']);
+
+        // The afternoon: more bills, and a bill from the morning can't be voided any more.
+        $this->travelTo(today()->setTime(15, 0));
+        $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]], [], $asCashier)->assertCreated(); // 3300 cash
+        $this->assertStringContainsString('shift is already closed', $this->postJson("/api/v1/sales/{$first}/void-requests", ['reason' => 'Late'], $asCashier)->assertStatus(422)->json('message'));
+        $line = $this->getJson("/api/v1/sales/{$first}", $this->br1())->json('lines.0.id');
+        $this->postJson("/api/v1/sales/{$first}/returns", ['items' => [['sale_item_id' => $line, 'base_qty' => 10]], 'refund_method' => 'cash'], $this->br1())->assertCreated(); // 3300 back, from the admin's drawer
+
+        $r = $row();
+        $this->assertSame([2, 36300, 1], [$r['sales_count'], $r['expected_cash'], count($r['shifts'])]); // whole day
+        $this->assertSame([1, 3300], [$r['open']['sales_count'], $r['open']['expected_cash']]); // since 2 PM
+        $this->assertFalse($r['shifts'][0]['changed_since_close']);
+        // The admin paid the refund out of their own drawer, which nets it off in the total.
+        $this->assertSame(0, $this->getJson('/api/v1/cash-closing', $this->br1())->json('totals.open_cash'));
+
+        $this->travelTo(today()->setTime(18, 0));
+        $this->postJson('/api/v1/cash-closing', ['date' => today()->toDateString(), 'user_id' => $cashier['id'], 'counted_cash' => 3000], $this->br1())
+            ->assertOk()->assertJsonPath('shift', 2)->assertJsonPath('expected_cash', 3300)->assertJsonPath('variance', -300);
+        $r = $row();
+        $this->assertNull($r['open']);
+        $this->assertSame([[1, 33000, 0], [2, 3300, -300]], collect($r['shifts'])->map(fn ($s) => [$s['shift'], $s['expected_cash'], $s['variance']])->all());
+
+        $d = collect($this->getJson('/api/v1/reports/day-end', $this->br1())->assertOk()->json('drawers'))->firstWhere('user_id', $cashier['id']);
+        $this->assertSame([true, 2, 36300, 36000, -300, 0], [$d['closed'], $d['shifts'], $d['expected_cash'], $d['counted_cash'], $d['variance'], $d['open_expected_cash']]);
     }
 
     public function test_receipt_and_item_history(): void

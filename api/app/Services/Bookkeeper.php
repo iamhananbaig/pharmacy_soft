@@ -318,7 +318,7 @@ class Bookkeeper
         $cash = ChartOfAccounts::cashFor(Branch::findOrFail($c->branch_id));
         $c->loadMissing('cashier:id,name');
 
-        return $this->post($c->branch_id, $c->date->toDateString(), 'cash-closing', "Cash closing difference — {$c->cashier?->name}", $c,
+        return $this->post($c->branch_id, $c->date->toDateString(), 'cash-closing', "Cash closing difference — {$c->cashier?->name}".($c->shift > 1 ? " (shift {$c->shift})" : ''), $c,
             self::signed($cash, ChartOfAccounts::system('cash_over_short'), $c->variance), $c->user_id);
     }
 

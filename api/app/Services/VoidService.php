@@ -97,8 +97,10 @@ class VoidService
         if (! $sale->created_at->isToday()) {
             throw new BusinessRuleException("{$sale->number} is from ".$sale->created_at->format('d-M-Y').' — past days are closed. Take the items back as a return instead.');
         }
-        if (CashClosing::where('branch_id', $sale->branch_id)->where('user_id', $sale->user_id)->whereDate('date', $sale->created_at->toDateString())->exists()) {
-            throw new BusinessRuleException('This cashier’s drawer is already closed for today. Take the items back as a return instead.');
+        // A bill in a shift whose drawer was already counted is final too.
+        if (CashClosing::where('branch_id', $sale->branch_id)->where('user_id', $sale->user_id)->whereDate('date', $sale->created_at->toDateString())
+            ->where('period_to', '>=', $sale->created_at)->exists()) {
+            throw new BusinessRuleException('This bill’s shift is already closed — the drawer was counted. Take the items back as a return instead.');
         }
         if ($sale->returns()->exists()) {
             throw new BusinessRuleException("Items from {$sale->number} were returned — return the rest instead of voiding.");

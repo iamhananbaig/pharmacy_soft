@@ -29,7 +29,7 @@ interface DayEnd {
   payments: { method: string; label: string; bills: number; amount: number; refunds: number; net: number }[];
   receipts: { method: string; label: string; count: number; amount: number }[];
   cash: Cash;
-  drawers: { branch_code: string; user_id: number; name: string; sales_count: number; expected_cash: number; counted_cash: number | null; opening_float: number | null; variance: number | null; closed: boolean; changed_since_close: boolean; pending_voids: number }[];
+  drawers: { branch_code: string; user_id: number; name: string; sales_count: number; expected_cash: number; counted_cash: number | null; opening_float: number | null; variance: number | null; closed: boolean; shifts: number; open_expected_cash: number; changed_since_close: boolean; pending_voids: number }[];
   purchases: { received_count: number; received_amount: number; reversed_count: number; reversed_amount: number; drafts: number; supplier_payments_count: number; supplier_payments: number; supplier_payments_cash: number } | null;
   stock: { adjustments: number; lost_value: number; found_value: number; written_off: number } | null;
   pending_voids: number;
@@ -88,6 +88,7 @@ export function DayEndPage() {
 function DayView({ d }: { d: DayEnd }) {
   const s = d.sales;
   const open = d.cash.drawers - d.cash.closed;
+  const counted = d.drawers.some((w) => w.shifts > 0);
   const todo = [
     open > 0 && { text: `${open} drawer${open === 1 ? '' : 's'} not counted yet (${formatPKR(d.cash.not_counted)} cash)`, to: '/cash-closing' },
     d.pending_voids > 0 && { text: `${d.pending_voids} void request${d.pending_voids === 1 ? '' : 's'} waiting`, to: '/voids' },
@@ -107,8 +108,8 @@ function DayView({ d }: { d: DayEnd }) {
         <Kpi title="Net sales" value={formatPKR(s.net)} sub={`${s.bills} bill${s.bills === 1 ? '' : 's'}`} />
         {s.profit !== null ? <Kpi title="Profit" value={formatPKR(s.profit)} sub={s.margin !== null ? `${s.margin}% margin` : '—'} /> : <Kpi title="Returns" value={formatPKR(s.returns)} sub={`${s.returns_count} return${s.returns_count === 1 ? '' : 's'}`} />}
         <Kpi title="Cash expected" value={formatPKR(d.cash.expected)} sub={`${d.cash.closed} of ${d.cash.drawers} drawers counted`} />
-        <Kpi title="Cash difference" value={d.cash.closed ? signed(d.cash.variance) : '—'} sub={d.cash.closed ? `counted ${formatPKR(d.cash.counted - d.cash.floats)}` : 'nothing counted yet'}
-          tone={d.cash.closed ? (d.cash.variance < 0 ? 'bad' : d.cash.variance > 0 ? 'warn' : 'ok') : undefined} />
+        <Kpi title="Cash difference" value={counted ? signed(d.cash.variance) : '—'} sub={counted ? `counted ${formatPKR(d.cash.counted - d.cash.floats)}` : 'nothing counted yet'}
+          tone={counted ? (d.cash.variance < 0 ? 'bad' : d.cash.variance > 0 ? 'warn' : 'ok') : undefined} />
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -138,11 +139,16 @@ function DayView({ d }: { d: DayEnd }) {
             <div key={`${w.branch_code}-${w.user_id}`} className="flex items-start justify-between gap-2 py-0.5">
               <div>
                 <div>{d.branches.length > 1 && <span className="mr-1 font-mono text-xs text-muted-foreground">{w.branch_code}</span>}{w.name}</div>
-                <div className="text-xs text-muted-foreground">Expected {formatPKR(w.expected_cash)}{w.closed && ` · counted ${formatPKR((w.counted_cash ?? 0) - (w.opening_float ?? 0))}`}</div>
+                <div className="text-xs text-muted-foreground">
+                  Expected {formatPKR(w.expected_cash)}
+                  {w.shifts > 0 && ` · counted ${formatPKR((w.counted_cash ?? 0) - (w.opening_float ?? 0))}${w.shifts > 1 ? ` in ${w.shifts} shifts` : ''}`}
+                  {w.shifts > 0 && !w.closed && ` · ${formatPKR(w.open_expected_cash)} since, not counted`}
+                </div>
               </div>
-              {w.closed
-                ? <span className={cn('text-right text-sm font-medium', (w.variance ?? 0) < 0 && 'text-destructive', (w.variance ?? 0) > 0 && 'text-amber-600')}>{signed(w.variance ?? 0)}</span>
-                : <StatusBadge status="Not counted" variant="outline" />}
+              <div className="flex flex-col items-end gap-0.5">
+                {w.shifts > 0 && <span className={cn('text-right text-sm font-medium', (w.variance ?? 0) < 0 && 'text-destructive', (w.variance ?? 0) > 0 && 'text-amber-600')}>{signed(w.variance ?? 0)}</span>}
+                {!w.closed && <StatusBadge status={w.shifts > 0 ? 'Shift open' : 'Not counted'} variant="outline" />}
+              </div>
             </div>
           ))}
         </Section>
@@ -184,7 +190,7 @@ function DayView({ d }: { d: DayEnd }) {
                   <td className="py-1.5 pr-3 text-right tabular-nums">{formatPKR(b.net)}</td>
                   {d.sales.profit !== null && <td className="py-1.5 pr-3 text-right tabular-nums">{formatPKR(b.profit ?? 0)}</td>}
                   <td className="py-1.5 pr-3 text-right tabular-nums">{formatPKR(b.cash.expected)}</td>
-                  <td className={cn('py-1.5 text-right', b.cash.closed < b.cash.drawers && 'text-amber-600')}>{b.cash.closed}/{b.cash.drawers}{b.cash.closed > 0 && b.cash.variance !== 0 && ` · ${signed(b.cash.variance)}`}</td>
+                  <td className={cn('py-1.5 text-right', b.cash.closed < b.cash.drawers && 'text-amber-600')}>{b.cash.closed}/{b.cash.drawers}{b.cash.variance !== 0 && ` · ${signed(b.cash.variance)}`}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -210,9 +216,10 @@ function exportDoc(d: DayEnd, title: string, scope: string): ExportDocument {
     { title: 'Drawers', columns: [
       ...(d.branches.length > 1 ? [{ header: 'Branch', value: (w: DayEnd['drawers'][number]) => w.branch_code }] : []),
       { header: 'Cashier', value: (w: DayEnd['drawers'][number]) => w.name, width: 24 }, { header: 'Bills', value: (w) => w.sales_count, type: 'number' },
-      { header: 'Cash expected', value: (w) => r(w.expected_cash), type: 'money' }, { header: 'Counted (less float)', value: (w) => (w.closed ? r((w.counted_cash ?? 0) - (w.opening_float ?? 0)) : 'not counted'), type: 'money' },
-      { header: 'Difference', value: (w) => (w.closed ? r(w.variance) : ''), type: 'money' },
-    ], rows: d.drawers, totals: [...(d.branches.length > 1 ? [''] : []), 'Total', '', r(d.cash.expected)!, r(d.cash.counted - d.cash.floats)!, r(d.cash.variance)!] },
+      { header: 'Cash expected', value: (w) => r(w.expected_cash), type: 'money' }, { header: 'Counted (less float)', value: (w) => (w.shifts > 0 ? r((w.counted_cash ?? 0) - (w.opening_float ?? 0)) : 'not counted'), type: 'money' },
+      { header: 'Difference', value: (w) => (w.shifts > 0 ? r(w.variance) : ''), type: 'money' },
+      { header: 'Not counted yet', value: (w) => (w.closed ? '' : r(w.open_expected_cash)), type: 'money' },
+    ], rows: d.drawers, totals: [...(d.branches.length > 1 ? [''] : []), 'Total', '', r(d.cash.expected)!, r(d.cash.counted - d.cash.floats)!, r(d.cash.variance)!, r(d.cash.not_counted)!] },
   ];
   if (d.purchases) {
     tables.push({ title: 'Purchasing', columns: kv, rows: [
