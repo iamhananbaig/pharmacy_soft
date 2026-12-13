@@ -652,6 +652,7 @@ export const GUIDE: GuideSection[] = [
         title: 'Using the Pharmacy POS app',
         blocks: [
           { list: [
+            'To install it: on the web app open your name at the bottom of the menu → Get the phone app (or “Get the Android app” on the sign-in page), then scan the QR code with the phone or tap Download on the phone.',
             'Sign in with your own account. The first time, set Server to the pharmacy web address.',
             'The till works like the web one: scan with the camera or a handheld scanner, Pay at the bottom.',
             'The ☰ menu has today’s sales, price & stock check, receive goods, orders, day end and approvals.',

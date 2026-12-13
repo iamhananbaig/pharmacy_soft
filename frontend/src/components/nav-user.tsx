@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { ChangePasswordDialog } from '@/components/ChangePasswordDialog';
+import { AppDownloadDialog } from '@/components/AppDownloadDialog';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -15,7 +16,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
-import { Sun, Moon, SignOut, CaretUpDown, Key } from '@phosphor-icons/react';
+import { Sun, Moon, SignOut, CaretUpDown, Key, DeviceMobile } from '@phosphor-icons/react';
 
 interface NavUserProps {
   user: {
@@ -29,6 +30,7 @@ export function NavUser({ user, onLogout }: NavUserProps) {
   const { isMobile } = useSidebar();
   const { theme, toggleTheme } = useTheme();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [appOpen, setAppOpen] = useState(false);
 
   const initials = user.name
     .split(' ')
@@ -73,6 +75,10 @@ export function NavUser({ user, onLogout }: NavUserProps) {
                 <Key className="size-4" />
                 <span>Change password</span>
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setAppOpen(true)}>
+                <DeviceMobile className="size-4" />
+                <span>Get the phone app</span>
+              </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuItem onClick={onLogout}>
               <SignOut className="size-4" />
@@ -81,6 +87,7 @@ export function NavUser({ user, onLogout }: NavUserProps) {
           </DropdownMenuContent>
         </DropdownMenu>
         <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
+        <AppDownloadDialog open={appOpen} onOpenChange={setAppOpen} />
       </SidebarMenuItem>
     </SidebarMenu>
   );

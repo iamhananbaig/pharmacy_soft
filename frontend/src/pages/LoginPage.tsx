@@ -7,12 +7,14 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
-import { FirstAidKit, Envelope, LockKey } from '@phosphor-icons/react';
+import { FirstAidKit, Envelope, LockKey, DeviceMobile } from '@phosphor-icons/react';
+import { AppDownloadDialog } from '@/components/AppDownloadDialog';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [appOpen, setAppOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -102,8 +104,12 @@ export function LoginPage() {
                 {loading ? 'Signing in...' : 'Sign In'}
               </Button>
             </form>
+            <button type="button" onClick={() => setAppOpen(true)} className="mx-auto mt-4 flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline">
+              <DeviceMobile className="size-4" /> Get the Android app
+            </button>
           </CardContent>
         </Card>
+        <AppDownloadDialog open={appOpen} onOpenChange={setAppOpen} />
       </div>
     </div>
   );

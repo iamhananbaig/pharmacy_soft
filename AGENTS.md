@@ -77,6 +77,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/components/BranchFilter.tsx  + hooks/useBranchChoice.ts: one branch or several combined, for reports
   src/components/purchasing/       SupplierSelect, EditCell (save-on-blur table cells), PoBadge, PurchaseHistory
   src/components/sales/            CustomerPicker (F12), ItemHistorySheet (Ctrl+H), ReceiptDialog
+  src/components/AppDownloadDialog.tsx  "Get the phone app" (user menu, sign-in page): APK link from GET /app/android + QR code
   src/lib/escpos.ts  receiptPrint.ts ESC/POS receipt encoder; print via paired printer or the browser
   src/services/printer.ts          Web Bluetooth / Web Serial printers (from mess_soft) + PrinterConnectPanel, SlipPreview
   src/hooks/useScanListener.ts     barcode scans caught wherever the focus is
