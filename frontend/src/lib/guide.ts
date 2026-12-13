@@ -75,7 +75,7 @@ export const GUIDE: GuideSection[] = [
           shot('sign-in', 'The sign-in screen'),
           { steps: [
             'Open the pharmacy web address in Chrome (on a phone, open the Pharmacy POS app).',
-            'Type your email and password and press Sign in.',
+            'Type your email and password and press Sign in. The eye button shows the password as you type; the moon / sun button at the top switches dark mode.',
             'When you leave the counter, sign out: click your name at the bottom of the menu → Sign out.',
           ] },
           { warn: 'Never use someone else’s account. Every bill, return and change is saved under the name that made it.' },
