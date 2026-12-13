@@ -18,7 +18,6 @@ import { PageSpinner } from '@/components/PageSpinner';
 import { Pager } from '@/components/Pager';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, HandCoins, Receipt, Scales } from '@phosphor-icons/react';
-import { PayInvoicesDialog } from '@/components/payables/PayInvoicesDialog';
 import { AdvanceDialog } from '@/components/payables/AdvanceDialog';
 import type { SupplierAdvance } from '@/types/payables';
 import { promptDialog } from '@/components/ConfirmHost';
@@ -38,7 +37,7 @@ export function SupplierLedgerPage() {
   const canPay = hasPermission('suppliers:payments');
   const [data, setData] = useState<LedgerResponse | null>(null);
   const [page, setPage] = useState(1);
-  const [dialog, setDialog] = useState<'entry' | 'invoices' | 'advance' | null>(null);
+  const [dialog, setDialog] = useState<'entry' | 'advance' | null>(null);
   const isAccountant = hasPermission('accounts:post');
   const [advances, setAdvances] = useState<SupplierAdvance[]>([]);
 
@@ -88,7 +87,7 @@ export function SupplierLedgerPage() {
         <div className="flex-1" />
         {canPay && <Button variant="outline" onClick={() => setDialog('entry')}><Scales className="size-4 mr-1" />Opening / adjustment</Button>}
         {isAccountant && <Button variant="outline" onClick={() => setDialog('advance')}><HandCoins className="size-4 mr-1" />Advance</Button>}
-        {isAccountant && <Button onClick={() => setDialog('invoices')}><Receipt className="size-4 mr-1" />Pay invoices</Button>}
+        {isAccountant && <Button onClick={() => navigate(`/supplier-balances/${data.supplier.id}/pay`)}><Receipt className="size-4 mr-1" />Pay invoices</Button>}
 
       </div>
 
@@ -142,7 +141,6 @@ export function SupplierLedgerPage() {
         </>
       )}
 
-      {isAccountant && <PayInvoicesDialog open={dialog === 'invoices'} supplierId={data.supplier.id} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {isAccountant && <AdvanceDialog open={dialog === 'advance'} supplierId={data.supplier.id} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       <EntryDialog open={dialog === 'entry'} supplierId={data.supplier.id} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />
     </div>

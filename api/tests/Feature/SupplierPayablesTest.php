@@ -107,7 +107,6 @@ class SupplierPayablesTest extends TestCase
         $this->postJson("/api/v1/grns/{$grn}/reverse", ['reason' => 'Wrong'], $this->br1())->assertStatus(422); // invoiced
 
         // Advances are paid net — no tax at the advance. A wrong one is voided.
-        $this->putJson("/api/v1/suppliers/{$this->supplierId}", ['income_tax_filer' => false], $this->admin())->assertOk();
         $old = $this->postJson('/api/v1/supplier-advances', ['supplier_id' => $this->supplierId, 'advance_date' => today()->subDays(10)->toDateString(),
             'amount' => 100000, 'method' => 'bank', 'account_id' => $this->bank], $this->br1())->assertCreated()->json();
         $adv = $this->postJson('/api/v1/supplier-advances', ['supplier_id' => $this->supplierId, 'advance_date' => today()->toDateString(),
@@ -128,8 +127,9 @@ class SupplierPayablesTest extends TestCase
         $rows = $this->taxRows(today()->toDateString());
         $this->assertCount(2, $rows);
         $income = (int) round(500250 * 3 / 100);
-        $sales = (int) round(75000 * 20 / 100);
-        $body = ['supplier_id' => $this->supplierId, 'payment_date' => today()->toDateString(), 'method' => 'bank', 'account_id' => $this->bank,
+        $sales = (int) round(75000 * 20 / 100); // sales tax has one rate (no filer / non-filer)
+        // Filer or non-filer is chosen once for the payment: this supplier is a non-filer.
+        $body = ['supplier_id' => $this->supplierId, 'payment_date' => today()->toDateString(), 'method' => 'bank', 'account_id' => $this->bank, 'filer' => false,
             'invoices' => [['id' => $inv['id'], 'amount' => 500250]], 'advances' => [['id' => $adv['id'], 'amount' => 200000]],
             'adjustments' => [...$rows, ['type' => 'discount', 'mode' => 'amount', 'amount' => 1000], ['type' => 'advance_tax', 'mode' => 'amount', 'amount' => 500]]];
         $preview = $this->postJson('/api/v1/supplier-payments/invoices/preview', $body, $this->br1())->assertOk()->json();
@@ -161,8 +161,10 @@ class SupplierPayablesTest extends TestCase
         $rateId = $this->rateOf(today()->toDateString())['id'];
         $this->putJson("/api/v1/withholding-taxes/{$incomeId}/rates/{$rateId}", ['is_active' => false], $this->admin())->assertOk();
         $small = ['supplier_id' => $this->supplierId, 'payment_date' => today()->toDateString(), 'method' => 'bank', 'account_id' => $this->bank, 'invoices' => [['id' => $inv['id'], 'amount' => 100000]]];
-        $this->postJson('/api/v1/supplier-payments/invoices/preview', [...$small, 'adjustments' => [['type' => 'withholding', 'rate_id' => $rateId, 'mode' => 'percent']]], $this->br1())->assertStatus(422);
+        $this->postJson('/api/v1/supplier-payments/invoices/preview', [...$small, 'filer' => true, 'adjustments' => [['type' => 'withholding', 'rate_id' => $rateId, 'mode' => 'percent']]], $this->br1())->assertStatus(422);
         $this->putJson("/api/v1/withholding-taxes/{$incomeId}/rates/{$rateId}", ['is_active' => true], $this->admin())->assertOk();
+        // Filer or non-filer must be chosen.
+        $this->postJson('/api/v1/supplier-payments/invoices/preview', [...$small, 'adjustments' => [['type' => 'withholding', 'rate_id' => $rateId, 'mode' => 'percent']]], $this->br1())->assertStatus(422);
         $this->postJson('/api/v1/supplier-payments/invoices/preview', [...$small, 'adjustments' => [['type' => 'other', 'account_id' => Account::where('code', '6900')->value('id'), 'mode' => 'amount', 'amount' => 10]]], $this->br1())->assertStatus(422);
 
         // Deposit the income tax withheld; then the payment can't be voided until the deposit is.
@@ -231,5 +233,32 @@ class SupplierPayablesTest extends TestCase
         $this->assertSame(5000, $report['total']);
         $this->assertSame([['Muller & Phipps', 1, 5000]], array_map(fn ($s) => [$s['name'], $s['count'], $s['advance_tax']], $report['suppliers']));
         $this->assertSame('AT-1', $report['rows'][0]['invoice_no']);
+    }
+
+    public function test_tax_worked_out_on_paid_after_discount_or_after_adjustments(): void
+    {
+        $grn = $this->receive(10, 100000); // Rs 10,000
+        $inv = $this->postJson('/api/v1/supplier-invoices', ['grn_id' => $grn, 'invoice_no' => 'B-1', 'invoice_date' => today()->toDateString(), 'amount' => 1000000], $this->br1())->json('id');
+        $rate = $this->rateOf(today()->toDateString())['id']; // 1.5% filer
+        $other = Account::where('code', '6900')->value('id');
+        $preview = fn (string $on) => $this->postJson('/api/v1/supplier-payments/invoices/preview', ['supplier_id' => $this->supplierId, 'payment_date' => today()->toDateString(),
+            'method' => 'cash', 'filer' => true, 'base_on' => $on, 'invoices' => [['id' => $inv, 'amount' => 1000000]], 'adjustments' => [
+                ['type' => 'withholding', 'rate_id' => $rate, 'mode' => 'percent'],
+                ['type' => 'discount', 'mode' => 'amount', 'amount' => 100000],                                          // Rs 1,000 off
+                ['type' => 'other', 'account_id' => $other, 'direction' => 'reduce', 'mode' => 'amount', 'amount' => 50000, 'reason' => 'Short supply claim'],
+                ['type' => 'advance_tax', 'mode' => 'amount', 'amount' => 20000],                                       // never in the base
+            ]], $this->br1())->assertOk()->json('adjustments.0');
+        $this->assertSame([1000000, 15000], [$preview('paid')['base'], $preview('paid')['amount']]);
+        $this->assertSame([900000, 13500], [$preview('after_discount')['base'], $preview('after_discount')['amount']]);
+        $this->assertSame([850000, 12750], [$preview('after_adjustments')['base'], $preview('after_adjustments')['amount']]);
+
+        // Sales tax withheld on the amount (e.g. paying an unregistered supplier): its one rate of the amount, worked out as chosen.
+        $sales = collect($this->getJson('/api/v1/withholding-rates', $this->admin())->json('rates'))->firstWhere('kind', 'sales')['id'];
+        $onAmount = $this->postJson('/api/v1/supplier-payments/invoices/preview', ['supplier_id' => $this->supplierId, 'payment_date' => today()->toDateString(),
+            'method' => 'cash', 'base_on' => 'after_discount', 'invoices' => [['id' => $inv, 'amount' => 1000000]], 'adjustments' => [
+                ['type' => 'withholding', 'rate_id' => $sales, 'mode' => 'percent', 'percent' => 5, 'base_on' => 'amount'],
+                ['type' => 'discount', 'mode' => 'amount', 'amount' => 100000],
+            ]], $this->br1())->assertOk()->json('adjustments.0'); // no filer needed: no income tax row
+        $this->assertSame([900000, 45000], [$onAmount['base'], $onAmount['amount']]);
     }
 }

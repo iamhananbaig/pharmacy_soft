@@ -19,7 +19,7 @@ class ExpensePayment extends Model
 
     public function payee(): BelongsTo
     {
-        return $this->belongsTo(Payee::class);
+        return $this->belongsTo(Supplier::class, 'payee_id');
     }
 
     public function bills(): HasMany

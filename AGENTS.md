@@ -22,7 +22,7 @@ api/                               Laravel 13 (PHP 8.4+)
                                    DayEnd (day-end summary), Todo (Home checklist), Setup (Getting started status), Device, Deal, HeldBill (bills on hold),
                                    DiscountRequest (discounts over the branch limit → manager),
                                    Account (chart, accounts settings, ledger, trial balance), Journal (vouchers),
-                                   Settlement (card / wallet payouts)
+                                   Settlement (card / wallet payouts), BankReconciliation (tick bank lines cleared — `journal_lines.cleared_on`)
   app/Http/Middleware/             EnsureBranchAccess (`branch` alias)
   app/Http/Resources/              JSON shapes (no `data` wrapper — JsonResource::withoutWrapping())
   app/Models/                      User, Role (extends Spatie), Branch, RefreshToken, Setting, ActivityLog,
@@ -65,7 +65,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Vouchers, ChartOfAccounts + AccountLedger,
-                                   TrialBalance (+ books check), VouchersToPost (stock vouchers waiting for the accountant), FixedAssets (register, depreciation, categories), Expenses (bills, payments, payees), SupplierInvoices, Withholding (tax withheld, deposits, rates), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
+                                   TrialBalance (+ books check), VouchersToPost (stock vouchers waiting for the accountant), FixedAssets (register, depreciation, categories), Expenses (bills, payments, payees), BankReconciliation, PaySupplier + PayExpenses (payment pages; vouchers print from VoucherView via lib/voucherPrint.ts), SupplierInvoices, Withholding (tax withheld, deposits, rates), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
                                    (start date, closed months, till method accounts; components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Backup, Guide + GuideSlides (staff user guide and a training slideshow made from it; text in lib/guide.ts, slides + PDF download in lib/guideSlides.ts,
                                    screenshots in public/guide/*.webp, short videos in public/guide/videos/*.mp4 recorded by
@@ -167,7 +167,8 @@ OpenAPI docs: http://localhost:8000/api/docs.
 - **Fixed assets**: `FixedAssets` — GRN `kind` = asset (typed `grn_asset_items`, no stock) → `fixed_assets` register (one per
   unit, tag FA-…); `asset_categories` (cost / accumulated / expense accounts, % a year straight line); monthly
   `depreciation_runs` in order (one voucher per branch), undo the latest; disposal posts the gain / loss (4910).
-- **Expenses payable**: `ExpensePayables` — bills (Dr expense / Cr Expenses payable, at once) owed to `payees`, paid in
+- **Expenses payable**: `ExpensePayables` — bills (Dr expense / Cr the party's `payable_account_id` ledger or Expenses payable, kept on the bill) owed to
+  payees — which are suppliers (`for_goods` false = expenses only), paid in
   batches; `build()` makes the payment voucher used both for the live preview and for posting.
 - **Accounts**: double-entry books. Every entry goes through `JournalService::post()` (balanced,
   no groups / inactive accounts, not before `AccountsConfig` start date or in a closed month)
@@ -175,7 +176,7 @@ OpenAPI docs: http://localhost:8000/api/docs.
   are control accounts: only automatic entries and the opening entry post to them. Each
   branch has a cash account (`ChartOfAccounts::cashFor`). Financial year July–June.
   Accounts routes aren't branch-scoped: `branch_id` comes with the request (`AccountsAccess`).
-  Sales, voids and returns post as daily summary vouchers per branch (`Bookkeeper::postDay`, nightly
+  Sales, voids and returns post as daily summary vouchers for the whole business, lines tagged by branch (`Bookkeeper::postDay`, nightly
   `accounts:post-sales`, on demand, and before a month closes); every other document that moves
   money or stock calls `Bookkeeper` inside its transaction (a new one must too); day vouchers and stock documents
   (GRN, purchase return, adjustment, opening stock and their reversals) are held for the accountant when `stock_vouchers` = review

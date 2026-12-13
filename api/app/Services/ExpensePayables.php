@@ -9,9 +9,8 @@ use App\Models\ExpenseBill;
 use App\Models\ExpensePayment;
 use App\Models\ExpensePaymentBill;
 use App\Models\JournalEntry;
-use App\Models\Payee;
+use App\Models\Supplier;
 use App\Models\WithholdingDeduction;
-use App\Models\WithholdingTax;
 use App\Support\Activity;
 use App\Support\ChartOfAccounts;
 use App\Support\PaymentAccounts;
@@ -21,7 +20,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Expenses recorded first, paid later. A bill posts Dr the expense / Cr Expenses payable at once; a
  * payment settles chosen bills (in part or whole), withholds each bill's tax (rate on the payment date
- * for the payee's entity type, filer or not) and pays the rest from cash / bank. `build()` makes the
+ * for the payee's entity type, filer or not — the payee is a supplier: one list of parties) and pays the rest from cash / bank. `build()` makes the
  * payment's voucher without saving — the same lines are shown as a live preview and then posted.
  */
 class ExpensePayables
@@ -31,10 +30,10 @@ class ExpensePayables
 
     public function __construct(private readonly Bookkeeper $books, private readonly JournalService $journal) {}
 
-    /** `{ payee_id, account_id, bill_date, amount, bill_no?, withholding_tax_id?, notes? }` */
+    /** `{ payee_id, account_id, bill_date, amount, advance_tax?, bill_no?, notes? }` */
     public function createBill(Branch $branch, array $data): ExpenseBill
     {
-        $payee = Payee::findOrFail($data['payee_id']);
+        $payee = Supplier::findOrFail($data['payee_id']);
         if (! $payee->is_active) {
             throw new BusinessRuleException("{$payee->name} is inactive.");
         }
@@ -44,21 +43,14 @@ class ExpensePayables
         if (! ($account->type === 'expense' || $capital) || $account->is_group || ! $account->is_active || in_array($account->system_key, self::AUTOMATIC, true)) {
             throw new BusinessRuleException('Pick an active expense account (rent, electricity, salaries…) or an asset account for capital work.', ['account_id' => ['Not usable here.']]);
         }
-        $taxId = $data['withholding_tax_id'] ?? null;
-        if ($taxId && ! WithholdingTax::whereKey($taxId)->where('is_active', true)->exists()) {
-            throw new BusinessRuleException('That tax isn’t active.');
-        }
 
-        return DB::transaction(function () use ($branch, $data, $payee, $account, $taxId) {
+        return DB::transaction(function () use ($branch, $data, $payee, $account) {
             $bill = ExpenseBill::create([
-                'branch_id' => $branch->id, 'payee_id' => $payee->id, 'account_id' => $account->id, 'number' => Sequence::document('EXP', $branch),
+                'branch_id' => $branch->id, 'payee_id' => $payee->id, 'account_id' => $account->id,
+                'payable_account_id' => $payee->payable_account_id ?? ChartOfAccounts::system('expenses_payable')->id, 'number' => Sequence::document('EXP', $branch),
                 'bill_no' => isset($data['bill_no']) ? trim($data['bill_no']) ?: null : null, 'bill_date' => $data['bill_date'], 'amount' => (int) $data['amount'], 'advance_tax' => (int) ($data['advance_tax'] ?? 0),
-                'withholding_tax_id' => $taxId, 'notes' => $data['notes'] ?? null, 'created_by' => auth()->id(),
+                'notes' => $data['notes'] ?? null, 'created_by' => auth()->id(),
             ]);
-            // The tax is remembered for the account: its next bills start from it.
-            if ((int) $account->withholding_tax_id !== (int) $taxId) {
-                $account->update(['withholding_tax_id' => $taxId]);
-            }
             $this->books->expenseBill($bill);
             Activity::log('expense.bill', "Expense {$bill->number}: {$account->name}, {$payee->name}, Rs ".number_format($bill->amount / 100, 2)
                 .($bill->advance_tax ? ' + advance tax Rs '.number_format($bill->advance_tax / 100, 2) : ''), $bill);
@@ -98,13 +90,13 @@ class ExpensePayables
      */
     public function build(Branch $branch, array $data, bool $lock = false): array
     {
-        $payee = Payee::findOrFail($data['payee_id']);
+        $payee = Supplier::findOrFail($data['payee_id']);
         $date = $data['payment_date'];
         $rows = collect($data['bills'] ?? [])->filter(fn ($r) => (int) $r['amount'] > 0)->values();
         if ($rows->isEmpty()) {
             throw new BusinessRuleException('Pick the expenses to pay.');
         }
-        $query = ExpenseBill::with(['account', 'tax.account'])->whereIn('id', $rows->pluck('id'));
+        $query = ExpenseBill::with(['account'])->whereIn('id', $rows->pluck('id'));
         $bills = ($lock ? $query->lockForUpdate() : $query)->get()->keyBy('id');
         $paid = $this->paidOn($bills->keys()->all());
 
@@ -124,17 +116,16 @@ class ExpensePayables
         }
         $settled = array_sum(array_column($picked, 'amount'));
         $adj = PaymentAdjustments::build($items, $data['adjustments'] ?? [], [
-            'entity_type' => $payee->entity_type, 'income_tax_filer' => $payee->income_tax_filer, 'sales_tax_filer' => $payee->income_tax_filer,
+            'entity_type' => $payee->entity_type, 'filer' => isset($data['filer']) ? (bool) $data['filer'] : null, 'base_on' => $data['base_on'] ?? 'paid',
         ], $date);
         $cash = $settled - $adj['reduce'] + $adj['add'];
 
         $from = ! empty($data['account_id']) && $data['method'] !== 'cash' ? Account::find($data['account_id']) : ($data['method'] === 'cash' ? ChartOfAccounts::cashFor($branch) : null);
-        $payable = ChartOfAccounts::system('expenses_payable');
         $lines = [];
         foreach ($picked as $p) {
             $b = $p['bill'];
             $what = implode(' · ', array_filter([$b->notes, $b->bill_no ? "bill {$b->bill_no}" : null, $b->number]));
-            $lines[] = ['account' => $payable, 'memo' => mb_substr("{$payee->name} — {$b->account->name}: {$what}", 0, 255), 'debit' => $p['amount'], 'credit' => 0];
+            $lines[] = ['account' => $b->payableAccount ?? ChartOfAccounts::system('expenses_payable'), 'memo' => mb_substr("{$payee->name} — {$b->account->name}: {$what}", 0, 255), 'debit' => $p['amount'], 'credit' => 0];
         }
         array_push($lines, ...$adj['lines']);
         if ($cash > 0) {
@@ -178,7 +169,7 @@ class ExpensePayables
                 $payment->bills()->create(['expense_bill_id' => $p['bill']->id, 'amount' => $p['amount']]);
             }
             foreach ($v['adjustments']['deductions'] as $d) {
-                WithholdingDeduction::create([...$d, 'branch_id' => $branch->id, 'payee_id' => $v['payee']->id, 'source_type' => 'ExpensePayment',
+                WithholdingDeduction::create([...$d, 'branch_id' => $branch->id, 'supplier_id' => $v['payee']->id, 'source_type' => 'ExpensePayment',
                     'source_id' => $payment->id, 'deduction_date' => $v['date']]);
             }
             if (JournalService::books($v['date'])) {

@@ -105,7 +105,7 @@ function Withheld({ taxes, canPost }: { taxes: WithholdingTax[]; canPost: boolea
             { header: 'Tax', value: (r: Deduction) => r.tax.name, width: 20 },
             { header: 'Section', value: (r: Deduction) => r.section ?? '' },
             { header: 'Tax code', value: (r: Deduction) => r.tax_code ?? '' },
-            { header: 'Filer', value: (r: Deduction) => (r.filer ? 'Filer' : 'Non-filer') },
+            { header: 'Filer', value: (r: Deduction) => (r.filer === null ? '' : r.filer ? 'Filer' : 'Non-filer') },
             { header: 'Rate %', value: (r: Deduction) => r.rate },
             { header: 'On', value: (r: Deduction) => r.base / 100, type: 'money' },
             { header: 'Withheld', value: (r: Deduction) => r.amount / 100, type: 'money' },
@@ -128,7 +128,7 @@ function Withheld({ taxes, canPost }: { taxes: WithholdingTax[]; canPost: boolea
                 {canPost && <TableCell>{!r.deposit && <Checkbox checked={picked.has(r.id)} onCheckedChange={() => setPicked((p) => { const n = new Set(p); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} aria-label="Pick" />}</TableCell>}
                 <TableCell className="whitespace-nowrap">{formatDate(r.date)}{r.branch && <StatusBadge status={r.branch} variant="outline" className="ml-1.5" />}</TableCell>
                 <TableCell>{r.supplier.name}<div className="text-xs text-muted-foreground">{[r.supplier.ntn && `NTN ${r.supplier.ntn}`, r.supplier.strn && `STRN ${r.supplier.strn}`].filter(Boolean).join(' · ')}</div></TableCell>
-                <TableCell>{r.tax.name}<div className="text-xs text-muted-foreground">{[r.section, r.tax_code && `code ${r.tax_code}`, r.filer ? 'filer' : 'non-filer', r.supplier.entity_type && ENTITY_LABEL[r.supplier.entity_type], r.reason].filter(Boolean).join(' · ')}</div></TableCell>
+                <TableCell>{r.tax.name}<div className="text-xs text-muted-foreground">{[r.section, r.tax_code && `code ${r.tax_code}`, r.filer === null ? null : r.filer ? 'filer' : 'non-filer', r.supplier.entity_type && ENTITY_LABEL[r.supplier.entity_type], r.reason].filter(Boolean).join(' · ')}</div></TableCell>
                 <TableCell className="text-right tabular-nums">{r.rate}%</TableCell>
                 <TableCell className="money text-right tabular-nums">{formatPKR(r.base)}</TableCell>
                 <TableCell className="money text-right font-medium tabular-nums">{formatPKR(r.amount)}</TableCell>
@@ -314,7 +314,8 @@ function Rates({ taxes, canManage, reload }: { taxes: WithholdingTax[]; canManag
     try {
       await api.post(`/withholding-taxes/${tax.id}/rates`, {
         section: f.section.trim() || null, tax_code: f.code.trim() || null, description: f.description.trim() || null,
-        entities: f.entities, filer_rate: Number(f.filer), non_filer_rate: Number(f.nonFiler),
+        // Sales tax has one rate (no filer / non-filer).
+        entities: f.entities, filer_rate: Number(f.filer), non_filer_rate: tax.kind === 'income' ? Number(f.nonFiler) : Number(f.filer),
       });
       showToast('Rate added', 'success');
       setAdding(null);
@@ -326,7 +327,7 @@ function Rates({ taxes, canManage, reload }: { taxes: WithholdingTax[]; canManag
   const removeRate = async (tax: WithholdingTax, id: number) => {
     try { await api.delete(`/withholding-taxes/${tax.id}/rates/${id}`); reload(); } catch (err) { showErrorToast(err, 'Could not remove the rate'); }
   };
-  const ready = (tax: WithholdingTax) => (tax.kind !== 'income' || (f.section.trim() && f.code.trim())) && f.filer !== '' && f.nonFiler !== '';
+  const ready = (tax: WithholdingTax) => (tax.kind !== 'income' || (f.section.trim() && f.code.trim() && f.nonFiler !== '')) && f.filer !== '';
   const toggle = async (tax: WithholdingTax, id: number, on: boolean) => {
     try { await api.put(`/withholding-taxes/${tax.id}/rates/${id}`, { is_active: on }); reload(); } catch (err) { showErrorToast(err, 'Could not change it'); }
   };
@@ -343,7 +344,7 @@ function Rates({ taxes, canManage, reload }: { taxes: WithholdingTax[]; canManag
               <Table>
                 <TableHeader><TableRow>
                   <TableHead>Section</TableHead><TableHead>Tax code</TableHead><TableHead>Description</TableHead><TableHead>Applies to</TableHead>
-                  <TableHead className="text-right">Filer</TableHead><TableHead className="text-right">Non-filer</TableHead><TableHead>In use</TableHead>{canManage && <TableHead className="w-10" />}
+                  {t.kind === 'income' ? <><TableHead className="text-right">Filer</TableHead><TableHead className="text-right">Non-filer</TableHead></> : <TableHead className="text-right">Rate</TableHead>}<TableHead>In use</TableHead>{canManage && <TableHead className="w-10" />}
                 </TableRow></TableHeader>
                 <TableBody>
                   {t.rates.map((r) => (
@@ -353,7 +354,7 @@ function Rates({ taxes, canManage, reload }: { taxes: WithholdingTax[]; canManag
                       <TableCell className="max-w-56 truncate" title={r.description ?? ''}>{r.description ?? ''}</TableCell>
                       <TableCell>{r.entities.length ? r.entities.map((e) => ENTITY_LABEL[e]).join(', ') : 'All'}</TableCell>
                       <TableCell className="text-right tabular-nums">{r.filer_rate}%</TableCell>
-                      <TableCell className="text-right tabular-nums">{r.non_filer_rate}%</TableCell>
+                      {t.kind === 'income' && <TableCell className="text-right tabular-nums">{r.non_filer_rate}%</TableCell>}
                       <TableCell>{canManage
                         ? <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" className="size-4" checked={r.is_active} onChange={(e) => void toggle(t, r.id, e.target.checked)} />{r.is_active ? 'On' : 'Off'}</label>
                         : (r.is_active ? 'On' : 'Off')}</TableCell>
@@ -368,10 +369,12 @@ function Rates({ taxes, canManage, reload }: { taxes: WithholdingTax[]; canManag
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                   <FormField label="Section" required={t.kind === 'income'}><Input value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })} placeholder="153(1)(a)" maxLength={40} /></FormField>
                   <FormField label="Tax code" required={t.kind === 'income'}><Input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} maxLength={30} /></FormField>
-                  <div className="grid grid-cols-2 gap-2">
-                    <FormField label="Filer %" required><Input inputMode="decimal" value={f.filer} onChange={(e) => setF({ ...f, filer: e.target.value })} /></FormField>
-                    <FormField label="Non-filer %" required><Input inputMode="decimal" value={f.nonFiler} onChange={(e) => setF({ ...f, nonFiler: e.target.value })} /></FormField>
-                  </div>
+                  {t.kind === 'income' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <FormField label="Filer %" required><Input inputMode="decimal" value={f.filer} onChange={(e) => setF({ ...f, filer: e.target.value })} /></FormField>
+                      <FormField label="Non-filer %" required><Input inputMode="decimal" value={f.nonFiler} onChange={(e) => setF({ ...f, nonFiler: e.target.value })} /></FormField>
+                    </div>
+                  ) : <FormField label="Rate %" required><Input inputMode="decimal" value={f.filer} onChange={(e) => setF({ ...f, filer: e.target.value })} /></FormField>}
                 </div>
                 <FormField label="Description"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="e.g. Sale of goods" maxLength={255} /></FormField>
                 <div className="flex flex-wrap items-center gap-4 text-sm">

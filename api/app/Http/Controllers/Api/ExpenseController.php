@@ -3,14 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Account;
 use App\Models\Branch;
 use App\Models\ExpenseBill;
 use App\Models\ExpensePayment;
-use App\Models\Payee;
+use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Models\WithholdingTaxRate;
 use App\Services\ExpensePayables;
 use App\Support\Activity;
+use App\Support\ChartOfAccounts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -22,44 +24,56 @@ class ExpenseController extends Controller
 
     // ── Payees ─────────────────────────────────────────────────────────────────────────
 
+    /** Everyone expenses can be owed to: all suppliers (one list of parties) — `?all=1` with inactive ones. */
     public function payees(Request $request): array
     {
-        return Payee::query()->when(! $request->boolean('all'), fn ($q) => $q->where('is_active', true))->orderBy('name')->get()->all();
+        return Supplier::query()->when(! $request->boolean('all'), fn ($q) => $q->where('is_active', true))->orderBy('name')
+            ->with('payableAccount:id,code,name')
+            ->get(['id', 'name', 'phone', 'ntn', 'strn', 'cnic', 'entity_type', 'notes', 'is_active', 'for_goods', 'payable_account_id'])->all();
     }
 
+    /** A party for expenses only (landlord, utility, staff…): a supplier kept out of goods lists. */
     public function storePayee(Request $request): JsonResponse
     {
-        $payee = Payee::create($this->validatePayee($request));
-        Activity::log('payee.created', "Added payee {$payee->name}", $payee);
+        $payee = Supplier::create([...$this->validatePayee($request), 'for_goods' => false]);
+        Activity::log('supplier.created', "Added {$payee->name} (expenses)", $payee);
 
-        return response()->json($payee, 201);
+        return response()->json($payee->load('payableAccount:id,code,name'), 201);
     }
 
-    public function updatePayee(Request $request, Payee $payee): Payee
+    public function updatePayee(Request $request, Supplier $payee): Supplier
     {
         $data = $this->validatePayee($request, $payee);
         $before = $payee->only(array_keys($data));
         $payee->update($data);
         if ($changes = Activity::diff($before, $payee->only(array_keys($data)))) {
-            Activity::log('payee.updated', "Updated payee {$payee->name}", $payee, $changes);
+            Activity::log('supplier.updated', "Updated {$payee->name}", $payee, $changes);
         }
 
-        return $payee;
+        return $payee->load('payableAccount:id,code,name');
     }
 
-    private function validatePayee(Request $request, ?Payee $payee = null): array
+    private function validatePayee(Request $request, ?Supplier $payee = null): array
     {
         $req = $payee ? 'sometimes' : 'required';
 
         return $request->validate([
-            'name' => [$req, 'string', 'min:2', 'max:150', Rule::unique('payees', 'name')->ignore($payee?->id)],
+            'name' => [$req, 'string', 'min:2', 'max:150', Rule::unique('suppliers', 'name')->ignore($payee?->id)],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'ntn' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'strn' => ['sometimes', 'nullable', 'string', 'max:30'],
             'cnic' => ['sometimes', 'nullable', 'string', 'max:20'],
             'entity_type' => ['sometimes', 'nullable', Rule::in(WithholdingTaxRate::ENTITIES)],
-            'income_tax_filer' => ['sometimes', 'boolean'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
+            'payable_account_id' => ['sometimes', 'nullable', 'integer', function ($attr, $id, $fail) {
+                $a = Account::find($id);
+                // A liability ledger posted to by hand or Expenses payable — not one of the other control accounts.
+                if (! $a || $a->type !== 'liability' || $a->is_group || ! $a->is_active
+                    || ($a->system_key && $a->system_key !== 'expenses_payable' && in_array($a->system_key, ChartOfAccounts::CONTROL, true))) {
+                    $fail('Pick an active liability ledger (e.g. a payable account for this party).');
+                }
+            }],
         ]);
     }
 
@@ -77,7 +91,7 @@ class ExpenseController extends Controller
         $owed = '(expense_bills.amount + expense_bills.advance_tax)';
         $paidSql = '(SELECT COALESCE(SUM(epb.amount), 0) FROM expense_payment_bills epb JOIN expense_payments ep ON ep.id = epb.expense_payment_id WHERE epb.expense_bill_id = expense_bills.id AND ep.voided_at IS NULL)';
 
-        return ExpenseBill::with(['payee:id,name', 'account:id,code,name', 'tax:id,name'])
+        return ExpenseBill::with(['payee:id,name', 'account:id,code,name'])
             ->where('branch_id', $branch->id)->select('expense_bills.*')->selectRaw("{$paidSql} as paid")
             ->when($request->filled('payee_id'), fn ($q) => $q->where('payee_id', $request->integer('payee_id')))
             ->when($request->status === 'voided', fn ($q) => $q->whereNotNull('voided_at'), fn ($q) => $q->whereNull('voided_at'))
@@ -92,22 +106,21 @@ class ExpenseController extends Controller
             ->through(fn (ExpenseBill $b) => $this->bill($b, (int) $b->paid));
     }
 
-    /** `{ payee_id, account_id, bill_date, amount, bill_no?, withholding_tax_id?, notes? }` → 201 */
+    /** `{ payee_id, account_id, bill_date, amount, advance_tax?, bill_no?, notes? }` → 201 */
     public function storeBill(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'payee_id' => ['required', 'integer', 'exists:payees,id'],
+            'payee_id' => ['required', 'integer', 'exists:suppliers,id'],
             'account_id' => ['required', 'integer', 'exists:accounts,id'],
             'bill_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'amount' => ['required', 'integer', 'min:1'],
             'advance_tax' => ['nullable', 'integer', 'min:0'],
             'bill_no' => ['nullable', 'string', 'max:60'],
-            'withholding_tax_id' => ['nullable', 'integer', 'exists:withholding_taxes,id'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
         $bill = $this->expenses->createBill($this->branch($request), $data);
 
-        return response()->json($this->bill($bill->load(['payee:id,name', 'account:id,code,name', 'tax:id,name']), 0), 201);
+        return response()->json($this->bill($bill->load(['payee:id,name', 'account:id,code,name']), 0), 201);
     }
 
     public function voidBill(Request $request, ExpenseBill $bill): array
@@ -115,7 +128,7 @@ class ExpenseController extends Controller
         abort_if($bill->branch_id !== $this->branch($request)->id, 404);
         $reason = trim($request->validate(['reason' => ['required', 'string', 'min:3', 'max:255']])['reason']);
 
-        return $this->bill($this->expenses->voidBill($bill, $reason)->load(['payee:id,name', 'account:id,code,name', 'tax:id,name']), 0);
+        return $this->bill($this->expenses->voidBill($bill, $reason)->load(['payee:id,name', 'account:id,code,name']), 0);
     }
 
     private function bill(ExpenseBill $b, int $paid): array
@@ -123,9 +136,10 @@ class ExpenseController extends Controller
         return [
             'id' => $b->id, 'number' => $b->number, 'bill_no' => $b->bill_no, 'bill_date' => $b->bill_date->toDateString(),
             'payee' => ['id' => $b->payee_id, 'name' => $b->payee?->name], 'account' => ['id' => $b->account_id, 'code' => $b->account?->code, 'name' => $b->account?->name],
+            'owed_in' => $b->payableAccount ? ['id' => $b->payableAccount->id, 'code' => $b->payableAccount->code, 'name' => $b->payableAccount->name] : null,
             'amount' => $b->amount, 'advance_tax' => $b->advance_tax, 'total' => $b->amount + $b->advance_tax, 'paid' => $paid,
             'due' => $b->voided_at ? 0 : $b->amount + $b->advance_tax - $paid,
-            'tax' => $b->tax ? ['id' => $b->tax->id, 'name' => $b->tax->name] : null, 'notes' => $b->notes, 'voided_at' => $b->voided_at, 'void_reason' => $b->void_reason,
+            'notes' => $b->notes, 'voided_at' => $b->voided_at, 'void_reason' => $b->void_reason,
         ];
     }
 
@@ -134,7 +148,7 @@ class ExpenseController extends Controller
     private function paymentRules(): array
     {
         return [
-            'payee_id' => ['required', 'integer', 'exists:payees,id'],
+            'payee_id' => ['required', 'integer', 'exists:suppliers,id'],
             'payment_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'method' => ['required', Rule::in(SupplierPayment::METHODS)],
             'account_id' => ['nullable', 'integer'],

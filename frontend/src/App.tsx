@@ -55,6 +55,8 @@ const PurchaseReturnsPage = lazy(() => import('@/pages/PurchaseReturnsPage').the
 const VouchersPage = lazy(() => import('@/pages/VouchersPage').then((m) => ({ default: m.VouchersPage })));
 const ChartOfAccountsPage = lazy(() => import('@/pages/ChartOfAccountsPage').then((m) => ({ default: m.ChartOfAccountsPage })));
 const AccountLedgerPage = lazy(() => import('@/pages/AccountLedgerPage').then((m) => ({ default: m.AccountLedgerPage })));
+const PayExpensesPage = lazy(() => import('@/pages/PayExpensesPage').then((m) => ({ default: m.PayExpensesPage })));
+const PaySupplierPage = lazy(() => import('@/pages/PaySupplierPage').then((m) => ({ default: m.PaySupplierPage })));
 const FixedAssetsPage = lazy(() => import('@/pages/FixedAssetsPage').then((m) => ({ default: m.FixedAssetsPage })));
 const ExpensesPage = lazy(() => import('@/pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const SupplierInvoicesPage = lazy(() => import('@/pages/SupplierInvoicesPage').then((m) => ({ default: m.SupplierInvoicesPage })));
@@ -63,6 +65,7 @@ const VouchersToPostPage = lazy(() => import('@/pages/VouchersToPostPage').then(
 const SettlementsPage = lazy(() => import('@/pages/SettlementsPage').then((m) => ({ default: m.SettlementsPage })));
 const ProfitLossPage = lazy(() => import('@/pages/ProfitLossPage').then((m) => ({ default: m.ProfitLossPage })));
 const BalanceSheetPage = lazy(() => import('@/pages/BalanceSheetPage').then((m) => ({ default: m.BalanceSheetPage })));
+const BankReconciliationPage = lazy(() => import('@/pages/BankReconciliationPage').then((m) => ({ default: m.BankReconciliationPage })));
 const CashBankPage = lazy(() => import('@/pages/CashBankPage').then((m) => ({ default: m.CashBankPage })));
 const TrialBalancePage = lazy(() => import('@/pages/TrialBalancePage').then((m) => ({ default: m.TrialBalancePage })));
 const AccountsSettingsPage = lazy(() => import('@/pages/AccountsSettingsPage').then((m) => ({ default: m.AccountsSettingsPage })));
@@ -146,6 +149,7 @@ export default function App() {
                 <Route path="purchase-returns" element={page('/purchase-returns', <PurchaseReturnsPage />)} />
                 <Route path="supplier-balances" element={page('/supplier-balances', <SupplierBalancesPage />)} />
                 <Route path="supplier-balances/:id" element={page('/supplier-balances', <SupplierLedgerPage />)} />
+                <Route path="supplier-balances/:id/pay" element={page('/supplier-balances', <PaySupplierPage />)} />
                 <Route path="vouchers" element={page('/vouchers', <VouchersPage />)} />
                 <Route path="accounts" element={page('/accounts', <ChartOfAccountsPage />)} />
                 <Route path="accounts/:id" element={page('/accounts', <AccountLedgerPage />)} />
@@ -154,11 +158,13 @@ export default function App() {
                 <Route path="vouchers-to-post" element={page('/vouchers-to-post', <VouchersToPostPage />)} />
                 <Route path="fixed-assets" element={page('/fixed-assets', <FixedAssetsPage />)} />
                 <Route path="expenses" element={page('/expenses', <ExpensesPage />)} />
+                <Route path="expenses/pay/:id" element={page('/expenses', <PayExpensesPage />)} />
                 <Route path="supplier-invoices" element={page('/supplier-invoices', <SupplierInvoicesPage />)} />
                 <Route path="withholding" element={page('/withholding', <WithholdingPage />)} />
                 <Route path="profit-loss" element={page('/profit-loss', <ProfitLossPage />)} />
                 <Route path="balance-sheet" element={page('/balance-sheet', <BalanceSheetPage />)} />
                 <Route path="cash-bank" element={page('/cash-bank', <CashBankPage />)} />
+                <Route path="bank-reconciliation" element={page('/bank-reconciliation', <BankReconciliationPage />)} />
                 <Route path="accounts-settings" element={page('/accounts-settings', <AccountsSettingsPage />)} />
                 <Route path="reports" element={page('/reports', <ReportsPage />)} />
                 <Route path="guide" element={page('/guide', <GuidePage />)} />

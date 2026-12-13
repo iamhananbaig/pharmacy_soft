@@ -6,10 +6,8 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\Branch;
-use App\Models\ExpenseBill;
 use App\Models\ExpensePayment;
 use App\Models\Grn;
-use App\Models\Payee;
 use App\Models\Supplier;
 use App\Models\SupplierAdvance;
 use App\Models\SupplierInvoice;
@@ -195,9 +193,12 @@ class SupplierPayablesController extends Controller
     public static function adjustmentRules(): array
     {
         return [
+            'filer' => ['nullable', 'boolean'], // the party: filer or non-filer, for every tax row of the payment
             'adjustments' => ['nullable', 'array', 'max:30'],
             'adjustments.*.type' => ['required', Rule::in(PaymentAdjustments::TYPES)],
             'adjustments.*.rate_id' => ['nullable', 'integer'],
+            'base_on' => ['nullable', Rule::in(['paid', 'after_discount', 'after_adjustments'])], // tax on the amount: worked out on, for the payment
+            'adjustments.*.base_on' => ['nullable', Rule::in(['sales_tax', 'amount'])], // sales tax rows
             'adjustments.*.applies_to' => ['nullable', 'array'],
             'adjustments.*.applies_to.*' => ['string', 'max:20'],
             'adjustments.*.mode' => ['nullable', Rule::in(['percent', 'amount'])],
@@ -231,11 +232,11 @@ class SupplierPayablesController extends Controller
 
     /**
      * Rates to pick from (switched on; `?date` is the payment's): `{ rates: [{ id, tax_id, tax, kind, section, tax_code, description, entities, filer_rate, non_filer_rate }],
-     * suggested: [rate ids] }` — suggested: for `supplier_id` each tax not exempt at the rate for its entity type; for `bill_ids` (comma list) the bills' taxes.
+     * suggested: [rate ids] }` — suggested: for `supplier_id` each tax not exempt at the rate for its entity type.
      */
     public function rates(Request $request): array
     {
-        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'supplier_id' => ['nullable', 'integer'], 'payee_id' => ['nullable', 'integer'], 'bill_ids' => ['nullable', 'string']]);
+        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'supplier_id' => ['nullable', 'integer'], 'payee_id' => ['nullable', 'integer']]);
         $date = $request->date ?? today()->toDateString();
         $rates = WithholdingTaxRate::with('withholdingTax')->where('is_active', true)
             ->whereHas('withholdingTax', fn ($q) => $q->where('is_active', true))->orderByDesc('id')->get();
@@ -245,15 +246,6 @@ class SupplierPayablesController extends Controller
             $exempt = $supplier->taxExemptions()->pluck('withholding_taxes.id')->all();
             foreach (WithholdingTax::where('is_active', true)->whereNotIn('id', $exempt)->get() as $tax) {
                 if ($r = $tax->rateOn($date, $supplier->entity_type)) {
-                    $suggested[] = $r->id;
-                }
-            }
-        }
-        if ($request->filled('payee_id') && $request->filled('bill_ids')) {
-            $payee = Payee::findOrFail($request->integer('payee_id'));
-            $taxIds = ExpenseBill::whereIn('id', explode(',', $request->bill_ids))->whereNotNull('withholding_tax_id')->pluck('withholding_tax_id')->unique();
-            foreach (WithholdingTax::whereIn('id', $taxIds)->where('is_active', true)->get() as $tax) {
-                if ($r = $tax->rateOn($date, $payee->entity_type)) {
                     $suggested[] = $r->id;
                 }
             }
@@ -323,9 +315,12 @@ class SupplierPayablesController extends Controller
             'description' => ['nullable', 'string', 'max:255'],
             'entities' => ['nullable', 'array'],
             'entities.*' => [Rule::in(WithholdingTaxRate::ENTITIES)],
-            'filer_rate' => ['required', 'numeric', 'min:0', 'max:100'],
-            'non_filer_rate' => ['required', 'numeric', 'min:0', 'max:100'],
+            'filer_rate' => ['required', 'numeric', 'min:0', 'max:100'], // sales tax: its one rate
+            'non_filer_rate' => [$tax->kind === 'income' ? 'required' : 'nullable', 'numeric', 'min:0', 'max:100'],
         ]);
+        if ($tax->kind !== 'income') {
+            $data['non_filer_rate'] = $data['filer_rate']; // no filer / non-filer for sales tax
+        }
         $entities = array_values(array_unique($data['entities'] ?? []));
         $entities = count($entities) === count(WithholdingTaxRate::ENTITIES) ? [] : $entities; // all three = all
         $rate = $tax->rates()->create([...$data, 'section' => trim((string) ($data['section'] ?? '')) ?: null, 'tax_code' => trim((string) ($data['tax_code'] ?? '')) ?: null,
@@ -389,7 +384,7 @@ class SupplierPayablesController extends Controller
             'withholding_tax_id' => ['nullable', 'integer'], 'supplier_id' => ['nullable', 'integer'], 'deposited' => ['nullable', 'boolean'],
         ]);
         $ids = AccountsAccess::branchIds($request);
-        $rows = WithholdingDeduction::with(['tax:id,name,kind', 'supplier:id,name,ntn,strn,entity_type', 'payee:id,name,ntn,entity_type', 'deposit:id,number,cpr_no,deposit_date'])
+        $rows = WithholdingDeduction::with(['tax:id,name,kind', 'supplier:id,name,ntn,strn,entity_type', 'deposit:id,number,cpr_no,deposit_date'])
             ->whereNull('voided_at')->when($ids !== null, fn ($q) => $q->whereIn('branch_id', $ids))
             ->when($request->filled('from'), fn ($q) => $q->where('deduction_date', '>=', $request->from))
             ->when($request->filled('to'), fn ($q) => $q->where('deduction_date', '<=', $request->to))
@@ -407,10 +402,7 @@ class SupplierPayablesController extends Controller
         return [
             'rows' => $rows->map(fn (WithholdingDeduction $d) => [
                 'id' => $d->id, 'date' => $d->deduction_date->toDateString(), 'branch' => $branches[$d->branch_id] ?? null,
-                // The party: a supplier, or a payee of an expense.
-                'supplier' => $d->supplier_id
-                    ? ['id' => $d->supplier_id, 'name' => $d->supplier?->name, 'ntn' => $d->supplier?->ntn, 'strn' => $d->supplier?->strn, 'entity_type' => $d->supplier?->entity_type]
-                    : ['id' => null, 'payee_id' => $d->payee_id, 'name' => $d->payee?->name, 'ntn' => $d->payee?->ntn, 'strn' => null, 'entity_type' => $d->payee?->entity_type],
+                'supplier' => ['id' => $d->supplier_id, 'name' => $d->supplier?->name, 'ntn' => $d->supplier?->ntn, 'strn' => $d->supplier?->strn, 'entity_type' => $d->supplier?->entity_type],
                 'tax' => ['id' => $d->withholding_tax_id, 'name' => $d->tax?->name, 'kind' => $d->tax?->kind], 'filer' => $d->filer, 'rate' => $d->rate,
                 'section' => $d->section, 'tax_code' => $d->tax_code,
                 'base' => $d->base, 'amount' => $d->amount, 'reason' => $d->reason,

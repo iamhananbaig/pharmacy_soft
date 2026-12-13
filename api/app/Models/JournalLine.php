@@ -14,7 +14,7 @@ class JournalLine extends Model
 
     protected function casts(): array
     {
-        return ['entry_date' => 'date:Y-m-d', 'debit' => 'integer', 'credit' => 'integer'];
+        return ['entry_date' => 'date:Y-m-d', 'cleared_on' => 'date:Y-m-d', 'debit' => 'integer', 'credit' => 'integer'];
     }
 
     public function entry(): BelongsTo

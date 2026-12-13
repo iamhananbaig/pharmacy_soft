@@ -311,8 +311,10 @@ class AccountController extends Controller
             ['key' => 'inventory', 'label' => 'Stock at cost (Inventory)', 'books' => $bal('inventory'),
                 'records' => (int) round((float) $scope(DB::table('batches'))->sum(DB::raw('qty_on_hand * unit_cost')))],
             ['key' => 'expenses_payable', 'label' => 'Expenses recorded, not paid (Expenses payable)', 'books' => $bal('expenses_payable'),
-                'records' => (int) $scope(DB::table('expense_bills'))->whereNull('voided_at')->sum(DB::raw('amount + advance_tax'))
+                // Bills owed in Expenses payable (a party with its own ledger is owed there instead).
+                'records' => (int) $scope(DB::table('expense_bills'))->whereNull('voided_at')->where('payable_account_id', ChartOfAccounts::system('expenses_payable')->id)->sum(DB::raw('amount + advance_tax'))
                     - (int) DB::table('expense_payment_bills')->join('expense_payments', 'expense_payments.id', '=', 'expense_payment_bills.expense_payment_id')
+                        ->join('expense_bills', 'expense_bills.id', '=', 'expense_payment_bills.expense_bill_id')->where('expense_bills.payable_account_id', ChartOfAccounts::system('expenses_payable')->id)
                         ->whereNull('expense_payments.voided_at')->when($ids !== null, fn ($q) => $q->whereIn('expense_payments.branch_id', $ids))->sum('expense_payment_bills.amount')],
             ['key' => 'till_suspense', 'label' => 'Till payments to sort out (set the account in Accounts settings, then move them with a journal voucher)', 'books' => $bal('till_suspense'), 'records' => 0],
         ];
@@ -542,8 +544,9 @@ class AccountController extends Controller
         $until = $request->validate(['until' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today']])['until'] ?? today()->toDateString();
         $ids = AccountsAccess::branchIds($request);
         $posted = [];
-        foreach (Bookkeeper::pending($ids, $until) as $day) {
-            $posted = [...$posted, ...$books->postDay(Branch::findOrFail($day['branch_id']), $day['date'])];
+        // A day's vouchers cover the whole business (lines by branch).
+        foreach (array_unique(array_column(Bookkeeper::pending($ids, $until), 'date')) as $date) {
+            $posted = [...$posted, ...$books->postDay($date)];
         }
         if ($posted) {
             Activity::log('accounts.sales-posted', 'Posted '.count($posted).' daily sales / void / refund voucher(s) up to '.$until, null);

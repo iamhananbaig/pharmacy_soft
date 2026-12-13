@@ -18,9 +18,9 @@ import { Pager } from '@/components/Pager';
 import { PencilSimple, Plus } from '@phosphor-icons/react';
 import { ENTITY_LABEL, type WithholdingTax } from '@/types/payables';
 
-const FIELDS = ['name', 'contact_person', 'phone', 'email', 'address', 'ntn', 'strn', 'notes'] as const;
-type FormState = Record<(typeof FIELDS)[number], string> & { payment_terms_days: string; is_active: boolean; income_tax_filer: boolean; sales_tax_filer: boolean; exempt_tax_ids: number[]; entity_type: string };
-const EMPTY: FormState = { name: '', contact_person: '', phone: '', email: '', address: '', ntn: '', strn: '', notes: '', payment_terms_days: '0', is_active: true, income_tax_filer: true, sales_tax_filer: true, exempt_tax_ids: [], entity_type: '' };
+const FIELDS = ['name', 'contact_person', 'phone', 'email', 'address', 'ntn', 'strn', 'cnic', 'notes'] as const;
+type FormState = Record<(typeof FIELDS)[number], string> & { payment_terms_days: string; is_active: boolean; exempt_tax_ids: number[]; entity_type: string; for_goods: boolean };
+const EMPTY: FormState = { name: '', contact_person: '', phone: '', email: '', address: '', ntn: '', strn: '', cnic: '', notes: '', payment_terms_days: '0', is_active: true, exempt_tax_ids: [], entity_type: '', for_goods: true };
 
 /** Distributors you buy from. Ledger, payments and orders come with purchasing. */
 export function SuppliersPage() {
@@ -55,7 +55,7 @@ export function SuppliersPage() {
     setF(s === 'new' ? EMPTY : {
       ...Object.fromEntries(FIELDS.map((k) => [k, s[k] ?? ''])) as Record<(typeof FIELDS)[number], string>,
       payment_terms_days: String(s.payment_terms_days), is_active: s.is_active,
-      income_tax_filer: s.income_tax_filer ?? true, sales_tax_filer: s.sales_tax_filer ?? true, exempt_tax_ids: s.exempt_tax_ids ?? [], entity_type: s.entity_type ?? '',
+      exempt_tax_ids: s.exempt_tax_ids ?? [], entity_type: s.entity_type ?? '', for_goods: s.for_goods ?? true,
     });
     setEditing(s);
   };
@@ -66,7 +66,7 @@ export function SuppliersPage() {
     const body = {
       ...Object.fromEntries(FIELDS.map((k) => [k, f[k].trim() || null])),
       payment_terms_days: Number(f.payment_terms_days) || 0, is_active: f.is_active,
-      income_tax_filer: f.income_tax_filer, sales_tax_filer: f.sales_tax_filer, entity_type: f.entity_type || null,
+      entity_type: f.entity_type || null, for_goods: f.for_goods,
       ...(isAccountant ? { exempt_tax_ids: f.exempt_tax_ids } : {}),
     };
     try {
@@ -136,8 +136,6 @@ export function SuppliersPage() {
             <div className="space-y-2 rounded-lg border p-3">
               <div className="text-sm font-medium">Tax</div>
               <div className="grid grid-cols-2 gap-3">
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.income_tax_filer} onChange={(e) => setF({ ...f, income_tax_filer: e.target.checked })} />Income tax filer (on the ATL)</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.sales_tax_filer} onChange={(e) => setF({ ...f, sales_tax_filer: e.target.checked })} />Sales tax active (STRN)</label>
                 <FormField label="Entity type">
                   <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.entity_type} onChange={(e) => setF({ ...f, entity_type: e.target.value })}>
                     <option value="">Not set</option>
@@ -145,6 +143,7 @@ export function SuppliersPage() {
                   </select>
                 </FormField>
                 <FormField label="STRN">{input('strn')}</FormField>
+                <FormField label="CNIC">{input('cnic')}</FormField>
               </div>
               {isAccountant && taxes.length > 0 && (
                 <div className="space-y-1 text-sm">
@@ -165,6 +164,7 @@ export function SuppliersPage() {
               </FormField>
               <FormField label="Notes">{input('notes')}</FormField>
             </div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.for_goods} onChange={(e) => setF({ ...f, for_goods: e.target.checked })} />Supplies goods (shows on GRNs and purchase orders) — untick for parties paid only for expenses</label>
             {editing !== 'new' && (
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} />Active</label>
             )}

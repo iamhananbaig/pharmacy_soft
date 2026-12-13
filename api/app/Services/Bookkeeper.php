@@ -34,8 +34,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Posts the automatic entries. Sales, voids and refunds post one summary voucher each per branch per
- * day (`postDay`, nightly and on demand); every other document (payment, GRN, stock change, cash
+ * Posts the automatic entries. Sales, voids and refunds post one summary voucher each per day for the
+ * whole business, every line tagged with its branch (`postDay`, nightly and on demand); every other document (payment, GRN, stock change, cash
  * closing) becomes one journal entry, written inside the document's own transaction. Nothing is
  * posted for a document dated before the books start.
  *
@@ -50,33 +50,37 @@ class Bookkeeper
     // ── Sales: one voucher per branch per day each for sales, voids and refunds ──────────
 
     /**
-     * Posts a branch's day: its bills not yet posted (Sales), the bills voided that day (Voids) and
-     * the returns of that day (Refunds) — three summary vouchers at most. Each document keeps the
-     * voucher that holds it, so running this again posts only what came in since.
+     * Posts a day for the whole business: its bills not yet posted (Sales), the bills voided that day (Voids)
+     * and the returns of that day (Refunds) — three summary vouchers at most, each line tagged with its branch
+     * (like a cost centre). Each document keeps the voucher that holds it, so running this again posts only
+     * what came in since.
      *
      * @return list<JournalEntry>
      */
-    public function postDay(Branch $branch, string $date): array
+    public function postDay(string $date): array
     {
         if (! JournalService::books($date)) {
             return [];
         }
 
-        return array_values(array_filter(array_map(fn ($kind) => $this->postDayKind($branch, $date, $kind), self::DAY_KINDS)));
+        return array_values(array_filter(array_map(fn ($kind) => $this->postDayKind($date, $kind), self::DAY_KINDS)));
     }
 
-    /** The three summary vouchers of a branch's day, in posting order. */
+    /** The three summary vouchers of a day, in posting order. */
     public const DAY_KINDS = ['sales-day', 'voids-day', 'returns-day'];
 
-    /** Posts one of a branch's day vouchers (what came in since the last one) and marks its documents. */
-    private function postDayKind(Branch $branch, string $date, string $kind, ?string $note = null): ?JournalEntry
+    /** Posts one of a day's vouchers (what came in since the last one) and marks its documents. */
+    private function postDayKind(string $date, string $kind, ?string $note = null): ?JournalEntry
     {
-        return DB::transaction(function () use ($branch, $date, $kind, $note) {
-            [$docs, $v, $table, $column] = $this->dayVoucher($branch, $date, $kind, true);
-            if ($docs->isEmpty()) {
+        return DB::transaction(function () use ($date, $kind, $note) {
+            [$docs, $v, $table, $column] = $this->dayVoucher($date, $kind, true);
+            if ($docs->isEmpty() || ! $v['lines']) {
                 return null;
             }
-            $entry = $this->post($branch->id, $date, $kind, $v['memo'].($note ? ' — '.$note : ''), null, $v['lines']);
+            $entry = $this->journal->post([
+                'branch' => Branch::findOrFail($docs->min('branch_id')), 'date' => $date, 'type' => $kind,
+                'memo' => $v['memo'].($note ? ' — '.$note : ''), 'source' => null,
+            ], $v['lines']);
             $this->mark($table, $column, $docs->pluck('id')->all(), $entry);
 
             return $entry;
@@ -84,50 +88,76 @@ class Bookkeeper
     }
 
     /**
-     * A day voucher as it stands: the bills / voids / returns not yet in the books and the voucher
-     * they make. `after` = the Sales days that must go in first (bills voided or returned that are
-     * not in the books yet).
+     * A day voucher as it stands, for the whole business: the bills / voids / returns not yet in the books and
+     * the voucher they make, one line per account and branch. `after` = the Sales days that must go in first
+     * (bills voided or returned that are not in the books yet).
      *
      * @return array{0: Collection, 1: array, 2: string, 3: string}
      */
-    private function dayVoucher(Branch $branch, string $date, string $kind, bool $lock = false): array
+    private function dayVoucher(string $date, string $kind, bool $lock = false): array
     {
         $label = Carbon::parse($date)->format('d-M-y');
-        $code = $branch->code;
-        $plural = fn (int $n, string $one) => $n.' '.$one.($n === 1 ? '' : 's');
+        $codes = Branch::pluck('code', 'id');
         $lockIt = fn ($q) => $lock ? $q->lockForUpdate() : $q;
         $daysOf = fn ($sales) => $sales->filter(fn ($s) => $s->journal_entry_id === null)
-            ->map(fn ($s) => "sales-day:{$s->branch_id}:".$s->created_at->toDateString())->unique()->values()->all();
+            ->map(fn ($s) => 'sales-day:'.$s->created_at->toDateString())->unique()->values()->all();
+        $split = fn ($docs, string $one) => $docs->count().' '.$one.($docs->count() === 1 ? '' : 's').' ('
+            .$docs->groupBy('branch_id')->map(fn ($g, $b) => ($codes[$b] ?? $b).' '.$g->count())->implode(', ').')';
+        // Each document's lines carry its branch.
+        $tag = fn ($docs, callable $lines) => $docs->flatMap(fn ($d) => array_map(fn ($l) => $l ? [...$l, $d->branch_id] : null, $lines($d)))->all();
 
         if ($kind === 'sales-day') {
-            $docs = $lockIt(Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereDate('created_at', $date)->whereNull('journal_entry_id')->orderBy('id'))->get();
+            $docs = $lockIt(Sale::with(['items', 'payments'])->whereDate('created_at', $date)->whereNull('journal_entry_id')->orderBy('id'))->get();
 
-            return [$docs, ['memo' => "Sales {$label} — {$code}: ".$plural($docs->count(), 'bill'), 'number' => "Sales {$label} · {$code}",
-                'lines' => self::merge($docs->flatMap(fn (Sale $s) => $this->saleLines($s))->all()), 'after' => []], 'sales', 'journal_entry_id'];
+            return [$docs, ['memo' => "Sales {$label}: ".$split($docs, 'bill'), 'number' => "Sales {$label}",
+                'lines' => self::mergeByBranch($tag($docs, fn (Sale $s) => $this->saleLines($s))), 'after' => []], 'sales', 'journal_entry_id'];
         }
         if ($kind === 'voids-day') {
-            $docs = $lockIt(Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereNotNull('voided_at')->whereDate('voided_at', $date)->whereNull('void_journal_entry_id')->orderBy('id'))->get();
+            $docs = $lockIt(Sale::with(['items', 'payments'])->whereNotNull('voided_at')->whereDate('voided_at', $date)->whereNull('void_journal_entry_id')->orderBy('id'))->get();
 
-            return [$docs, ['memo' => "Voids {$label} — {$code}: ".$plural($docs->count(), 'bill'), 'number' => "Voids {$label} · {$code}",
-                'lines' => self::merge(self::swap($docs->flatMap(fn (Sale $s) => $this->saleLines($s))->all())), 'after' => $daysOf($docs)], 'sales', 'void_journal_entry_id'];
+            return [$docs, ['memo' => "Voids {$label}: ".$split($docs, 'bill'), 'number' => "Voids {$label}",
+                'lines' => self::mergeByBranch(self::swap($tag($docs, fn (Sale $s) => $this->saleLines($s)))), 'after' => $daysOf($docs)], 'sales', 'void_journal_entry_id'];
         }
-        $docs = $lockIt(SaleReturn::with(['items.saleItem', 'sale'])->where('branch_id', $branch->id)->whereDate('created_at', $date)->whereNull('journal_entry_id')->orderBy('id'))->get();
+        $docs = $lockIt(SaleReturn::with(['items.saleItem', 'sale'])->whereDate('created_at', $date)->whereNull('journal_entry_id')->orderBy('id'))->get();
+        $branches = Branch::whereIn('id', $docs->pluck('branch_id')->unique())->get()->keyBy('id');
 
-        return [$docs, ['memo' => "Refunds {$label} — {$code}: ".$plural($docs->count(), 'return'), 'number' => "Refunds {$label} · {$code}",
-            'lines' => self::merge($docs->flatMap(fn (SaleReturn $r) => $this->returnLines($r, $branch))->all()), 'after' => $daysOf($docs->pluck('sale')->filter())], 'sale_returns', 'journal_entry_id'];
+        return [$docs, ['memo' => "Refunds {$label}: ".$split($docs, 'return'), 'number' => "Refunds {$label}",
+            'lines' => self::mergeByBranch($tag($docs, fn (SaleReturn $r) => $this->returnLines($r, $branches[$r->branch_id]))), 'after' => $daysOf($docs->pluck('sale')->filter())],
+            'sale_returns', 'journal_entry_id'];
     }
 
     /**
-     * Posts every day not yet posted, up to `$until` (default yesterday), all branches or one.
+     * One line per account and branch; debits and credits netted; zero lines dropped.
+     *
+     * @param  list<array{0: Account, 1: int, 2: int, 3: int}|null>  $lines  [account, debit, credit, branch id] (a swapped line keeps its branch)
+     * @return list<array{account: Account, branch_id: int, debit: int, credit: int}>
+     */
+    private static function mergeByBranch(array $lines): array
+    {
+        $net = [];
+        foreach (array_filter($lines) as $l) {
+            [$account, $dr, $cr] = $l;
+            $branch = $l[3];
+            $k = "{$account->id}|{$branch}";
+            $net[$k] ??= ['account' => $account, 'branch_id' => (int) $branch, 'amount' => 0];
+            $net[$k]['amount'] += (int) $dr - (int) $cr;
+        }
+
+        return array_values(array_map(fn ($n) => ['account' => $n['account'], 'branch_id' => $n['branch_id'], 'debit' => max($n['amount'], 0), 'credit' => max(-$n['amount'], 0)],
+            array_filter($net, fn ($n) => $n['amount'] !== 0)));
+    }
+
+    /**
+     * Posts every day not yet posted, up to `$until` (default yesterday) — the whole business.
      *
      * @return list<JournalEntry>
      */
-    public function postPending(?string $until = null, ?int $branchId = null): array
+    public function postPending(?string $until = null): array
     {
         $until ??= today()->subDay()->toDateString();
         $posted = [];
-        foreach (self::pending($branchId === null ? null : [$branchId], $until) as $day) {
-            $posted = [...$posted, ...$this->postDay(Branch::findOrFail($day['branch_id']), $day['date'])];
+        foreach (array_unique(array_column(self::pending(null, $until), 'date')) as $date) {
+            $posted = [...$posted, ...$this->postDay($date)];
         }
 
         return $posted;
@@ -400,13 +430,13 @@ class Bookkeeper
         return $this->post($b->branch_id, today()->toDateString(), 'expense-bill-void', "{$b->number} voided", $b, self::swap($this->expenseBillLines($b)));
     }
 
-    /** The expense (or capital work) and any advance tax on the bill, owed in Expenses payable. */
+    /** The expense (or capital work) and any advance tax on the bill, owed in the party's ledger (else Expenses payable). */
     private function expenseBillLines(ExpenseBill $b): array
     {
         return [
             [$b->account, $b->amount, 0],
             [ChartOfAccounts::system('advance_tax'), (int) $b->advance_tax, 0],
-            [ChartOfAccounts::system('expenses_payable'), 0, $b->amount + (int) $b->advance_tax],
+            [$b->payableAccount ?? ChartOfAccounts::system('expenses_payable'), 0, $b->amount + (int) $b->advance_tax],
         ];
     }
 
@@ -544,17 +574,13 @@ class Bookkeeper
             ...$without(StockImport::class, 'stock-opening-reversal', 'reversed_at')->map(fn ($d) => $this->stockImportReversalVoucher($d)),
         ];
         $vouchers = array_values(array_filter($vouchers, fn ($v) => JournalService::books($v['date']) && $v['lines'] && ($until === null || $v['date'] <= $until)));
-        // Daily sales, voids and refunds: one voucher each per branch per day.
-        foreach (self::reviewed() ? self::pending($branchIds, $until) : [] as $day) {
-            $branch = Branch::findOrFail($day['branch_id']);
-            foreach (['sales-day' => 'sales', 'voids-day' => 'voids', 'returns-day' => 'returns'] as $kind => $count) {
-                if (! $day[$count]) {
-                    continue;
-                }
-                [, $v] = $this->dayVoucher($branch, $day['date'], $kind);
+        // Daily sales, voids and refunds: one voucher each per day for the whole business, lines by branch.
+        foreach (self::reviewed() ? array_unique(array_column(self::pending($branchIds, $until), 'date')) : [] as $date) {
+            foreach (self::DAY_KINDS as $kind) {
+                [, $v] = $this->dayVoucher($date, $kind);
                 if ($v['lines']) {
-                    $vouchers[] = [...$v, 'key' => "{$kind}:{$branch->id}:{$day['date']}", 'type' => $kind, 'date' => $day['date'], 'branch_id' => $branch->id,
-                        'source' => null, 'document' => ['type' => 'Day', 'id' => $branch->id]];
+                    $vouchers[] = [...$v, 'key' => "{$kind}:{$date}", 'type' => $kind, 'date' => $date, 'branch_id' => null,
+                        'source' => null, 'document' => ['type' => 'Day', 'id' => 0]];
                 }
             }
         }
@@ -565,7 +591,8 @@ class Bookkeeper
         return array_map(fn ($v) => [
             'key' => $v['key'], 'type' => $v['type'], 'label' => self::HELD_LABELS[$v['type']], 'number' => $v['number'], 'date' => $v['date'],
             'branch_id' => $v['branch_id'], 'memo' => $v['memo'], 'total' => array_sum(array_column($v['lines'], 'debit')),
-            'lines' => array_map(fn ($l) => ['account_id' => $l['account']->id, 'account' => $l['account']->label(), 'debit' => $l['debit'], 'credit' => $l['credit']], $v['lines']),
+            'lines' => array_map(fn ($l) => ['account_id' => $l['account']->id, 'account' => $l['account']->label(), 'branch_id' => $l['branch_id'] ?? null,
+                'debit' => $l['debit'], 'credit' => $l['credit']], $v['lines']),
             // An undo waits for its own document's voucher only while that one is still waiting.
             'after' => array_values(array_filter($v['after'], fn ($k) => isset($keys[$k]))),
             'document' => $v['document'] ?? ['type' => class_basename($v['source']), 'id' => $v['source']->getKey()],
@@ -593,8 +620,8 @@ class Bookkeeper
                 }
             }
             if (in_array($row['type'], self::DAY_KINDS, true)) {
-                [$kind, $branchId, $date] = explode(':', $row['key']);
-                $posted[] = $this->postDayKind(Branch::findOrFail((int) $branchId), $date, $kind, $note);
+                [$kind, $date] = explode(':', $row['key']);
+                $posted[] = $this->postDayKind($date, $kind, $note);
 
                 continue;
             }
@@ -628,14 +655,12 @@ class Bookkeeper
         return $posted;
     }
 
-    /** "Sales 12-Dec-26 · BR1" / "GRN-…" for a waiting voucher's key (messages). */
+    /** "Sales 12-Dec-26" / "GRN-…" for a waiting voucher's key (messages). */
     private function keyNumber(string $key): string
     {
         $parts = explode(':', $key);
-        if (count($parts) === 3) {
-            $code = Branch::whereKey($parts[1])->value('code');
-
-            return ['sales-day' => 'Sales', 'voids-day' => 'Voids', 'returns-day' => 'Refunds'][$parts[0]].' '.Carbon::parse($parts[2])->format('d-M-y').' · '.$code;
+        if (in_array($parts[0], self::DAY_KINDS, true)) {
+            return ['sales-day' => 'Sales', 'voids-day' => 'Voids', 'returns-day' => 'Refunds'][$parts[0]].' '.Carbon::parse($parts[1])->format('d-M-y');
         }
 
         return match ($parts[0]) {
@@ -795,6 +820,6 @@ class Bookkeeper
     /** @param  list<array|null>  $lines */
     private static function swap(array $lines): array
     {
-        return array_map(fn ($l) => $l ? [$l[0], $l[2], $l[1]] : null, $lines);
+        return array_map(fn ($l) => $l ? [$l[0], $l[2], $l[1], ...array_slice($l, 3)] : null, $lines);
     }
 }

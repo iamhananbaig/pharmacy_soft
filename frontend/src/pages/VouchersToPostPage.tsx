@@ -22,10 +22,11 @@ interface Held {
   label: string;
   number: string;
   date: string;
-  branch_id: number;
+  /** null: a whole-business day voucher (its lines carry their branches). */
+  branch_id: number | null;
   memo: string;
   total: number;
-  lines: { account_id: number; account: string; debit: number; credit: number }[];
+  lines: { account_id: number; account: string; branch_id?: number | null; debit: number; credit: number }[];
   /** Vouchers that must be posted first (a reversal's own document; the Sales day of voided / returned bills). */
   after: string[];
   document: { type: string; id: number };
@@ -67,7 +68,7 @@ export function VouchersToPostPage() {
   }, [branchId]);
   useEffect(() => { void load(); }, [load]);
 
-  const branchName = (id: number) => user?.branches.find((b) => b.id === id)?.name ?? `#${id}`;
+  const branchName = (id: number | null) => (id === null ? 'All branches' : user?.branches.find((b) => b.id === id)?.name ?? `#${id}`);
   const total = useMemo(() => (rows ?? []).filter((h) => picked.has(h.key)).reduce((s, h) => s + h.total, 0), [rows, picked]);
 
   /** Ticking a reversal ticks its document too; unticking a document unticks its reversal. */
@@ -107,7 +108,7 @@ export function VouchersToPostPage() {
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Vouchers to post"
-        description="Each branch’s day of sales, voids and refunds, goods received, purchase returns, stock adjustments and opening stock — check each voucher and post it into the books. It is dated the document’s own date." />
+        description="Each day’s sales, voids and refunds (one voucher each for the whole business, lines by branch), goods received, purchase returns, stock adjustments and opening stock — check each voucher and post it into the books. It is dated the document’s own date." />
 
       <div className="flex flex-wrap items-center gap-2">
         <BranchSelect value={branchId} onChange={setBranchId} className="w-48" />
@@ -153,9 +154,9 @@ export function VouchersToPostPage() {
                         <TableCell colSpan={canPost ? 7 : 6} className="bg-muted/30">
                           <div className="ml-14 max-w-xl rounded-lg border bg-card">
                             <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground"><span>Account</span><span className="text-right">Debit</span><span className="text-right">Credit</span></div>
-                            {h.lines.map((l) => (
-                              <div key={l.account_id} className="grid grid-cols-[1fr_7rem_7rem] gap-2 px-3 py-1.5 text-sm">
-                                <span className={cn(l.credit > 0 && 'pl-4')}>{l.account}</span>
+                            {h.lines.map((l, i) => (
+                              <div key={i} className="grid grid-cols-[1fr_7rem_7rem] gap-2 px-3 py-1.5 text-sm">
+                                <span className={cn(l.credit > 0 && 'pl-4')}>{l.account}{h.branch_id === null && l.branch_id ? <span className="text-xs text-muted-foreground"> · {branchName(l.branch_id)}</span> : null}</span>
                                 <span className="text-right tabular-nums">{l.debit ? formatPKR(l.debit) : ''}</span>
                                 <span className="text-right tabular-nums">{l.credit ? formatPKR(l.credit) : ''}</span>
                               </div>

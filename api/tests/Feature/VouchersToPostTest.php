@@ -141,12 +141,12 @@ class VouchersToPostTest extends TestCase
         $held = $this->held();
         $br = $this->branches['BR1']->id;
         $day = today()->toDateString();
-        $this->assertSame(["sales-day:{$br}:{$day}", "voids-day:{$br}:{$day}"], array_column($held, 'key'));
-        $this->assertSame(["sales-day:{$br}:{$day}"], $held[1]['after']);
+        $this->assertSame(["sales-day:{$day}", "voids-day:{$day}"], array_column($held, 'key'));
+        $this->assertSame(["sales-day:{$day}"], $held[1]['after']);
         $this->assertGreaterThan(0, $held[0]['total']);
 
         // The voids can't go in before the day's sales.
-        $this->postJson('/api/v1/accounts/held-vouchers/post', ['keys' => ["voids-day:{$br}:{$day}"]], $this->admin())->assertStatus(422);
+        $this->postJson('/api/v1/accounts/held-vouchers/post', ['keys' => ["voids-day:{$day}"]], $this->admin())->assertStatus(422);
         $posted = $this->postJson('/api/v1/accounts/held-vouchers/post', ['keys' => array_column($held, 'key')], $this->admin())->assertOk()->json('vouchers');
         $this->assertSame(['sales-day', 'voids-day'], array_column($posted, 'type'));
         $this->assertSame([], $this->held());

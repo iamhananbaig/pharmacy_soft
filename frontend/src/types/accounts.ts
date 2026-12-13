@@ -11,8 +11,6 @@ export interface Account {
   system_key: string | null;
   kind: AccountKind;
   branch: { id: number; name: string; code: string } | null;
-  /** Tax usually withheld when bills on this expense are paid (remembered from the last bill). */
-  withholding_tax_id?: number | null;
   bank_name: string | null;
   account_number: string | null;
   description: string | null;
@@ -25,7 +23,7 @@ export interface Account {
 
 export interface JournalLineRow {
   id: number;
-  account: { id: number; code: string; name: string };
+  account: { id: number; code: string; name: string; kind?: AccountKind };
   branch_id: number;
   debit: number;
   credit: number;

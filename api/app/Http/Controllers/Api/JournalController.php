@@ -39,8 +39,10 @@ class JournalController extends Controller
         $branchIds = AccountsAccess::branchIds($request);
         $search = trim($data['search'] ?? '');
 
-        return JournalEntry::with(['branch:id,code,name', 'lines.account:id,code,name', 'creator:id,name', 'reversedBy:id,number,reversal_of_id', 'reversalOf:id,number'])
-            ->when($branchIds !== null, fn ($q) => $q->whereIn('branch_id', $branchIds))
+        return JournalEntry::with(['branch:id,code,name', 'lines.account:id,code,name,kind', 'creator:id,name', 'reversedBy:id,number,reversal_of_id', 'reversalOf:id,number'])
+            // A voucher shows for a branch when any of its lines is that branch's (whole-business day vouchers).
+            ->when($branchIds !== null, fn ($q) => $q->where(fn ($w) => $w->whereIn('branch_id', $branchIds)
+                ->orWhereHas('lines', fn ($l) => $l->whereIn('branch_id', $branchIds))))
             ->when($data['from'] ?? null, fn ($q, $v) => $q->where('entry_date', '>=', $v))
             ->when($data['to'] ?? null, fn ($q, $v) => $q->where('entry_date', '<=', $v))
             ->when($data['type'] ?? null, fn ($q, $v) => $q->where('type', $v))
@@ -52,11 +54,20 @@ class JournalController extends Controller
             ->through(fn ($e) => (new JournalEntryResource($e))->resolve());
     }
 
+    /** The voucher a document posted (e.g. `?type=SupplierPayment&id=5`) — to print it straight after posting. 404 if none yet. */
+    public function forSource(Request $request): JournalEntryResource
+    {
+        $data = $request->validate(['type' => ['required', 'string', 'max:60'], 'id' => ['required', 'integer']]);
+        $entry = JournalEntry::where('source_type', $data['type'])->where('source_id', $data['id'])->latest('id')->firstOrFail();
+
+        return $this->show($request, $entry);
+    }
+
     public function show(Request $request, JournalEntry $entry): JournalEntryResource
     {
         AccountsAccess::branch($request, $entry->branch_id);
 
-        return new JournalEntryResource($entry->load(['branch:id,code,name', 'lines.account:id,code,name', 'creator:id,name', 'reversedBy:id,number,reversal_of_id', 'reversalOf:id,number', 'drawerUser:id,name']));
+        return new JournalEntryResource($entry->load(['branch:id,code,name', 'lines.account:id,code,name,kind', 'creator:id,name', 'reversedBy:id,number,reversal_of_id', 'reversalOf:id,number', 'drawerUser:id,name']));
     }
 
     /**

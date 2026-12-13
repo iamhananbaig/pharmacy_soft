@@ -20,12 +20,14 @@ class SupplierController extends Controller
         $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', Rule::in(['active', 'inactive', 'all'])],
+            'goods' => ['nullable', 'boolean'], // 1 = only suppliers of goods (GRN, purchase order pickers)
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
         $status = $request->input('status', 'active');
 
         return Supplier::query()
             ->when($status !== 'all', fn ($q) => $q->where('is_active', $status === 'active'))
+            ->when($request->boolean('goods'), fn ($q) => $q->where('for_goods', true))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', '%'.$request->search.'%')
                 ->orWhere('contact_person', 'like', '%'.$request->search.'%')
@@ -87,9 +89,9 @@ class SupplierController extends Controller
             'address' => ['sometimes', 'nullable', 'string', 'max:255'],
             'ntn' => ['sometimes', 'nullable', 'string', 'max:30'],
             'strn' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'cnic' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'for_goods' => ['sometimes', 'boolean'],
             'entity_type' => ['sometimes', 'nullable', Rule::in(WithholdingTaxRate::ENTITIES)],
-            'income_tax_filer' => ['sometimes', 'boolean'],
-            'sales_tax_filer' => ['sometimes', 'boolean'],
             'exempt_tax_ids' => ['sometimes', 'array'],
             'exempt_tax_ids.*' => ['integer', 'exists:withholding_taxes,id'],
             'payment_terms_days' => ['sometimes', 'integer', 'min:0', 'max:365'],

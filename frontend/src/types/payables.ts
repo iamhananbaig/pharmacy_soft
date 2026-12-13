@@ -18,7 +18,7 @@ export interface Payables {
   not_invoiced: { id: number; number: string; total: number; date: string | null; purchase_order_id: number | null }[];
   /** Owed but on no open invoice: GRNs not invoiced yet, earlier balances, returns, adjustments. */
   other: number;
-  supplier: { id: number; name: string; ntn: string | null; strn: string | null; entity_type: EntityType | null; income_tax_filer: boolean; sales_tax_filer: boolean; exempt_tax_ids: number[] };
+  supplier: { id: number; name: string; ntn: string | null; strn: string | null; entity_type: EntityType | null; exempt_tax_ids: number[] };
 }
 
 export interface SupplierAdvance {
@@ -40,7 +40,7 @@ export interface WithholdingTax {
 export interface Deduction {
   id: number; date: string; branch: string | null;
   supplier: { id: number; name: string; ntn: string | null; strn: string | null; entity_type: EntityType | null };
-  tax: { id: number; name: string; kind: string }; filer: boolean; rate: number; section: string | null; tax_code: string | null; base: number; amount: number; reason: string | null;
+  tax: { id: number; name: string; kind: string }; filer: boolean | null; rate: number; section: string | null; tax_code: string | null; base: number; amount: number; reason: string | null;
   source: { type: string; id: number; number: string | null };
   deposit: { id: number; number: string; cpr_no: string; date: string } | null;
 }

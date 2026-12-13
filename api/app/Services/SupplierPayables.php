@@ -200,7 +200,6 @@ class SupplierPayables
     public function supplierTaxInfo(Supplier $supplier): array
     {
         return ['id' => $supplier->id, 'name' => $supplier->name, 'ntn' => $supplier->ntn, 'strn' => $supplier->strn, 'entity_type' => $supplier->entity_type,
-            'income_tax_filer' => $supplier->income_tax_filer, 'sales_tax_filer' => $supplier->sales_tax_filer,
             'exempt_tax_ids' => $supplier->taxExemptions()->pluck('withholding_taxes.id')->all()];
     }
 
@@ -316,7 +315,7 @@ class SupplierPayables
         }
 
         $adj = PaymentAdjustments::build($items, $data['adjustments'] ?? [], [
-            'entity_type' => $supplier->entity_type, 'income_tax_filer' => $supplier->income_tax_filer, 'sales_tax_filer' => $supplier->sales_tax_filer,
+            'entity_type' => $supplier->entity_type, 'filer' => isset($data['filer']) ? (bool) $data['filer'] : null, 'base_on' => $data['base_on'] ?? 'paid',
         ], $date);
         $cash = $settled - $adjusted - $adj['reduce'] + $adj['add'];
 

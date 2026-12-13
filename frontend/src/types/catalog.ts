@@ -43,12 +43,11 @@ export interface Supplier {
   address: string | null;
   ntn: string | null;
   strn?: string | null;
+  cnic?: string | null;
+  /** false: a party for expenses only (landlord, utility…) — kept out of GRN and order supplier lists. */
+  for_goods?: boolean;
   /** AOP, sole proprietor or company — picks the withholding rate when rates differ by it. */
   entity_type?: 'aop' | 'sole_proprietor' | 'company' | null;
-  /** Income tax active taxpayer (ATL) — the filer rate of income tax withheld applies. */
-  income_tax_filer?: boolean;
-  /** Sales tax active — the filer rate of sales tax withheld applies. */
-  sales_tax_filer?: boolean;
   /** Withholding taxes not deducted from this supplier. */
   exempt_tax_ids?: number[];
   payment_terms_days: number;

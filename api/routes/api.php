@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\BankReconciliationController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\CashClosingController;
 use App\Http\Controllers\Api\CatalogImportController;
@@ -339,6 +340,8 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/accounts/drawers', [AccountController::class, 'drawers'])->middleware('permission:accounts:post|suppliers:payments');
     Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts:manage');
     Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts:view');
+    Route::get('/accounts/{account}/reconciliation', [BankReconciliationController::class, 'show'])->middleware('permission:accounts:view');
+    Route::put('/accounts/{account}/reconciliation', [BankReconciliationController::class, 'clear'])->middleware('permission:accounts:post');
     Route::get('/fixed-assets', [FixedAssetController::class, 'index'])->middleware('permission:accounts:view');
     Route::post('/fixed-assets', [FixedAssetController::class, 'storeExisting'])->middleware('permission:accounts:post');
     Route::put('/fixed-assets/{asset}', [FixedAssetController::class, 'update'])->middleware('permission:accounts:post');
@@ -371,6 +374,7 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/settlements/{settlement}/reverse', [SettlementController::class, 'reverse'])->middleware('permission:accounts:post');
     Route::get('/journal', [JournalController::class, 'index'])->middleware('permission:accounts:view');
     Route::post('/journal', [JournalController::class, 'store'])->middleware('permission:accounts:post');
+    Route::get('/journal/for-source', [JournalController::class, 'forSource'])->middleware('permission:accounts:view');
     Route::get('/journal/{entry}', [JournalController::class, 'show'])->middleware('permission:accounts:view');
     Route::get('/journal/{entry}/documents', [JournalController::class, 'documents'])->middleware('permission:accounts:view');
     Route::post('/journal/{entry}/reverse', [JournalController::class, 'reverse'])->middleware('permission:accounts:post');

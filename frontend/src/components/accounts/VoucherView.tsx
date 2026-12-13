@@ -16,7 +16,8 @@ interface Docs {
   rows: { id: number; number: string; sale_number?: string | null; time: string; customer?: string | null; method?: string; methods?: { method: string; amount: number }[]; total: number }[];
   total: number;
 }
-import { ArrowUUpLeft } from '@phosphor-icons/react';
+import { ArrowUUpLeft, Printer } from '@phosphor-icons/react';
+import { printVoucher } from '@/lib/voucherPrint';
 
 /** One voucher with its lines; manual ones can be reversed. */
 export function VoucherView({ id, onClose, onChanged, onOpen }: { id: number | null; onClose: () => void; onChanged?: () => void; onOpen?: (id: number) => void }) {
@@ -112,6 +113,7 @@ export function VoucherView({ id, onClose, onChanged, onOpen }: { id: number | n
         )}
         <DialogFooter>
           {canReverse && <Button variant="outline" onClick={reverse} className="mr-auto"><ArrowUUpLeft className="size-4 mr-1" />Reverse</Button>}
+          {entry && <Button variant="outline" onClick={() => printVoucher(entry, { shop: user?.shop_name?.trim() || 'Pharmacy', branchName, printedBy: user?.name }) || showToast('Allow pop-ups to print', 'error')}><Printer className="size-4 mr-1" />Print</Button>}
           <Button variant="outline" onClick={onClose}>Close</Button>
         </DialogFooter>
       </DialogContent>

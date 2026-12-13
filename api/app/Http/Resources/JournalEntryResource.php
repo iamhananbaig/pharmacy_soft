@@ -32,7 +32,7 @@ class JournalEntryResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'lines' => $this->whenLoaded('lines', fn () => $this->lines->map(fn ($l) => [
                 'id' => $l->id,
-                'account' => ['id' => $l->account->id, 'code' => $l->account->code, 'name' => $l->account->name],
+                'account' => ['id' => $l->account->id, 'code' => $l->account->code, 'name' => $l->account->name, 'kind' => $l->account->kind],
                 'branch_id' => $l->branch_id,
                 'debit' => $l->debit,
                 'credit' => $l->credit,

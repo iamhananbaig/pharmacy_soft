@@ -8,11 +8,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * An expense recorded before it is paid: Dr the expense / Cr Expenses payable, posted at once.
- * Payments settle it through `ExpensePaymentBill`; `withholding_tax_id` = the tax withheld when paid.
+ * Payments settle it through `ExpensePaymentBill`;
  */
 class ExpenseBill extends Model
 {
-    protected $fillable = ['branch_id', 'payee_id', 'account_id', 'number', 'bill_no', 'bill_date', 'amount', 'advance_tax', 'withholding_tax_id', 'notes',
+    protected $fillable = ['branch_id', 'payee_id', 'account_id', 'payable_account_id', 'number', 'bill_no', 'bill_date', 'amount', 'advance_tax', 'notes',
         'created_by', 'voided_at', 'voided_by', 'void_reason'];
 
     protected function casts(): array
@@ -22,17 +22,18 @@ class ExpenseBill extends Model
 
     public function payee(): BelongsTo
     {
-        return $this->belongsTo(Payee::class);
+        return $this->belongsTo(Supplier::class, 'payee_id');
+    }
+
+    /** Where it is owed: the party's ledger when the bill was recorded, else Expenses payable. */
+    public function payableAccount(): BelongsTo
+    {
+        return $this->belongsTo(Account::class, 'payable_account_id');
     }
 
     public function account(): BelongsTo
     {
         return $this->belongsTo(Account::class);
-    }
-
-    public function tax(): BelongsTo
-    {
-        return $this->belongsTo(WithholdingTax::class, 'withholding_tax_id');
     }
 
     public function payments(): HasMany
