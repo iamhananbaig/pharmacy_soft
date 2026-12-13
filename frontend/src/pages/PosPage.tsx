@@ -76,6 +76,8 @@ export function PosPage() {
   const [draft, setDraft] = useState<Draft>(() => {
     try { return JSON.parse(localStorage.getItem(storageKey) ?? '') as Draft; } catch { return emptyDraft(); }
   });
+  /** The bill came back from before a reload: say so, with a one-click clear. */
+  const [restored, setRestored] = useState(() => draft.lines?.length > 0);
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState('');
@@ -113,8 +115,12 @@ export function PosPage() {
   useEffect(() => {
     if (loadedKey.current === storageKey) return;
     loadedKey.current = storageKey;
-    try { setDraft(JSON.parse(localStorage.getItem(storageKey) ?? '') as Draft); } catch { setDraft(emptyDraft()); }
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? '') as Draft;
+      setDraft(saved); setRestored(saved.lines?.length > 0);
+    } catch { setDraft(emptyDraft()); setRestored(false); }
   }, [storageKey]);
+  useEffect(() => { if (!lines.length) setRestored(false); }, [lines.length]);
   useEffect(() => { if (loadedKey.current === storageKey) localStorage.setItem(storageKey, JSON.stringify(draft)); }, [draft, storageKey]);
   useEffect(() => {
     api.get<{ sales?: { payment_methods?: string[] } }>('/settings/till').then((r) => {
@@ -269,7 +275,7 @@ export function PosPage() {
   const removeLine = (i: number) => { setLines((ls) => ls.filter((_, j) => j !== i)); setSelected((s) => Math.max(0, Math.min(s, lines.length - 2))); };
 
   const clearBill = useCallback(() => {
-    setDraft(emptyDraft());
+    setDraft(emptyDraft()); setRestored(false);
     setApproval(null); setApprovalMsg('');
     setMethod('cash'); setReceived(''); setReference(''); setSplit(null); setScanError(''); setQuote(null);
     searchInput.current?.focus();
@@ -502,6 +508,16 @@ export function PosPage() {
             </ul>
           )}
         </form>
+        {restored && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+            <WarningCircle className="size-4 shrink-0 text-amber-600" />
+            <span>This bill was kept from before the page reloaded ({lines.length} {lines.length === 1 ? 'item' : 'items'}).</span>
+            <span className="ml-auto flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => { if (draft.approvalId) void cancelApproval(); clearBill(); }}>Clear it</Button>
+              <Button size="sm" variant="ghost" onClick={() => setRestored(false)}>Keep it</Button>
+            </span>
+          </div>
+        )}
         {scanError && <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"><WarningCircle className="size-4 shrink-0" />{scanError}<button type="button" className="ml-auto" onClick={() => setScanError('')} aria-label="Dismiss"><X className="size-4" /></button></div>}
 
         <div className="min-h-48 flex-1 overflow-auto rounded-xl border">
@@ -555,7 +571,7 @@ export function PosPage() {
                       </td>
                       <td className="p-2 text-right"><Input className="h-8 w-12 text-right 2xl:w-16" inputMode="numeric" value={l.quantity} onFocus={(e) => e.target.select()}
                         onChange={(e) => { const n = parseInt(e.target.value, 10); setLines((ls) => ls.map((x, j) => (j === i ? { ...x, quantity: Number.isNaN(n) || n < 1 ? 1 : Math.min(n, 100000) } : x))); }} /></td>
-                      <td className="p-2 pt-3.5 text-right tabular-nums">{lq ? formatPKR(lq.unit_price) : '…'}</td>
+                      <td className="p-2 pt-3.5 text-right tabular-nums money">{lq ? formatPKR(lq.unit_price) : '…'}</td>
                       {canDiscount && <td className="p-2 text-right">{l.product.is_discountable === false
                         ? <span className="block pt-1.5 text-xs text-muted-foreground" title="This product is never discounted">No disc.</span>
                         : <>
@@ -563,7 +579,7 @@ export function PosPage() {
                           {/* With a bill discount the line's real % is its own % plus its share of the bill discount. */}
                           {lq && lq.bill_discount > 0 && <span className="mt-0.5 block text-xs font-medium text-emerald-700 dark:text-emerald-400" title="This line's own % plus its share of the bill discount">= {lq.effective_percent}%</span>}
                         </>}</td>}
-                      <td className="p-2 pt-3.5 text-right font-medium tabular-nums">{lq ? formatPKR(fig.round(lq.total)) : '…'}</td>
+                      <td className="money p-2 pt-3.5 text-right font-medium tabular-nums">{lq ? formatPKR(fig.round(lq.total)) : '…'}</td>
                       <td className="p-2 pl-0"><Button variant="ghost" size="icon" className="size-8" onClick={(e) => { e.stopPropagation(); removeLine(i); }} aria-label="Remove line"><Trash className="size-4" /></Button></td>
                     </tr>
                   );
@@ -640,7 +656,7 @@ export function PosPage() {
             </div>
           )}
           {(quote?.tax_total ?? 0) > 0 && <Row label="Incl. sales tax" value={formatPKR(quote!.tax_total)} muted />}
-          <div className="flex items-baseline justify-between border-t pt-2"><span className="font-medium">Total</span><span className="text-3xl font-bold tabular-nums">{formatPKR(total)}</span></div>
+          <div className="flex items-baseline justify-between border-t pt-2"><span className="font-medium">Total</span><span className="money text-3xl font-bold tabular-nums">{formatPKR(total)}</span></div>
           {quoteError && <p className="text-xs text-destructive">{quoteError}</p>}
           {(quote?.deal_hints.length ?? 0) > 0 && (
             <div className="mt-2 space-y-1 rounded-md bg-emerald-500/10 p-2 text-xs text-emerald-800 dark:text-emerald-300">

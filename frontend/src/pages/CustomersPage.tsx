@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
@@ -21,7 +20,9 @@ import { TableSkeleton } from '@/components/TableSkeleton';
 import { Pager } from '@/components/Pager';
 import { FilterSelect } from '@/components/ReportFilters';
 import { cn } from '@/lib/utils';
-import { Plus } from '@phosphor-icons/react';
+import { Plus, AddressBook, Scales, HandCoins, Warning } from '@phosphor-icons/react';
+import { StatTiles } from '@/components/StatTiles';
+import { useNavigate } from 'react-router';
 
 /** Credit (udhaar) and corporate accounts — one account usable at every branch. */
 export function CustomersPage() {
@@ -32,6 +33,14 @@ export function CustomersPage() {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
   const [onlyDue, setOnlyDue] = useState(false);
+  const [summary, setSummary] = useState<{ customers: number; due: number; balance: number; overdue: number } | null>(null);
+  useEffect(() => {
+    Promise.all([
+      api.get<Paginated<Customer>>('/customers', { params: { per_page: 1 } }).then((r) => r.data.total),
+      api.get<{ items: unknown[]; totals: { balance: number; overdue: number } }>('/customer-receivables').then((r) => r.data).catch(() => null),
+    ]).then(([customers, rec]) => setSummary({ customers, due: rec?.items.length ?? 0, balance: rec?.totals.balance ?? 0, overdue: rec?.totals.overdue ?? 0 }))
+      .catch(() => setSummary(null));
+  }, []);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<CustomerDetail | 'new' | null>(null);
 
@@ -49,12 +58,24 @@ export function CustomersPage() {
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Customers" description="Credit and corporate accounts: limits, terms, corporate rates and what they owe"
         action={canManage && <Button onClick={() => setEditing('new')} className="bg-accent hover:bg-accent/90 text-accent-foreground"><Plus className="size-4 sm:mr-1" /><span className="hidden sm:inline">Add customer</span></Button>} />
+      {summary && (
+        <StatTiles tiles={[
+          { key: 'all', icon: AddressBook, label: 'Customers', value: String(summary.customers), sub: 'active accounts' },
+          { key: 'due', icon: Scales, tone: 'warn', quiet: !summary.due, label: 'With a balance', value: String(summary.due), sub: 'show only these',
+            onClick: () => setOnlyDue(!onlyDue), active: onlyDue },
+          { key: 'owed', icon: HandCoins, tone: 'good', quiet: !summary.balance, label: 'Owed to you', value: formatPKR(summary.balance), sub: 'see receivables',
+            onClick: () => navigate('/receivables') },
+          { key: 'over', icon: Warning, tone: 'bad', quiet: !summary.overdue, label: 'Overdue', value: formatPKR(summary.overdue), sub: 'past their credit terms',
+            onClick: () => navigate('/receivables') },
+        ]} />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="Name, code, phone or CNIC…" /></div>
         <FilterSelect label="Types" value={type} onChange={setType} options={[{ value: 'credit', label: 'Credit' }, { value: 'corporate', label: 'Corporate' }]} />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} />Only with a balance</label>
       </div>
-      {!data ? <TableSkeleton columns={6} /> : data.data.length === 0 ? <EmptyState title="No customers" description={canManage ? 'Add credit and corporate customers here' : undefined} /> : (
+      {!data ? <TableSkeleton columns={6} /> : data.data.length === 0 ? <EmptyState title="No customers" description={canManage ? 'Add credit and corporate customers here' : undefined}
+        action={canManage && !search && <Button onClick={() => setEditing('new')} className="bg-accent text-accent-foreground hover:bg-accent/90">Add customer</Button>} /> : (
         <>
           <div className="overflow-x-auto">
             <Table>
@@ -65,9 +86,9 @@ export function CustomersPage() {
                     <TableCell><div className="font-medium">{c.name} {c.is_on_hold && <StatusBadge status="On hold" variant="destructive" />}</div><div className="text-xs text-muted-foreground">{c.code}{c.phone && ` · ${c.phone}`}</div></TableCell>
                     <TableCell className="text-sm capitalize">{c.type}</TableCell>
                     <TableCell className="text-sm">{c.payment_terms_days} days</TableCell>
-                    <TableCell className="text-right tabular-nums">{c.credit_limit !== null ? formatPKR(c.credit_limit) : 'None'}</TableCell>
+                    <TableCell className="text-right tabular-nums money">{c.credit_limit !== null ? formatPKR(c.credit_limit) : 'None'}</TableCell>
                     <TableCell className={cn('text-right tabular-nums', (c.overdue ?? 0) > 0 && 'text-destructive')}>{c.overdue ? formatPKR(c.overdue) : '—'}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{formatPKR(c.balance ?? 0)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums money">{formatPKR(c.balance ?? 0)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

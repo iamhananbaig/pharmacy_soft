@@ -39,7 +39,7 @@ export function ReceivablesPage() {
                   {COLS.map(([k]) => <TableCell key={k} className={cn('text-right tabular-nums', k === 'overdue' && c.overdue > 0 && 'text-destructive', k === 'balance' && 'font-medium')}>{c[k] ? formatPKR(c[k]) : '—'}</TableCell>)}
                 </TableRow>
               ))}
-              <TableRow className="font-semibold"><TableCell>Total</TableCell>{COLS.map(([k]) => <TableCell key={k} className="text-right tabular-nums">{formatPKR(data.totals[k])}</TableCell>)}</TableRow>
+              <TableRow className="font-semibold"><TableCell>Total</TableCell>{COLS.map(([k]) => <TableCell key={k} className="text-right tabular-nums money">{formatPKR(data.totals[k])}</TableCell>)}</TableRow>
             </TableBody>
           </Table>
         </div>

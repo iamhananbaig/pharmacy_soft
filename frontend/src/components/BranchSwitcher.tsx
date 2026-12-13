@@ -12,9 +12,10 @@ export function BranchSwitcher() {
 
   if (user.branches.length === 1) {
     return (
-      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Storefront className="size-4" />
-        {branch.name}
+      <span className="flex items-center gap-1.5 whitespace-nowrap text-sm text-muted-foreground" title={branch.name}>
+        <Storefront className="size-4 shrink-0" />
+        {/* Phones: the code (BR1) keeps the top bar on one line. */}
+        <span className="sm:hidden">{branch.code}</span><span className="hidden sm:inline">{branch.name}</span>
       </span>
     );
   }

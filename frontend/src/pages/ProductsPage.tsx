@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast } from '@/lib/toast';
@@ -32,6 +33,7 @@ function derived(units: { multiplier: number; price: number | null }[], u: { mul
 export function ProductsPage() {
   const { hasPermission } = useAuth();
   const canEdit = hasPermission('products:edit');
+  const navigate = useNavigate();
 
   const [data, setData] = useState<Paginated<Product> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,7 +83,13 @@ export function ProductsPage() {
       </div>
 
       {loading && !data ? <TableSkeleton columns={5} /> : products.length === 0 ? (
-        <EmptyState title="No products found" description={search ? 'Try a different search' : 'Add products one by one, or import a distributor list'} />
+        <EmptyState title="No products found" description={search ? 'Try a different search' : 'Add products one by one, or import a distributor list'}
+          action={!search && canEdit && (
+            <div className="flex gap-2">
+              <Button onClick={() => open('new')} className="bg-accent text-accent-foreground hover:bg-accent/90">Add a product</Button>
+              {hasPermission('catalog:import') && <Button variant="outline" onClick={() => navigate('/import')}>Import a list</Button>}
+            </div>
+          )} />
       ) : (
         <>
           <ul className="md:hidden space-y-2">

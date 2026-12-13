@@ -72,11 +72,11 @@ export function VoucherView({ id, onClose, onChanged, onOpen }: { id: number | n
                     <TableRow key={l.id}>
                       <TableCell><Link to={`/accounts/${l.account.id}`} className="hover:underline">{l.account.code} {l.account.name}</Link>{l.memo && <div className="text-xs text-muted-foreground">{l.memo}</div>}</TableCell>
                       <TableCell className="text-xs">{branchName(l.branch_id)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{l.debit ? formatPKR(l.debit) : ''}</TableCell>
-                      <TableCell className="text-right tabular-nums">{l.credit ? formatPKR(l.credit) : ''}</TableCell>
+                      <TableCell className="text-right tabular-nums money">{l.debit ? formatPKR(l.debit) : ''}</TableCell>
+                      <TableCell className="text-right tabular-nums money">{l.credit ? formatPKR(l.credit) : ''}</TableCell>
                     </TableRow>
                   ))}
-                  <TableRow className="font-medium"><TableCell colSpan={2}>Total</TableCell><TableCell className="text-right tabular-nums">{formatPKR(entry.total)}</TableCell><TableCell className="text-right tabular-nums">{formatPKR(entry.total)}</TableCell></TableRow>
+                  <TableRow className="font-medium"><TableCell colSpan={2}>Total</TableCell><TableCell className="text-right tabular-nums money">{formatPKR(entry.total)}</TableCell><TableCell className="text-right tabular-nums money">{formatPKR(entry.total)}</TableCell></TableRow>
                 </TableBody>
               </Table>
             </div>
@@ -94,7 +94,7 @@ export function VoucherView({ id, onClose, onChanged, onOpen }: { id: number | n
                             {d.sale_number && <span className="text-xs text-muted-foreground"> on {d.sale_number}</span>}</TableCell>
                           <TableCell className="text-xs text-muted-foreground">{new Date(d.time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{d.customer && ` · ${d.customer}`}</TableCell>
                           <TableCell className="text-xs">{d.methods ? d.methods.map((m) => m.method).join(' + ') : d.method}</TableCell>
-                          <TableCell className="text-right tabular-nums">{formatPKR(d.total)}</TableCell>
+                          <TableCell className="text-right tabular-nums money">{formatPKR(d.total)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

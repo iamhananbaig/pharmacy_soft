@@ -12,6 +12,7 @@ import { AccountPicker, BranchSelect } from '@/components/accounts/AccountsBits'
 import { cn } from '@/lib/utils';
 import { isMoney, MANUAL_LABEL, todayISO, type Account, type JournalEntry, type ManualType } from '@/types/accounts';
 import { Plus, Trash } from '@phosphor-icons/react';
+import { DateInput } from '@/components/DateInput';
 
 interface Line { account_id: number | null; debit: string; credit: string; memo: string }
 /** Expense accounts the app fills from stock and sales — not for expenses typed by hand. */
@@ -139,7 +140,7 @@ export function VoucherDialog({ type, accounts, startDate, onClose, onSaved }: {
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
-            <FormField label="Date" required><Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} required /></FormField>
+            <FormField label="Date" required><DateInput value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} required /></FormField>
             <FormField label="Branch" required><BranchSelect className="w-full" value={branchId} allowAll={false} onChange={(id) => {
               setBranchId(id);
               // Follow the branch with its cash account where cash was picked.

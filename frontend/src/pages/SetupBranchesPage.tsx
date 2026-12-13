@@ -13,6 +13,7 @@ import { Tip, Wizard } from '@/components/setup/Wizard';
 import { cn } from '@/lib/utils';
 import { CheckCircle, Circle } from '@phosphor-icons/react';
 import { confirmDialog } from '@/components/ConfirmHost';
+import { DateInput } from '@/components/DateInput';
 
 interface Branch {
   id: number; code: string; name: string; address: string | null; phone: string | null; licence_no: string | null;
@@ -126,7 +127,7 @@ export function SetupBranchesPage() {
           <div className="grid gap-4 sm:grid-cols-3">
             <FormField label="Phone"><Input value={b.phone ?? ''} onChange={(e) => setB({ ...b, phone: e.target.value })} /></FormField>
             <FormField label="Drug sale licence no."><Input value={b.licence_no ?? ''} onChange={(e) => setB({ ...b, licence_no: e.target.value })} /></FormField>
-            <FormField label="Opening date"><Input type="date" value={b.opening_date ?? ''} onChange={(e) => setB({ ...b, opening_date: e.target.value })} /></FormField>
+            <FormField label="Opening date"><DateInput value={b.opening_date ?? ''} onChange={(e) => setB({ ...b, opening_date: e.target.value })} /></FormField>
           </div>
           <Tip>The licence number prints on receipts — inspectors look for it.</Tip>
         </fieldset>

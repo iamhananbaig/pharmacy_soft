@@ -4,7 +4,6 @@ import api from '@/services/api';
 import { showErrorToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
@@ -12,6 +11,7 @@ import { TableSkeleton } from '@/components/TableSkeleton';
 import { ExportMenu } from '@/components/ExportMenu';
 import { BranchSelect } from '@/components/accounts/AccountsBits';
 import { todayISO, TYPE_LABEL, type Account } from '@/types/accounts';
+import { DateInput } from '@/components/DateInput';
 
 interface Row { account: Account; debit: number; credit: number }
 interface TB { to: string; rows: Row[]; total_debit: number; total_credit: number }
@@ -39,7 +39,7 @@ export function TrialBalancePage() {
       <PageHeader title="Trial balance" description="Each account’s balance as debit or credit. If the totals agree, every entry in the books balances." />
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-muted-foreground">As of</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="As of" />
+        <DateInput required value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="As of" />
         <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
         {data && <Badge variant={balanced ? 'outline' : 'destructive'}>{balanced ? 'Balanced' : 'Not balanced'}</Badge>}
         <div className="flex-1" />
@@ -91,14 +91,14 @@ export function TrialBalancePage() {
                 <TableRow key={r.account.id}>
                   <TableCell className="font-mono text-xs">{r.account.code}</TableCell>
                   <TableCell><Link to={`/accounts/${r.account.id}`} className="hover:underline">{r.account.name}</Link> <span className="text-xs text-muted-foreground">{TYPE_LABEL[r.account.type]}</span></TableCell>
-                  <TableCell className="text-right tabular-nums">{r.debit ? formatPKR(r.debit) : ''}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.credit ? formatPKR(r.credit) : ''}</TableCell>
+                  <TableCell className="text-right tabular-nums money">{r.debit ? formatPKR(r.debit) : ''}</TableCell>
+                  <TableCell className="text-right tabular-nums money">{r.credit ? formatPKR(r.credit) : ''}</TableCell>
                 </TableRow>
               ))}
               <TableRow className="bg-muted/40 font-semibold">
                 <TableCell colSpan={2}>Total</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.total_debit)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.total_credit)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.total_debit)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.total_credit)}</TableCell>
               </TableRow>
             </TableBody>
           </Table>

@@ -80,7 +80,7 @@ export function PurchaseOrdersPage() {
                     <TableCell className="font-mono text-xs">{o.number}<div className="text-muted-foreground">{formatDate(o.created_at)}</div></TableCell>
                     <TableCell>{o.supplier.name}</TableCell>
                     <TableCell>{o.items}{o.received_lines > 0 && <span className="text-xs text-muted-foreground"> ({o.received_lines} received)</span>}</TableCell>
-                    <TableCell className="text-right tabular-nums">{o.total ? formatPKR(o.total) : '—'}</TableCell>
+                    <TableCell className="text-right tabular-nums money">{o.total ? formatPKR(o.total) : '—'}</TableCell>
                     <TableCell className="text-sm">{o.expected_date ? formatDate(o.expected_date) : '—'}</TableCell>
                     <TableCell><PoBadge status={o.status} /></TableCell>
                   </TableRow>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { CameraScanButton } from '@/components/CameraScanButton';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
@@ -80,6 +81,15 @@ export function StockCheckPage() {
       input.current?.focus();
     }
   };
+
+  // ?product=<id> (from the quick search): show that product straight away.
+  const [params, setParams] = useSearchParams();
+  const wanted = Number(params.get('product'));
+  useEffect(() => {
+    if (!wanted) return;
+    check({ product_id: wanted });
+    setParams({}, { replace: true });
+  }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6 max-w-3xl">

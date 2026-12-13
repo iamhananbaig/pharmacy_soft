@@ -14,7 +14,8 @@ import { BranchFilter } from '@/components/BranchFilter';
 import { useBranchChoice } from '@/hooks/useBranchChoice';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { CalendarX, Package, Storefront, Warning } from '@phosphor-icons/react';
+import { ArrowUUpLeft, CalendarBlank, CashRegister, ChartBar, CalendarX, HandCoins, Package, Receipt, Storefront, TrendUp, Truck, Warning } from '@phosphor-icons/react';
+import { HUE_CHIP, type Hue } from '@/lib/tones';
 
 interface Alerts {
   out_of_stock: number;
@@ -97,6 +98,7 @@ export function HomePage() {
 }
 
 function DashboardView({ d }: { d: Dashboard }) {
+  const { hasPermission } = useAuth();
   // Every one of the 30 days, so quiet days show as gaps rather than disappearing.
   const byDay = new Map(d.daily.map((r) => [String(r.key), r]));
   const daily = Array.from({ length: 30 }, (_, i) => {
@@ -109,12 +111,12 @@ function DashboardView({ d }: { d: Dashboard }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <Kpi title="Sales today" value={formatPKR(d.today.net)} sub={<>{d.today.bills} bills · yesterday {formatPKR(d.yesterday.net)} {change(d.today.net, d.yesterday.net)}</>} />
-        <Kpi title="This month" value={formatPKR(d.month.net)} sub={<>same days last month {formatPKR(d.last_month_to_date.net)} {change(d.month.net, d.last_month_to_date.net)}</>} />
+        <Kpi icon={CashRegister} hue="brand" title="Sales today" value={formatPKR(d.today.net)} sub={<>{d.today.bills} bills · yesterday {formatPKR(d.yesterday.net)} {change(d.today.net, d.yesterday.net)}</>} />
+        <Kpi icon={CalendarBlank} hue="sky" title="This month" value={formatPKR(d.month.net)} sub={<>same days last month {formatPKR(d.last_month_to_date.net)} {change(d.month.net, d.last_month_to_date.net)}</>} />
         {d.month.profit !== null
-          ? <Kpi title="Profit this month" value={formatPKR(d.month.profit)} sub={`${d.month.margin ?? 0}% margin · today ${formatPKR(d.today.profit ?? 0)}`} />
-          : <Kpi title="Average bill" value={formatPKR(avg(d.month))} sub="this month" />}
-        <Kpi title="Returns this month" value={formatPKR(d.month.returns)} sub={`${d.month.voided_bills} bills voided (${formatPKR(d.month.voided_amount)})${d.pending_voids ? ` · ${d.pending_voids} void request(s) waiting` : ''}`}
+          ? <Kpi icon={TrendUp} hue="teal" title="Profit this month" value={formatPKR(d.month.profit)} sub={`${d.month.margin ?? 0}% margin · today ${formatPKR(d.today.profit ?? 0)}`} />
+          : <Kpi icon={Receipt} hue="teal" title="Average bill" value={formatPKR(avg(d.month))} sub="this month" />}
+        <Kpi icon={ArrowUUpLeft} hue="violet" title="Returns this month" value={formatPKR(d.month.returns)} sub={`${d.month.voided_bills} bills voided (${formatPKR(d.month.voided_amount)})${d.pending_voids ? ` · ${d.pending_voids} void request(s) waiting` : ''}`}
           to={d.pending_voids ? '/voids' : undefined} />
       </div>
 
@@ -127,7 +129,13 @@ function DashboardView({ d }: { d: Dashboard }) {
               {d.month.profit !== null && <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: 'var(--series-profit)' }} />Profit</span>}
             </span>
           </div>
-          <div className="h-56">
+          {daily.every((x) => !x.sales) ? (
+            <div className="flex h-56 flex-col items-center justify-center gap-2 text-center">
+              <ChartBar className="size-10 text-muted-foreground/40" />
+              <p className="text-sm text-muted-foreground">No sales in the last 30 days yet. Each day’s sales and profit show here.</p>
+              {hasPermission('sales:create') && <Link to="/pos" className="text-sm font-medium text-primary hover:underline">Open the till</Link>}
+            </div>
+          ) : <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={daily} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={3}>
                 <CartesianGrid vertical={false} stroke="var(--viz-grid)" />
@@ -143,7 +151,7 @@ function DashboardView({ d }: { d: Dashboard }) {
                 {d.month.profit !== null && <Bar dataKey="profit" name="Profit" fill="var(--series-profit)" radius={[3, 3, 0, 0]} maxBarSize={22} />}
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </div>}
         </div>
         <div className="space-y-2 rounded-xl border bg-card p-4 text-sm">
           <div className="font-medium">Top sellers this month</div>
@@ -164,9 +172,9 @@ function DashboardView({ d }: { d: Dashboard }) {
             <div key={`r-${p.method}`} className="flex justify-between text-muted-foreground"><span>{p.label} from accounts</span><span className="tabular-nums">{formatPKR(p.amount)}</span></div>
           ))}
         </div>
-        {d.receivables && <Kpi title="Customers owe" value={formatPKR(d.receivables.balance)} sub={<>{d.receivables.customers} account{d.receivables.customers === 1 ? '' : 's'}{d.receivables.overdue > 0 && <span className="text-destructive"> · {formatPKR(d.receivables.overdue)} overdue</span>}</>} to="/receivables" />}
-        {d.payables !== null && <Kpi title="We owe suppliers" value={formatPKR(d.payables)} sub={d.scope === 'all' ? 'all branches' : 'this branch'} to="/supplier-balances" />}
-        {d.stock && <Kpi title="Stock at cost" value={formatPKR(d.stock.value)} sub={<>{d.stock.expired > 0 && <span className="text-destructive">{formatPKR(d.stock.expired)} expired · </span>}written off this month {formatPKR(d.stock.written_off_month)}</>} to="/reports?tab=stock" />}
+        {d.receivables && <Kpi icon={HandCoins} hue="sky" title="Customers owe" value={formatPKR(d.receivables.balance)} sub={<>{d.receivables.customers} account{d.receivables.customers === 1 ? '' : 's'}{d.receivables.overdue > 0 && <span className="text-destructive"> · {formatPKR(d.receivables.overdue)} overdue</span>}</>} to="/receivables" />}
+        {d.payables !== null && <Kpi icon={Truck} hue="orange" title="We owe suppliers" value={formatPKR(d.payables)} sub={d.scope === 'all' ? 'all branches' : 'this branch'} to="/supplier-balances" />}
+        {d.stock && <Kpi icon={Package} hue="teal" title="Stock at cost" value={formatPKR(d.stock.value)} sub={<>{d.stock.expired > 0 && <span className="text-destructive">{formatPKR(d.stock.expired)} expired · </span>}written off this month {formatPKR(d.stock.written_off_month)}</>} to="/reports?tab=stock" />}
       </div>
 
       {d.branches.length > 0 && (
@@ -175,7 +183,7 @@ function DashboardView({ d }: { d: Dashboard }) {
             <thead className="text-xs text-muted-foreground"><tr><th className="p-3 text-left">Branch</th><th className="p-3 text-right">Today</th><th className="p-3 text-right">This month</th><th className="p-3 text-right">Bills</th><th className="p-3 text-right">Profit</th></tr></thead>
             <tbody>
               {d.branches.map((b) => (
-                <tr key={b.id} className="border-t"><td className="p-3">{b.code} · {b.name}</td><td className="p-3 text-right tabular-nums">{formatPKR(b.today)}</td><td className="p-3 text-right tabular-nums">{formatPKR(b.month.net)}</td><td className="p-3 text-right tabular-nums">{b.month.bills}</td><td className="p-3 text-right tabular-nums">{b.month.profit !== null ? formatPKR(b.month.profit) : '—'}</td></tr>
+                <tr key={b.id} className="border-t"><td className="p-3">{b.code} · {b.name}</td><td className="p-3 text-right tabular-nums money">{formatPKR(b.today)}</td><td className="p-3 text-right tabular-nums money">{formatPKR(b.month.net)}</td><td className="p-3 text-right tabular-nums">{b.month.bills}</td><td className="p-3 text-right tabular-nums money">{b.month.profit !== null ? formatPKR(b.month.profit) : '—'}</td></tr>
               ))}
             </tbody>
           </table>
@@ -185,15 +193,18 @@ function DashboardView({ d }: { d: Dashboard }) {
   );
 }
 
-function Kpi({ title, value, sub, to }: { title: string; value: string; sub?: React.ReactNode; to?: string }) {
+function Kpi({ title, value, sub, to, icon: Icon, hue }: { title: string; value: string; sub?: React.ReactNode; to?: string; icon: typeof Package; hue: Hue }) {
   const body = (
     <>
-      <div className="text-sm text-muted-foreground">{title}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
+      <div className="flex items-center gap-2">
+        <span className={cn('flex size-8 items-center justify-center rounded-lg', HUE_CHIP[hue])}><Icon weight="duotone" className="size-4.5" /></span>
+        <span className="text-sm text-muted-foreground">{title}</span>
+      </div>
+      <div className="money mt-2 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
       {sub && <div className="mt-1 text-xs text-muted-foreground">{sub}</div>}
     </>
   );
-  return to ? <Link to={to} className="rounded-xl border bg-card p-4 hover:bg-muted/40">{body}</Link> : <div className="rounded-xl border bg-card p-4">{body}</div>;
+  return to ? <Link to={to} className="rounded-xl border bg-card p-4 shadow-xs transition-colors hover:border-primary/40">{body}</Link> : <div className="rounded-xl border bg-card p-4 shadow-xs">{body}</div>;
 }
 
 function AlertCard({ to, icon: Icon, title, value, hint, tone }: {
@@ -201,8 +212,10 @@ function AlertCard({ to, icon: Icon, title, value, hint, tone }: {
 }) {
   return (
     <Link to={to} className="rounded-xl border bg-card p-4 hover:bg-muted/40 transition-colors">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground"><Icon className="size-4" />{title}</div>
-      <div className={cn('mt-1 text-2xl font-semibold', tone === 'bad' && 'text-destructive', tone === 'warn' && 'text-amber-600 dark:text-amber-400')}>{value}</div>
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className={cn('flex size-8 items-center justify-center rounded-lg', tone === 'bad' ? 'bg-red-500/12 text-red-700 dark:text-red-300' : tone === 'warn' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300')}><Icon weight="duotone" className="size-4.5" /></span>{title}
+      </div>
+      <div className={cn('mt-2 text-2xl font-semibold', tone === 'bad' && 'text-destructive', tone === 'warn' && 'text-amber-600 dark:text-amber-400')}>{value}</div>
       <div className="text-xs text-muted-foreground">{hint}</div>
     </Link>
   );

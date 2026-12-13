@@ -20,6 +20,7 @@ import { PoBadge } from '@/components/purchasing/PoBadge';
 import { rupeeText } from '@/lib/purchasing';
 import { ArrowLeft, Copy, Printer, Trash, TrayArrowDown } from '@phosphor-icons/react';
 import { confirmDialog } from '@/components/ConfirmHost';
+import { DateInput } from '@/components/DateInput';
 
 interface DraftLine { key: string; product: { id: number; code: string; name: string; units: UnitRef[] }; unitId: number; quantity: string; bonus: string; cost: string }
 
@@ -155,7 +156,7 @@ export function PurchaseOrderPage() {
 
       {editable ? (
         <div className="flex flex-wrap gap-3">
-          <FormField label="Needed by"><Input type="date" value={expected} onChange={(e) => { setExpected(e.target.value); setDirty(true); }} className="w-44" /></FormField>
+          <FormField label="Needed by"><DateInput value={expected} onChange={(e) => { setExpected(e.target.value); setDirty(true); }} className="w-44" /></FormField>
           <div className="min-w-56 flex-1"><FormField label="Notes for the supplier"><Input value={notes} onChange={(e) => { setNotes(e.target.value); setDirty(true); }} maxLength={500} /></FormField></div>
         </div>
       ) : (po.expected_date || po.notes) && <p className="text-sm text-muted-foreground">{po.expected_date && `Needed by ${formatDate(po.expected_date)}. `}{po.notes}</p>}
@@ -193,10 +194,10 @@ export function PurchaseOrderPage() {
                       <TableCell className="text-sm">{saved?.unit.name}</TableCell>
                       <TableCell className="text-right text-sm">{saved?.quantity}</TableCell>
                       <TableCell className="text-right text-sm">{saved?.bonus_qty || '—'}</TableCell>
-                      <TableCell className="text-right text-sm">{saved?.unit_cost != null ? formatPKR(saved.unit_cost) : '—'}</TableCell>
+                      <TableCell className="text-right text-sm money">{saved?.unit_cost != null ? formatPKR(saved.unit_cost) : '—'}</TableCell>
                     </>
                   )}
-                  <TableCell className="text-right text-sm tabular-nums">{l.cost !== '' ? formatPKR((Number(l.quantity) || 0) * toPaisa(l.cost)) : '—'}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums money">{l.cost !== '' ? formatPKR((Number(l.quantity) || 0) * toPaisa(l.cost)) : '—'}</TableCell>
                   {!editable && saved && (
                     <TableCell className="text-sm">
                       {saved.outstanding_base === 0 ? <span className="text-muted-foreground">All</span>

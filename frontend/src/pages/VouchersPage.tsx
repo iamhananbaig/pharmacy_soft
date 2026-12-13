@@ -6,7 +6,6 @@ import { showErrorToast, showToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
 import type { Paginated } from '@/types/auth';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/components/PageHeader';
@@ -20,6 +19,7 @@ import { VoucherView } from '@/components/accounts/VoucherView';
 import { cn } from '@/lib/utils';
 import { AUTO_LABEL, MANUAL_LABEL, todayISO, type AccountsSettings, type JournalEntry, type ManualType } from '@/types/accounts';
 import { ArrowsLeftRight, Notebook, Receipt, UserCircle, Scales } from '@phosphor-icons/react';
+import { DateInput } from '@/components/DateInput';
 
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toLocaleDateString('en-CA'); };
 
@@ -117,8 +117,8 @@ export function VouchersPage() {
 
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-56 flex-1"><SearchInput value={search} onChange={setSearch} placeholder="Voucher no., narration, paid to, reference…" /></div>
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" disabled={!!search} />
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" disabled={!!search} />
+        <DateInput required value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" disabled={!!search} />
+        <DateInput required value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" disabled={!!search} />
         <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
         <NativeSelect value={type} onChange={(e) => setType(e.target.value)} className="w-44" aria-label="Type">
           <NativeSelectOption value="">All types</NativeSelectOption>
@@ -156,7 +156,7 @@ export function VouchersPage() {
                       {(e.lines?.length ?? 0) > 3 && <div>+{(e.lines?.length ?? 0) - 3} more</div>}
                     </TableCell>
                     <TableCell className="text-sm">{e.branch?.name}</TableCell>
-                    <TableCell className="text-right tabular-nums text-sm font-medium">{formatPKR(e.total)}</TableCell>
+                    <TableCell className="text-right tabular-nums text-sm font-medium money">{formatPKR(e.total)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

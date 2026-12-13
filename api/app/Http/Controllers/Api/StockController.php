@@ -180,8 +180,9 @@ class StockController extends Controller
     }
 
     /**
-     * Counts for the dashboard: `{ out_of_stock, low_stock, expired: { batches, value? },
-     * near_expiry: [{ days, batches, value? }] }` — windows from settings (default 30/60/90).
+     * Counts for the dashboard and the Stock page's tiles: `{ in_stock, value?, out_of_stock, low_stock,
+     * expired: { batches, value? }, near_expiry: [{ days, batches, value? }] }` — windows from settings
+     * (default 30/60/90); `value` = cost of the sellable (unexpired) stock.
      */
     public function alerts(Request $request): array
     {
@@ -197,7 +198,13 @@ class StockController extends Controller
         };
         $today = today();
 
+        $sellable = Batch::where('branch_id', $branch->id)->where('qty_on_hand', '>', 0)
+            ->where(fn ($q) => $q->whereNull('expiry_date')->orWhere('expiry_date', '>=', $today->toDateString()))
+            ->selectRaw('COALESCE(SUM(qty_on_hand * unit_cost), 0) as v')->value('v');
+
         return [
+            'in_stock' => $count('in_stock'),
+            ...($canCost ? ['value' => (int) round((float) $sellable)] : []),
             'out_of_stock' => $count('out'),
             'low_stock' => $count('low'),
             'expired' => $batchStats(fn ($q) => $q->expired()),

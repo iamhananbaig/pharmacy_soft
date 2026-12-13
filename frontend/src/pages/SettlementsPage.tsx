@@ -17,6 +17,7 @@ import { promptDialog } from '@/components/ConfirmHost';
 import { AccountPicker, BranchSelect, useAccounts } from '@/components/accounts/AccountsBits';
 import { cn } from '@/lib/utils';
 import { todayISO } from '@/types/accounts';
+import { DateInput } from '@/components/DateInput';
 
 interface Method { method: string; label: string; account: { id: number; code: string; name: string }; fee_percent: number }
 interface Day { branch_id: number; branch: { id: number; code: string; name: string }; date: string; takings: number; refunds: number; settled: number; open: number; age_days: number }
@@ -162,10 +163,10 @@ export function SettlementsPage() {
                           {canPost && <TableCell><input type="checkbox" className="size-4" checked={ticked.has(key(d))} onChange={() => toggle(d)} onClick={(e) => e.stopPropagation()} aria-label={`Tick ${d.date}`} /></TableCell>}
                           <TableCell className="whitespace-nowrap">{formatDate(d.date)} {d.age_days > 7 && <Badge variant="destructive" className="ml-1">{d.age_days} days</Badge>}</TableCell>
                           <TableCell>{d.branch.code}</TableCell>
-                          <TableCell className="text-right tabular-nums">{formatPKR(d.takings)}</TableCell>
+                          <TableCell className="text-right tabular-nums money">{formatPKR(d.takings)}</TableCell>
                           <TableCell className="text-right tabular-nums text-muted-foreground">{d.refunds ? formatPKR(-d.refunds) : ''}</TableCell>
                           <TableCell className="text-right tabular-nums text-muted-foreground">{d.settled ? formatPKR(d.settled) : ''}</TableCell>
-                          <TableCell className="text-right tabular-nums font-medium">{formatPKR(d.open)}</TableCell>
+                          <TableCell className="text-right tabular-nums font-medium money">{formatPKR(d.open)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -178,7 +179,7 @@ export function SettlementsPage() {
               <section className="h-fit space-y-3 rounded-xl border bg-card p-3">
                 <h3 className="font-medium">Record a payout</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  <FormField label="Date"><Input type="date" value={f.date} max={todayISO()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
+                  <FormField label="Date"><DateInput value={f.date} max={todayISO()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
                   <FormField label="Received (Rs)"><Input type="number" min={0} step="0.01" value={f.received} onChange={(e) => setF({ ...f, received: e.target.value })} /></FormField>
                 </div>
                 <FormField label="Arrived in">
@@ -226,8 +227,8 @@ export function SettlementsPage() {
                         </TableCell>
                         <TableCell className="text-xs">{p.days.map((d) => `${formatDate(d.date)} ${d.branch.code}`).join(', ')}</TableCell>
                         <TableCell className="text-sm">{p.bank_account.name}</TableCell>
-                        <TableCell className="text-right tabular-nums">{formatPKR(p.received)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{p.written_off ? formatPKR(p.written_off) : ''}</TableCell>
+                        <TableCell className="text-right tabular-nums money">{formatPKR(p.received)}</TableCell>
+                        <TableCell className="text-right tabular-nums money">{p.written_off ? formatPKR(p.written_off) : ''}</TableCell>
                         {canPost && <TableCell>{!p.reversed_at && <Button variant="ghost" size="sm" onClick={() => reverse(p)}>Reverse</Button>}</TableCell>}
                       </TableRow>
                     ))}

@@ -20,6 +20,7 @@ import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Money, PencilSimple, Plus, Printer, Scales } from '@phosphor-icons/react';
 import { promptDialog } from '@/components/ConfirmHost';
+import { DateInput } from '@/components/DateInput';
 
 interface Entry {
   id: number; entry_date: string; type: string; amount: number; balance_after: number; description: string; branch: string;
@@ -108,22 +109,22 @@ export function CustomerAccountPage() {
       )}
 
       <div className="flex flex-wrap items-end gap-2">
-        <FormField label="From"><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="w-40" /></FormField>
-        <FormField label="To"><Input type="date" value={to} max={today()} onChange={(e) => setTo(e.target.value)} className="w-40" /></FormField>
+        <FormField label="From"><DateInput required value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="w-40" /></FormField>
+        <FormField label="To"><DateInput required value={to} max={today()} onChange={(e) => setTo(e.target.value)} className="w-40" /></FormField>
         <Button variant="outline" onClick={printStatement}><Printer className="size-4 mr-1" />Print statement</Button>
       </div>
       <div className="overflow-x-auto">
         <Table>
           <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Details</TableHead><TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead><TableHead className="text-right">Balance</TableHead>{canPay && <TableHead className="w-16" />}</TableRow></TableHeader>
           <TableBody>
-            <TableRow><TableCell /><TableCell className="text-muted-foreground">Opening balance</TableCell><TableCell /><TableCell /><TableCell className="text-right tabular-nums">{formatPKR(st.opening_balance)}</TableCell>{canPay && <TableCell />}</TableRow>
+            <TableRow><TableCell /><TableCell className="text-muted-foreground">Opening balance</TableCell><TableCell /><TableCell /><TableCell className="text-right tabular-nums money">{formatPKR(st.opening_balance)}</TableCell>{canPay && <TableCell />}</TableRow>
             {st.entries.map((e) => (
               <TableRow key={e.id} className={cn(e.voided && 'opacity-60')}>
                 <TableCell className="whitespace-nowrap text-sm">{formatDate(e.entry_date)}</TableCell>
                 <TableCell className="text-sm"><div className="font-medium">{TYPE[e.type] ?? e.type}{e.voided && ' (voided)'}</div><div className="text-xs text-muted-foreground">{e.description}{e.contact && ` · ${e.contact}`} · {e.branch}{e.created_by && ` · ${e.created_by}`}</div></TableCell>
-                <TableCell className="text-right tabular-nums text-sm">{e.amount > 0 ? formatPKR(e.amount) : ''}</TableCell>
-                <TableCell className="text-right tabular-nums text-sm">{e.amount < 0 ? formatPKR(-e.amount) : ''}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums text-sm">{formatPKR(e.balance_after)}</TableCell>
+                <TableCell className="text-right tabular-nums text-sm money">{e.amount > 0 ? formatPKR(e.amount) : ''}</TableCell>
+                <TableCell className="text-right tabular-nums text-sm money">{e.amount < 0 ? formatPKR(-e.amount) : ''}</TableCell>
+                <TableCell className="text-right font-medium tabular-nums text-sm money">{formatPKR(e.balance_after)}</TableCell>
                 {canPay && <TableCell>{e.type === 'payment' && !e.voided && <Button variant="ghost" size="sm" onClick={() => voidPayment(e)}>Void</Button>}</TableCell>}
               </TableRow>
             ))}
@@ -164,7 +165,7 @@ function PaymentDialog({ open, customer, branchName, onClose, onSaved }: { open:
         <form onSubmit={save} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required autoFocus /></FormField>
-            <FormField label="Date"><Input type="date" value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
+            <FormField label="Date"><DateInput value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
             <FormField label="Method"><NativeSelect className="w-full" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
               {['cash', 'cheque', 'bank_transfer', 'card', 'jazzcash', 'easypaisa'].map((m) => <NativeSelectOption key={m} value={m}>{METHOD_LABELS[m]}</NativeSelectOption>)}
             </NativeSelect></FormField>
@@ -205,7 +206,7 @@ function EntryDialog({ open, customerId, onClose, onSaved }: { open: boolean; cu
             <FormField label="Type"><NativeSelect className="w-full" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value, description: e.target.value === 'opening' ? 'Balance before go-live' : '' })}><NativeSelectOption value="opening">Opening balance</NativeSelectOption><NativeSelectOption value="adjustment">Adjustment</NativeSelectOption></NativeSelect></FormField>
             <FormField label="Direction"><NativeSelect className="w-full" value={f.direction} onChange={(e) => setF({ ...f, direction: e.target.value })}><NativeSelectOption value="owe">They owe more</NativeSelectOption><NativeSelectOption value="credit">They owe less</NativeSelectOption></NativeSelect></FormField>
             <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required /></FormField>
-            <FormField label="Date"><Input type="date" value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
+            <FormField label="Date"><DateInput value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
           </div>
           <FormField label="Description" required><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} minLength={3} maxLength={200} required /></FormField>
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !(Number(f.amount) > 0)} className="bg-accent hover:bg-accent/90 text-accent-foreground">Save</Button></DialogFooter>

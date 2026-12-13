@@ -4,7 +4,6 @@ import api from '@/services/api';
 import { showErrorToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
@@ -13,6 +12,7 @@ import { ExportMenu } from '@/components/ExportMenu';
 import { BranchSelect } from '@/components/accounts/AccountsBits';
 import { cn } from '@/lib/utils';
 import { todayISO, type Account } from '@/types/accounts';
+import { DateInput } from '@/components/DateInput';
 
 interface Row { account: Account; opening: number; in: number; out: number; closing: number }
 interface Book { rows: Row[]; totals: { opening: number; in: number; out: number; closing: number } }
@@ -37,8 +37,8 @@ export function CashBankPage() {
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Cash & bank" description="Each branch’s cash, the bank accounts and wallets: opening, money in, money out and closing. Open one for its full statement." />
       <div className="flex flex-wrap items-center gap-2">
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" />
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" />
+        <DateInput required value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" />
+        <DateInput required value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" />
         <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
         <div className="flex-1" />
         <ExportMenu disabled={!data} build={() => data && ({
@@ -68,18 +68,18 @@ export function CashBankPage() {
                     <Badge variant="outline">{KIND[r.account.kind]}</Badge>
                     {(r.account.bank_name || r.account.account_number) && <div className="text-xs text-muted-foreground">{[r.account.bank_name, r.account.account_number].filter(Boolean).join(' · ')}</div>}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatPKR(r.opening)}</TableCell>
+                  <TableCell className="text-right tabular-nums money">{formatPKR(r.opening)}</TableCell>
                   <TableCell className="text-right tabular-nums text-emerald-600">{r.in ? formatPKR(r.in) : ''}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.out ? formatPKR(r.out) : ''}</TableCell>
+                  <TableCell className="text-right tabular-nums money">{r.out ? formatPKR(r.out) : ''}</TableCell>
                   <TableCell className={cn('text-right tabular-nums font-medium', r.closing < 0 && 'text-destructive')}>{formatPKR(r.closing)}</TableCell>
                 </TableRow>
               ))}
               <TableRow className="bg-muted/40 font-semibold">
                 <TableCell>Total</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.totals.opening)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.totals.in)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.totals.out)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.totals.closing)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.totals.opening)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.totals.in)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.totals.out)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.totals.closing)}</TableCell>
               </TableRow>
             </TableBody>
           </Table>

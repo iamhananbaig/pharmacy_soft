@@ -24,6 +24,7 @@ import { expiryInput, rupeeText } from '@/lib/purchasing';
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Barcode, MapPin, CheckCircle, Plus, Stack, Tag, Trash, WarningCircle } from '@phosphor-icons/react';
 import { confirmDialog, promptDialog } from '@/components/ConfirmHost';
+import { DateInput } from '@/components/DateInput';
 
 /** Barcode digits, a GS1 string or a product code — looked up exactly; anything else is a name search. */
 const looksLikeCode = (q: string) => /^\d{6,}$/.test(q) || q.startsWith('(') || q.startsWith(']') || q.includes('\x1D') || /^P\d{3,}$/i.test(q);
@@ -205,7 +206,7 @@ export function GrnPage() {
         {draft ? (
           <>
             <FormField label="Supplier invoice no."><HeaderInput value={grn.supplier_invoice_no ?? ''} onSave={(v) => updateHeader({ supplier_invoice_no: v || null })} className="w-40" /></FormField>
-            <FormField label="Invoice date"><Input type="date" value={grn.invoice_date ?? ''} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => updateHeader({ invoice_date: e.target.value || null })} className="w-40" /></FormField>
+            <FormField label="Invoice date"><DateInput value={grn.invoice_date ?? ''} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => updateHeader({ invoice_date: e.target.value || null })} className="w-40" /></FormField>
             {branch?.has_back_store && (
               <label className="flex items-center gap-2 text-sm h-9" title="Unticked: the goods go to the back store">
                 <input type="checkbox" className="size-4" checked={grn.to_shelf} onChange={(e) => updateHeader({ to_shelf: e.target.checked })} />
@@ -220,7 +221,7 @@ export function GrnPage() {
             {inv ? (
               <form onSubmit={saveInvoice} className="flex flex-wrap items-end gap-2">
                 <FormField label="Supplier invoice no." required><Input className="w-40" value={inv.no} onChange={(e) => setInv({ ...inv, no: e.target.value })} maxLength={50} required autoFocus /></FormField>
-                <FormField label="Invoice date"><Input type="date" className="w-40" value={inv.date} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => setInv({ ...inv, date: e.target.value })} /></FormField>
+                <FormField label="Invoice date"><DateInput className="w-40" value={inv.date} max={new Date().toLocaleDateString('en-CA')} onChange={(e) => setInv({ ...inv, date: e.target.value })} /></FormField>
                 <Button type="submit" className="bg-accent text-accent-foreground hover:bg-accent/90">Save invoice</Button>
                 <Button type="button" variant="ghost" onClick={() => setInv(null)}>Cancel</Button>
               </form>
@@ -314,12 +315,12 @@ export function GrnPage() {
                       <TableCell className="text-sm whitespace-nowrap">{l.expiry_date ? <ExpiryText date={l.expiry_date} /> : '—'}</TableCell>
                       <TableCell className="text-right text-sm">{l.quantity}</TableCell>
                       <TableCell className="text-right text-sm">{l.bonus_qty || '—'}</TableCell>
-                      <TableCell className="text-right text-sm">{l.unit_cost !== null ? formatPKR(l.unit_cost) : '—'}</TableCell>
+                      <TableCell className="text-right text-sm money">{l.unit_cost !== null ? formatPKR(l.unit_cost) : '—'}</TableCell>
                       <TableCell className="text-right text-sm">{l.discount_percent || '—'}</TableCell>
-                      <TableCell className="text-right text-sm">{l.mrp !== null ? formatPKR(l.mrp) : '—'}</TableCell>
+                      <TableCell className="text-right text-sm money">{l.mrp !== null ? formatPKR(l.mrp) : '—'}</TableCell>
                     </>
                   )}
-                  <TableCell className="text-right text-sm tabular-nums align-top pt-3">{formatPKR(l.amount)}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums align-top pt-3 money">{formatPKR(l.amount)}</TableCell>
                   {grn.status !== 'draft' && (
                     <TableCell className="text-right text-sm tabular-nums" title="What one unit really cost, after discounts and free units">
                       {l.base_cost !== null ? formatPKR(Math.round(l.base_cost * l.unit.multiplier)) : '—'}

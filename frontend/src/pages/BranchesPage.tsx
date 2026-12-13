@@ -13,6 +13,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { PriceList } from '@/types/catalog';
 import { Crosshair, MapPin, PencilSimple, Plus } from '@phosphor-icons/react';
+import { DateInput } from '@/components/DateInput';
 
 interface Branch {
   id: number;
@@ -179,7 +180,7 @@ export function BranchesPage() {
               {formLoc && <a className="text-xs text-accent hover:underline" href={mapUrl(formLoc[0], formLoc[1])} target="_blank" rel="noreferrer">Check on the map</a>}
             </FormField>
             <div className="grid grid-cols-2 gap-3">
-              <FormField label="Opening date"><Input type="date" value={form.opening_date} onChange={(e) => setForm({ ...form, opening_date: e.target.value })} /></FormField>
+              <FormField label="Opening date"><DateInput value={form.opening_date} onChange={(e) => setForm({ ...form, opening_date: e.target.value })} /></FormField>
               <FormField label="Phone"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></FormField>
             </div>
             <FormField label="Drug licence no."><Input value={form.licence_no} onChange={(e) => setForm({ ...form, licence_no: e.target.value })} /></FormField>

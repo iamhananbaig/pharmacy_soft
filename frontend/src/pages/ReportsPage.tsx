@@ -288,10 +288,10 @@ function RegisterReport({ scope, scopeLabel, several }: Props) {
                     <TableCell className="text-sm">{first && <StatusBadge status={TYPE_LABEL[r.type]} variant={r.type === 'sale' ? 'outline' : 'destructive'} />}</TableCell>
                     <TableCell className="text-sm"><div className="font-medium">{r.product}</div><div className="text-xs text-muted-foreground">{r.code}</div></TableCell>
                     <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">{r.quantity} {r.unit}</TableCell>
-                    <TableCell className="text-right text-sm tabular-nums">{formatPKR(r.rate)}</TableCell>
-                    <TableCell className="text-right text-sm tabular-nums">{r.discount ? <>{formatPKR(-r.discount)}<div className="text-xs text-muted-foreground">{discountText(r)}</div></> : '—'}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums money">{formatPKR(r.rate)}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums money">{r.discount ? <>{formatPKR(-r.discount)}<div className="text-xs text-muted-foreground">{discountText(r)}</div></> : '—'}</TableCell>
                     <TableCell className={cn('text-right text-sm font-medium tabular-nums', minus && 'text-destructive')}>{formatPKR(r.amount)}</TableCell>
-                    {canCost && <TableCell className="text-right text-sm tabular-nums">{r.profit !== null ? formatPKR(r.profit) : '—'}</TableCell>}
+                    {canCost && <TableCell className="text-right text-sm tabular-nums money">{r.profit !== null ? formatPKR(r.profit) : '—'}</TableCell>}
                     {data.methods.map((m) => (
                       <TableCell key={m.method} className={cn('text-right text-sm tabular-nums', (r.payments[m.method] ?? 0) < 0 && 'text-destructive')}>
                         {r.payments[m.method] ? formatPKR(r.payments[m.method]) : ''}
@@ -401,7 +401,7 @@ function SlowReport({ scope, scopeLabel }: Props) {
                 <TableRow key={r.product_id}>
                   <TableCell><div className="font-medium">{r.name}</div><div className="text-xs text-muted-foreground">{r.code}{r.next_expiry && ` · next expiry ${formatDate(r.next_expiry)}`}</div></TableCell>
                   <TableCell className="text-sm">{packBreakdown(r.on_hand, r.units)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.value !== null ? formatPKR(r.value) : '—'}</TableCell>
+                  <TableCell className="text-right tabular-nums money">{r.value !== null ? formatPKR(r.value) : '—'}</TableCell>
                   <TableCell className="text-sm">{r.sold ? packBreakdown(r.sold, r.units) : '—'}</TableCell>
                   <TableCell className="text-sm">{r.last_sold ? formatDate(r.last_sold) : 'Never'}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.cover_days ?? '∞'}</TableCell>
@@ -489,7 +489,7 @@ function PriceReport() {
                       const m = main ? r.prices[main.id] : null;
                       return <TableCell key={l.id} className={cn('text-right tabular-nums', !l.is_main && p !== null && m !== null && p !== m && (p < m ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'))}>{p !== null ? formatPKR(p) : <span className="text-muted-foreground">{l.is_main ? '—' : 'main'}</span>}</TableCell>;
                     })}
-                    {canCost && <><TableCell className="text-right tabular-nums">{r.cost !== null ? formatPKR(r.cost) : '—'}</TableCell><TableCell className={cn('text-right tabular-nums', r.margin !== null && r.margin < 10 && 'text-destructive')}>{r.margin !== null ? `${r.margin}%` : '—'}</TableCell></>}
+                    {canCost && <><TableCell className="text-right tabular-nums money">{r.cost !== null ? formatPKR(r.cost) : '—'}</TableCell><TableCell className={cn('text-right tabular-nums', r.margin !== null && r.margin < 10 && 'text-destructive')}>{r.margin !== null ? `${r.margin}%` : '—'}</TableCell></>}
                   </TableRow>
                 ))}
               </TableBody>

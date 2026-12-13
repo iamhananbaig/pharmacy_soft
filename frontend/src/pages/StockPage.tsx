@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast, showErrorToast } from '@/lib/toast';
@@ -22,6 +22,10 @@ import { ExpiryText } from '@/components/ExpiryText';
 import { FilterSelect } from '@/components/ReportFilters';
 import { Pager } from '@/components/Pager';
 import { cn } from '@/lib/utils';
+import { StatTiles } from '@/components/StatTiles';
+import { Package, Warning, XCircle, CalendarX } from '@phosphor-icons/react';
+
+interface Alerts { in_stock: number; value?: number; out_of_stock: number; low_stock: number; expired: { batches: number }; near_expiry: { days: number; batches: number }[] }
 
 interface Detail extends StockRow {
   batches: BatchRow[];
@@ -47,6 +51,11 @@ export function StockPage() {
   const [data, setData] = useState<Paginated<StockRow> | null>(null);
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<number | null>(null);
+  const [alerts, setAlerts] = useState<Alerts | null>(null);
+  const navigate = useNavigate();
+  useEffect(() => {
+    api.get<Alerts>('/stock/alerts').then((r) => setAlerts(r.data)).catch(() => setAlerts(null));
+  }, [branch?.id]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,12 +75,31 @@ export function StockPage() {
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Stock" description={`What ${branch?.name ?? 'this branch'} has on hand. Expired stock is not counted as sellable.`} />
+      {alerts && (() => {
+        const filter = (v: string) => setParams(status === v ? {} : { status: v });
+        const soon = alerts.near_expiry[alerts.near_expiry.length - 1];
+        return (
+          <StatTiles tiles={[
+            { key: 'in', icon: Package, tone: 'good', label: alerts.value !== undefined ? 'Stock value' : 'In stock',
+              value: alerts.value !== undefined ? formatPKR(alerts.value) : String(alerts.in_stock),
+              sub: alerts.value !== undefined ? `${alerts.in_stock} products in stock` : 'products', onClick: () => filter('in_stock'), active: status === 'in_stock' },
+            { key: 'low', icon: Warning, tone: 'warn', quiet: !alerts.low_stock, label: 'Low stock', value: String(alerts.low_stock), sub: 'at or below the min level',
+              onClick: () => filter('low'), active: status === 'low' },
+            { key: 'out', icon: XCircle, tone: 'bad', quiet: !alerts.out_of_stock, label: 'Out of stock', value: String(alerts.out_of_stock), sub: 'products this branch carries',
+              onClick: () => filter('out'), active: status === 'out' },
+            { key: 'exp', icon: CalendarX, tone: alerts.expired.batches ? 'bad' : 'warn', quiet: !alerts.expired.batches && !soon?.batches,
+              label: soon ? `Expiring in ${soon.days} days` : 'Expiring', value: String(soon?.batches ?? 0),
+              sub: alerts.expired.batches ? `${alerts.expired.batches} batches already expired` : 'batches · see the Expiry page', onClick: () => navigate('/expiry') },
+          ]} />
+        );
+      })()}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="Product, generic or code…" /></div>
         <FilterSelect label="Products" value={status} onChange={(v) => setParams(v ? { status: v } : {})} options={STATUSES} />
       </div>
 
-      {loading && !data ? <TableSkeleton columns={5} /> : rows.length === 0 ? <EmptyState title="Nothing to show" description={status ? 'No products match this filter' : 'Enter opening stock to get started'} /> : (
+      {loading && !data ? <TableSkeleton columns={5} /> : rows.length === 0 ? <EmptyState title="Nothing to show" description={status ? 'No products match this filter' : 'Enter opening stock to get started'}
+        action={!status && !search && hasPermission('stock:opening-import') && <Link to="/opening-stock" className="inline-flex h-9 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:bg-accent/90">Enter opening stock</Link>} /> : (
         <>
           <ul className="md:hidden space-y-2">
             {rows.map((r) => (
@@ -115,7 +143,7 @@ export function StockPage() {
                     <TableCell className="text-sm text-muted-foreground">{r.min_stock ? packBreakdown(r.min_stock, r.units) : '—'}</TableCell>
                     <TableCell className="text-sm">{r.next_expiry ? <ExpiryText date={r.next_expiry} /> : '—'}</TableCell>
                     <TableCell className="text-sm">{r.rack ?? '—'}</TableCell>
-                    {canCost && <TableCell className="text-right text-sm">{r.value ? formatPKR(r.value) : '—'}</TableCell>}
+                    {canCost && <TableCell className="text-right text-sm money">{r.value ? formatPKR(r.value) : '—'}</TableCell>}
                     <TableCell><StatusBadge status={STOCK_STATUS[r.status].label} variant={STOCK_STATUS[r.status].variant} /></TableCell>
                   </TableRow>
                 ))}
@@ -197,7 +225,7 @@ function StockDetailSheet({ productId, onClose, canLevels, canCost, onChanged }:
                         <TableCell>{b.batch_no || '—'}</TableCell>
                         <TableCell><ExpiryText date={b.expiry_date} days={b.days_left} /></TableCell>
                         <TableCell className="text-right">{packBreakdown(b.qty_on_hand, detail.units)}{b.reserve_qty > 0 && <div className="text-xs text-muted-foreground">{packBreakdown(b.reserve_qty, detail.units)} in back store</div>}</TableCell>
-                        {canCost && <TableCell className="text-right">{b.unit_cost !== null ? formatPKR(Math.round(b.unit_cost)) : '—'}</TableCell>}
+                        {canCost && <TableCell className="text-right money">{b.unit_cost !== null ? formatPKR(Math.round(b.unit_cost)) : '—'}</TableCell>}
                       </TableRow>
                     ))}
                   </TableBody>

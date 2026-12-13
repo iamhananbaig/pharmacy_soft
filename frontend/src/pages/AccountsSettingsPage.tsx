@@ -11,6 +11,7 @@ import { FormField } from '@/components/FormField';
 import { PageSpinner } from '@/components/PageSpinner';
 import { AccountPicker, useAccounts } from '@/components/accounts/AccountsBits';
 import type { AccountsSettings } from '@/types/accounts';
+import { DateInput } from '@/components/DateInput';
 
 /** When the books start, and which account each non-cash till payment goes to. */
 export function AccountsSettingsPage() {
@@ -68,7 +69,7 @@ export function AccountsSettingsPage() {
           From then on, sales, purchases, payments and stock changes post by themselves. The financial year runs July to June.
         </p>
         <div className="flex flex-wrap items-end gap-2">
-          <FormField label="Start date"><Input type="date" value={start} onChange={(e) => setStart(e.target.value)} disabled={!canManage} className="w-44" /></FormField>
+          <FormField label="Start date"><DateInput value={start} onChange={(e) => setStart(e.target.value)} disabled={!canManage} className="w-44" /></FormField>
           {canManage && <Button onClick={() => save({ start_date: start }, 'Start date')} disabled={busy || !start || start === s.start_date}>Save</Button>}
           {s.start_date && <span className="pb-2 text-sm text-muted-foreground">Books start {formatDate(s.start_date)}{s.has_entries && ' · entries already posted: the date can only move earlier'}</span>}
         </div>

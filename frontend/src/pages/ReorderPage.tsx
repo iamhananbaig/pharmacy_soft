@@ -118,7 +118,7 @@ export function ReorderPage() {
                           {suppliers.map((x) => <NativeSelectOption key={x.id} value={String(x.id)}>{x.name}{s.supplier?.id === x.id ? ' ★' : ''}</NativeSelectOption>)}
                         </NativeSelect>
                       </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">{rate !== null ? formatPKR(rate * (Number(p.quantity) || 0)) : '—'}</TableCell>
+                      <TableCell className="text-right text-sm tabular-nums money">{rate !== null ? formatPKR(rate * (Number(p.quantity) || 0)) : '—'}</TableCell>
                     </TableRow>
                   );
                 })}

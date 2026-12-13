@@ -3,21 +3,8 @@ import { Link } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
-import {
-  CalendarX, CaretRight, CheckCircle, Coins, CreditCard, HandPalm, Package, Prohibit, Stack, Truck, Users, ClockCountdown, type Icon,
-} from '@phosphor-icons/react';
-
-interface Todo { key: string; title: string; detail: string; count: number; to: string; tone: 'bad' | 'warn' | 'info' }
-
-const ICONS: Record<string, Icon> = {
-  drawers: Coins, voids: Prohibit, discounts: HandPalm, grns: Truck, late_pos: ClockCountdown, expired: CalendarX,
-  expiring: CalendarX, low: Package, refill: Stack, receivables: Users, payouts: CreditCard,
-};
-const TONE = {
-  bad: 'bg-destructive/10 text-destructive',
-  warn: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
-  info: 'bg-muted text-muted-foreground',
-};
+import { CaretRight, CheckCircle, Package } from '@phosphor-icons/react';
+import { TODO_ICONS as ICONS, TODO_TONE as TONE, type Todo } from '@/lib/todo';
 
 /** Home: what needs someone at this branch today (GET /todo), most urgent first, each linking to its page. */
 export function TodoCard({ showAllClear = false }: { showAllClear?: boolean }) {

@@ -3,7 +3,6 @@ import { Link } from 'react-router';
 import api from '@/services/api';
 import { showErrorToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
-import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/components/PageHeader';
 import { TableSkeleton } from '@/components/TableSkeleton';
@@ -11,6 +10,7 @@ import { ExportMenu } from '@/components/ExportMenu';
 import { BranchSelect } from '@/components/accounts/AccountsBits';
 import { cn } from '@/lib/utils';
 import { todayISO, yearStart } from '@/types/accounts';
+import { DateInput } from '@/components/DateInput';
 
 interface PlRow { account: { id: number; code: string; name: string; is_group: boolean }; depth: number; amount: number; months: number[] }
 interface PlSection { key: string; label: string; rows: PlRow[]; total: number; months: number[] }
@@ -46,8 +46,8 @@ export function ProfitLossPage() {
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Profit & loss" description="What the business earned and spent in a period. The financial year runs July to June." />
       <div className="flex flex-wrap items-center gap-2">
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" />
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" />
+        <DateInput required value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" />
+        <DateInput required value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" />
         <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} />Month by month</label>
         <div className="flex-1" />

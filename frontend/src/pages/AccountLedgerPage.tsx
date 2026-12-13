@@ -4,7 +4,6 @@ import api from '@/services/api';
 import { showErrorToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/components/PageHeader';
 import { TableSkeleton } from '@/components/TableSkeleton';
@@ -13,6 +12,7 @@ import { BranchSelect } from '@/components/accounts/AccountsBits';
 import { VoucherView } from '@/components/accounts/VoucherView';
 import { TYPE_LABEL, todayISO, yearStart, type Account } from '@/types/accounts';
 import { ArrowLeft } from '@phosphor-icons/react';
+import { DateInput } from '@/components/DateInput';
 
 interface Line {
   id: number; date: string; entry_id: number; number: string; type: string; memo: string; payee: string | null; reference: string | null;
@@ -46,8 +46,8 @@ export function AccountLedgerPage() {
         action={<Button variant="outline" onClick={() => navigate('/accounts')}><ArrowLeft className="size-4 sm:mr-1" /><span className="hidden sm:inline">Chart of accounts</span></Button>} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" />
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" />
+        <DateInput required value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" />
+        <DateInput required value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" />
         <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
         <div className="flex-1" />
         <ExportMenu disabled={!data} build={() => data && ({
@@ -72,23 +72,23 @@ export function AccountLedgerPage() {
               <TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead><TableHead className="text-right">Balance</TableHead>
             </TableRow></TableHeader>
             <TableBody>
-              <TableRow className="bg-muted/40"><TableCell colSpan={6} className="text-sm">Opening balance on {formatDate(from)}</TableCell><TableCell className="text-right tabular-nums font-medium">{formatPKR(data.opening)}</TableCell></TableRow>
+              <TableRow className="bg-muted/40"><TableCell colSpan={6} className="text-sm">Opening balance on {formatDate(from)}</TableCell><TableCell className="text-right tabular-nums font-medium money">{formatPKR(data.opening)}</TableCell></TableRow>
               {data.lines.map((l) => (
                 <TableRow key={l.id} className="cursor-pointer" onClick={() => setViewing(l.entry_id)}>
                   <TableCell className="whitespace-nowrap text-sm">{formatDate(l.date)}</TableCell>
                   <TableCell className="whitespace-nowrap font-mono text-xs">{l.number}</TableCell>
                   <TableCell className="text-sm">{l.memo}{(l.payee || l.reference) && <div className="text-xs text-muted-foreground">{[l.payee, l.reference].filter(Boolean).join(' · ')}</div>}</TableCell>
                   <TableCell className="text-xs">{l.branch.code}</TableCell>
-                  <TableCell className="text-right tabular-nums text-sm">{l.debit ? formatPKR(l.debit) : ''}</TableCell>
-                  <TableCell className="text-right tabular-nums text-sm">{l.credit ? formatPKR(l.credit) : ''}</TableCell>
-                  <TableCell className="text-right tabular-nums text-sm">{formatPKR(l.balance)}</TableCell>
+                  <TableCell className="text-right tabular-nums text-sm money">{l.debit ? formatPKR(l.debit) : ''}</TableCell>
+                  <TableCell className="text-right tabular-nums text-sm money">{l.credit ? formatPKR(l.credit) : ''}</TableCell>
+                  <TableCell className="text-right tabular-nums text-sm money">{formatPKR(l.balance)}</TableCell>
                 </TableRow>
               ))}
               <TableRow className="bg-muted/40 font-medium">
                 <TableCell colSpan={4} className="text-sm">Closing balance on {formatDate(to)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.total_debit)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.total_credit)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.closing)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.total_debit)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.total_credit)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.closing)}</TableCell>
               </TableRow>
             </TableBody>
           </Table>

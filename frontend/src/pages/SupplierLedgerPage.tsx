@@ -20,6 +20,7 @@ import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields
 import { cn } from '@/lib/utils';
 import { ArrowLeft, Money, Scales } from '@phosphor-icons/react';
 import { promptDialog } from '@/components/ConfirmHost';
+import { DateInput } from '@/components/DateInput';
 
 interface LedgerResponse {
   supplier: { id: number; name: string; phone: string | null; payment_terms_days: number };
@@ -88,9 +89,9 @@ export function SupplierLedgerPage() {
                         {e.created_by && ` · ${e.created_by}`}
                       </div>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums text-sm">{e.amount > 0 ? formatPKR(e.amount) : ''}</TableCell>
-                    <TableCell className="text-right tabular-nums text-sm">{e.amount < 0 ? formatPKR(-e.amount) : ''}</TableCell>
-                    <TableCell className="text-right tabular-nums text-sm font-medium">{formatPKR(e.balance_after)}</TableCell>
+                    <TableCell className="text-right tabular-nums text-sm money">{e.amount > 0 ? formatPKR(e.amount) : ''}</TableCell>
+                    <TableCell className="text-right tabular-nums text-sm money">{e.amount < 0 ? formatPKR(-e.amount) : ''}</TableCell>
+                    <TableCell className="text-right tabular-nums text-sm font-medium money">{formatPKR(e.balance_after)}</TableCell>
                     {canPay && <TableCell>{e.type === 'payment' && !e.voided && <Button variant="ghost" size="sm" onClick={() => voidPayment(e)}>Void</Button>}</TableCell>}
                   </TableRow>
                 ))}
@@ -140,7 +141,7 @@ function PaymentDialog({ open, supplierId, balance, onClose, onSaved }: { open: 
         <form onSubmit={save} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required autoFocus /></FormField>
-            <FormField label="Date" required><Input type="date" value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} required /></FormField>
+            <FormField label="Date" required><DateInput value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} required /></FormField>
             <FormField label="Method">
               <NativeSelect className="w-full" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
                 {Object.entries(PAYMENT_METHODS).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}
@@ -200,7 +201,7 @@ function EntryDialog({ open, supplierId, onClose, onSaved }: { open: boolean; su
               </NativeSelect>
             </FormField>
             <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required /></FormField>
-            <FormField label="Date"><Input type="date" value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
+            <FormField label="Date"><DateInput value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} /></FormField>
           </div>
           <FormField label="Description" required><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} minLength={3} maxLength={200} required /></FormField>
           <DialogFooter>

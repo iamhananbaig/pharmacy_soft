@@ -87,7 +87,7 @@ export function StockLedgerPage() {
                       : <>{m.qty > 0 ? '+' : ''}{m.qty}</>}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{m.balance_after}</TableCell>
-                  {canCost && <TableCell className="text-right text-sm">{m.unit_cost !== null ? formatPKR(Math.round(m.unit_cost)) : '—'}</TableCell>}
+                  {canCost && <TableCell className="text-right text-sm money">{m.unit_cost !== null ? formatPKR(Math.round(m.unit_cost)) : '—'}</TableCell>}
                   <TableCell className="text-sm text-muted-foreground">{m.user ?? '—'}</TableCell>
                 </TableRow>
               ))}

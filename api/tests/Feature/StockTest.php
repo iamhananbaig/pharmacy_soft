@@ -148,10 +148,11 @@ class StockTest extends TestCase
         ]);
         $alerts = $this->getJson('/api/v1/stock/alerts', $this->br1())->assertOk()->json();
         $this->assertSame(['batches' => 0, 'value' => 0], $alerts['expired']);
+        $this->assertSame([1, 20000], [$alerts['in_stock'], $alerts['value']]); // products in stock; cost of the sellable stock
         $this->assertSame([30, 1, 10000], [$alerts['near_expiry'][0]['days'], $alerts['near_expiry'][0]['batches'], $alerts['near_expiry'][0]['value']]);
 
         $this->travel(25)->days();
-        $this->getJson('/api/v1/stock/alerts', $this->br1())->assertJsonPath('expired.batches', 1);
+        $this->getJson('/api/v1/stock/alerts', $this->br1())->assertJsonPath('expired.batches', 1)->assertJsonPath('value', 10000);
         $this->getJson("/api/v1/stock/products/{$this->panadol['id']}", $this->br1())->assertJsonPath('sellable', 100)->assertJsonPath('expired_qty', 100);
         $this->getJson('/api/v1/stock/expiry', $this->br1())->assertJsonPath('total', 1)->assertJsonPath('data.0.expired', true);
         $this->getJson('/api/v1/stock?status=expired', $this->br1())->assertJsonPath('total', 1);

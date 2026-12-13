@@ -85,10 +85,10 @@ export function DiscountApprovalsPage() {
                     <tr key={i} className={cn('border-t', l.over_limit && 'bg-amber-500/10 font-medium')}>
                       <td className="py-1">{l.name}</td>
                       <td className="text-right">{l.quantity} {l.unit}</td>
-                      <td className="text-right tabular-nums">{formatPKR(l.unit_price)}</td>
+                      <td className="text-right tabular-nums money">{formatPKR(l.unit_price)}</td>
                       <td className="text-right">{l.discount_percent || '—'}</td>
-                      <td className="text-right tabular-nums">{l.bill_discount ? formatPKR(l.bill_discount) : '—'}</td>
-                      <td className="text-right tabular-nums">{formatPKR(l.total)}</td>
+                      <td className="text-right tabular-nums money">{l.bill_discount ? formatPKR(l.bill_discount) : '—'}</td>
+                      <td className="text-right tabular-nums money">{formatPKR(l.total)}</td>
                     </tr>
                   ))}
                 </tbody>

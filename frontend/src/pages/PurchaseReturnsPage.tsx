@@ -67,7 +67,7 @@ export function PurchaseReturnsPage() {
                     <TableCell>{r.supplier.name}</TableCell>
                     <TableCell className="text-sm">{RETURN_REASONS[r.reason]}</TableCell>
                     <TableCell>{r.items}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatPKR(r.total)}</TableCell>
+                    <TableCell className="text-right tabular-nums money">{formatPKR(r.total)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -182,7 +182,7 @@ function NewReturn({ onDone }: { onDone: (r: PurchaseReturn | null) => void }) {
                     </div>
                   </TableCell>
                   <TableCell className="text-right"><Input className="ml-auto h-8 w-24 text-right" inputMode="decimal" value={l.price} placeholder={canCost ? '' : 'At cost'} onChange={(e) => edit(l.batch.id, { price: e.target.value })} /></TableCell>
-                  <TableCell className="text-right text-sm tabular-nums">{l.price !== '' ? formatPKR((Number(l.quantity) || 0) * toPaisa(l.price)) : '—'}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums money">{l.price !== '' ? formatPKR((Number(l.quantity) || 0) * toPaisa(l.price)) : '—'}</TableCell>
                   <TableCell><Button variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.batch.id !== l.batch.id))} aria-label="Remove"><Trash className="size-4" /></Button></TableCell>
                 </TableRow>
               ))}

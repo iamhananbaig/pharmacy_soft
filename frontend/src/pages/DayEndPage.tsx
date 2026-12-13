@@ -6,7 +6,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast } from '@/lib/toast';
 import { formatPKR, parseLocal } from '@/lib/format';
 import type { ExportDocument } from '@/lib/exporters';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/PageHeader';
 import { BranchFilter } from '@/components/BranchFilter';
@@ -16,6 +15,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { CaretLeft, CaretRight, Warning } from '@phosphor-icons/react';
+import { DateInput } from '@/components/DateInput';
 
 interface Cash { expected: number; counted: number; floats: number; variance: number; drawers: number; closed: number; not_counted: number }
 interface DayEnd {
@@ -75,7 +75,7 @@ export function DayEndPage() {
       } />
       <div className="flex items-center gap-2">
         <Button variant="outline" size="icon" onClick={() => shift(-1)} aria-label="Previous day"><CaretLeft className="size-4" /></Button>
-        <Input type="date" value={date} max={ymd(new Date())} onChange={(e) => e.target.value && setDate(e.target.value)} className="w-44" />
+        <DateInput required value={date} max={ymd(new Date())} onChange={(e) => e.target.value && setDate(e.target.value)} className="w-44" />
         <Button variant="outline" size="icon" onClick={() => shift(1)} disabled={day?.is_today ?? true} aria-label="Next day"><CaretRight className="size-4" /></Button>
         <span className="hidden sm:inline text-sm text-muted-foreground">{title}</span>
       </div>
@@ -187,9 +187,9 @@ function DayView({ d }: { d: DayEnd }) {
                 <tr key={b.id} className="border-t">
                   <td className="py-1.5 pr-3"><span className="font-mono text-xs text-muted-foreground mr-1">{b.code}</span>{b.name}</td>
                   <td className="py-1.5 pr-3 text-right tabular-nums">{b.bills}</td>
-                  <td className="py-1.5 pr-3 text-right tabular-nums">{formatPKR(b.net)}</td>
-                  {d.sales.profit !== null && <td className="py-1.5 pr-3 text-right tabular-nums">{formatPKR(b.profit ?? 0)}</td>}
-                  <td className="py-1.5 pr-3 text-right tabular-nums">{formatPKR(b.cash.expected)}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums money">{formatPKR(b.net)}</td>
+                  {d.sales.profit !== null && <td className="py-1.5 pr-3 text-right tabular-nums money">{formatPKR(b.profit ?? 0)}</td>}
+                  <td className="py-1.5 pr-3 text-right tabular-nums money">{formatPKR(b.cash.expected)}</td>
                   <td className={cn('py-1.5 text-right', b.cash.closed < b.cash.drawers && 'text-amber-600')}>{b.cash.closed}/{b.cash.drawers}{b.cash.variance !== 0 && ` · ${signed(b.cash.variance)}`}</td>
                 </tr>
               ))}</tbody>

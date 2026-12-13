@@ -75,6 +75,12 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/lib/qty.ts  src/lib/sheet.ts base units → "2 Box 3 Strip"; reading xlsx/csv for the import pages
   src/components/ProductDialog.tsx add / edit a product (Products page; quick-add of an unknown barcode on a GRN)
   src/components/BranchFilter.tsx  + hooks/useBranchChoice.ts: one branch or several combined, for reports
+  src/components/QuickSearch.tsx   Ctrl+K in the top bar: pages, products (→ /stock-check?product=), customers,
+                                   suppliers, receipt numbers (→ /sales?receipt=); AttentionBell = GET /todo as a bell (lib/todo.ts)
+  src/components/StatTiles.tsx     figures above a list that filter it (Stock, Goods received, Customers)
+  src/components/DateInput.tsx     the app's date field (drop-in for <Input type="date">; expiry entry stays a typed date)
+  src/components/StatusBadge.tsx   colours statuses by word (green fine / amber look / red problem); ui/table.tsx is a card on its own
+  src/lib/tones.ts                 one colour per menu section (menu icons, PageHeader icon chip) + fixed tile hues; theme tokens in index.css are tinted toward the brand hue
   src/components/purchasing/       SupplierSelect, EditCell (save-on-blur table cells), PoBadge, PurchaseHistory
   src/components/sales/            CustomerPicker (F12), ItemHistorySheet (Ctrl+H), ReceiptDialog
   src/components/AppDownloadDialog.tsx  "Get the phone app" (user menu, sign-in page): APK link from GET /app/android + QR code

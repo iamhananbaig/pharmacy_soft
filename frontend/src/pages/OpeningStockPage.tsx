@@ -388,8 +388,8 @@ function ImportDetailView({ id, onBack, locked }: { id: number; onBack: () => vo
                     <TableCell className="text-sm whitespace-nowrap">{r.errors.some((e) => e.startsWith('Quantity')) && r.raw?.quantity !== undefined ? <span className="text-destructive">“{String(r.raw.quantity)}”</span> : r.quantity} {r.unit?.name ?? ''}</TableCell>
                     <TableCell className="text-sm">{r.batch_no || '—'}</TableCell>
                     <TableCell className="text-sm whitespace-nowrap">{r.expiry_date ? <ExpiryText date={r.expiry_date} /> : '—'}</TableCell>
-                    {canCost && <TableCell className="text-right text-sm">{r.unit_cost !== null ? formatPKR(r.unit_cost) : '—'}</TableCell>}
-                    <TableCell className="text-right text-sm">{r.mrp !== null ? formatPKR(r.mrp) : '—'}</TableCell>
+                    {canCost && <TableCell className="text-right text-sm money">{r.unit_cost !== null ? formatPKR(r.unit_cost) : '—'}</TableCell>}
+                    <TableCell className="text-right text-sm money">{r.mrp !== null ? formatPKR(r.mrp) : '—'}</TableCell>
                     {draft && (
                       <TableCell>
                         <div className="flex">

@@ -16,7 +16,7 @@ import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { ExpiryText } from '@/components/ExpiryText';
 import { Pager } from '@/components/Pager';
-import { Barcode, CheckSquareOffset, Trash } from '@phosphor-icons/react';
+import { CheckCircle, Barcode, CheckSquareOffset, Trash } from '@phosphor-icons/react';
 import { promptDialog } from '@/components/ConfirmHost';
 
 interface ExpiryRow extends BatchRow { rack: string | null; product: { id: number; code: string; name: string; units: { name: string; multiplier: number }[] } }
@@ -81,7 +81,7 @@ export function ExpiryPage() {
         {canCount && <Button variant="outline" onClick={() => navigate('/shelf-count')}><CheckSquareOffset className="size-4 mr-1" />Shelf count</Button>}
       </div>
 
-      {loading && !data ? <TableSkeleton columns={5} /> : rows.length === 0 ? <EmptyState title="Nothing expiring" description="No stock expires in this window" /> : (
+      {loading && !data ? <TableSkeleton columns={5} /> : rows.length === 0 ? <EmptyState icon={<CheckCircle className="size-12 text-emerald-500/60" weight="duotone" />} title="Nothing expiring" description="No stock expires in this window" /> : (
         <>
           <Table>
             <TableHeader>
@@ -100,7 +100,7 @@ export function ExpiryPage() {
                   <TableCell className="text-sm">{b.batch_no || '—'}</TableCell>
                   <TableCell className="text-sm whitespace-nowrap"><ExpiryText date={b.expiry_date} days={b.days_left} /></TableCell>
                   <TableCell className="text-right text-sm">{packBreakdown(b.qty_on_hand, b.product.units)}</TableCell>
-                  {canCost && <TableCell className="text-right text-sm">{b.value !== null ? formatPKR(b.value) : '—'}</TableCell>}
+                  {canCost && <TableCell className="text-right text-sm money">{b.value !== null ? formatPKR(b.value) : '—'}</TableCell>}
                 </TableRow>
               ))}
             </TableBody>

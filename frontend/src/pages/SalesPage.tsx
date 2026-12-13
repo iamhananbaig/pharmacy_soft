@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
@@ -26,6 +27,7 @@ import { ReceiptDialog } from '@/components/sales/ReceiptDialog';
 import { cn } from '@/lib/utils';
 import { ArrowUUpLeft, Printer, Prohibit } from '@phosphor-icons/react';
 import { promptDialog } from '@/components/ConfirmHost';
+import { DateInput } from '@/components/DateInput';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 
@@ -67,6 +69,14 @@ export function SalesPage() {
     } catch (err) { showErrorToast(err, `No bill ${code}`); }
   };
   useScanListener(openReceipt, searchRef);
+  // ?receipt=<number> (from the quick search): open that bill.
+  const [params, setParams] = useSearchParams();
+  const wantedReceipt = params.get('receipt');
+  useEffect(() => {
+    if (!wantedReceipt) return;
+    void openReceipt(wantedReceipt);
+    setParams({}, { replace: true });
+  }, [wantedReceipt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
@@ -82,10 +92,11 @@ export function SalesPage() {
       </form>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder={counter ? 'Invoice no. or patient (last 3 days)…' : 'Invoice no. or patient (any date)…'} /></div>
-        <Input type="date" value={date} min={counter ? daysAgo(COUNTER_DAYS) : undefined} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" disabled={!!search} />
+        <DateInput required value={date} min={counter ? daysAgo(COUNTER_DAYS) : undefined} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" disabled={!!search} />
         <FilterSelect label="Bills" value={status} onChange={setStatus} options={[{ value: 'credit', label: 'On account' }, { value: 'returned', label: 'With returns' }, { value: 'voided', label: 'Voided' }]} />
       </div>
-      {!data ? <TableSkeleton columns={6} /> : data.data.length === 0 ? <EmptyState title="No bills" description={search ? 'Try another search' : 'No sales on this day'} /> : (
+      {!data ? <TableSkeleton columns={6} /> : data.data.length === 0 ? <EmptyState title="No bills" description={search ? 'Try another search' : 'No sales on this day'}
+        action={!search && date === today() && hasPermission('sales:create') && <Link to="/pos" className="inline-flex h-9 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground hover:bg-accent/90">Open the till</Link>} /> : (
         <>
           <div className="overflow-x-auto">
             <Table>
@@ -97,7 +108,7 @@ export function SalesPage() {
                     <TableCell className="text-sm">{s.customer?.name ?? s.patient_name ?? <span className="text-muted-foreground">Walk-in</span>}</TableCell>
                     <TableCell>{s.items}</TableCell>
                     <TableCell className="text-sm">{s.payment}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatPKR(s.total)}
+                    <TableCell className="text-right tabular-nums money">{formatPKR(s.total)}
                       {s.voided_at && <div><StatusBadge status="Voided" variant="destructive" /></div>}
                       {s.has_returns && !s.voided_at && <div><StatusBadge status="Returns" variant="outline" /></div>}</TableCell>
                     <TableCell className="pl-6 text-sm">{s.cashier}</TableCell>

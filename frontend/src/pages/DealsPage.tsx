@@ -17,6 +17,7 @@ import { FilterSelect } from '@/components/ReportFilters';
 import { confirmDialog } from '@/components/ConfirmHost';
 import { cn } from '@/lib/utils';
 import { Gift, Plus, Trash } from '@phosphor-icons/react';
+import { DateInput } from '@/components/DateInput';
 
 type DealType = 'buy_get' | 'product_off' | 'bundle' | 'bill_off';
 interface DealItem { product_unit_id: number; product_id: number; name: string; unit: string; multiplier: number; quantity: number; role: 'buy' | 'get'; units?: { id: number; name: string; multiplier: number }[] }
@@ -238,8 +239,8 @@ export function DealsPage() {
               ))}
 
               <div className="flex flex-wrap gap-3">
-                <FormField label="Starts"><Input type="date" value={form.starts_on} onChange={(e) => setForm({ ...form, starts_on: e.target.value })} /></FormField>
-                <FormField label="Ends (last day)"><Input type="date" value={form.ends_on} min={form.starts_on || undefined} onChange={(e) => setForm({ ...form, ends_on: e.target.value })} /></FormField>
+                <FormField label="Starts"><DateInput value={form.starts_on} onChange={(e) => setForm({ ...form, starts_on: e.target.value })} /></FormField>
+                <FormField label="Ends (last day)"><DateInput value={form.ends_on} min={form.starts_on || undefined} onChange={(e) => setForm({ ...form, ends_on: e.target.value })} /></FormField>
               </div>
               {branches.length > 1 && (
                 <div className="space-y-1 text-sm">

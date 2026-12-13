@@ -4,7 +4,6 @@ import api from '@/services/api';
 import { showErrorToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
 import { PageHeader } from '@/components/PageHeader';
 import { TableSkeleton } from '@/components/TableSkeleton';
@@ -12,6 +11,7 @@ import { ExportMenu } from '@/components/ExportMenu';
 import { BranchSelect } from '@/components/accounts/AccountsBits';
 import { cn } from '@/lib/utils';
 import { todayISO } from '@/types/accounts';
+import { DateInput } from '@/components/DateInput';
 
 interface BsRow { account: { id: number | null; code: string; name: string; is_group: boolean }; depth: number; amount: number }
 interface BsSection { key: string; label: string; rows: BsRow[]; total: number }
@@ -34,7 +34,7 @@ export function BalanceSheetPage() {
       <PageHeader title="Balance sheet" description="What the business has (assets), owes (liabilities) and owns (equity) on a date." />
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-muted-foreground">As of</span>
-        <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="As of" />
+        <DateInput required value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="As of" />
         <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
         {data && <Badge variant={data.balanced ? 'outline' : 'destructive'}>{data.balanced ? 'Assets = liabilities + equity' : 'Doesn’t balance'}</Badge>}
         <div className="flex-1" />
@@ -60,7 +60,7 @@ export function BalanceSheetPage() {
               ))}
               <TableRow className="bg-muted/40 font-semibold">
                 <TableCell>Liabilities + equity</TableCell>
-                <TableCell className="text-right tabular-nums">{formatPKR(data.sections[1].total + data.sections[2].total)}</TableCell>
+                <TableCell className="text-right tabular-nums money">{formatPKR(data.sections[1].total + data.sections[2].total)}</TableCell>
               </TableRow>
             </TableBody>
           </Table>
@@ -84,7 +84,7 @@ function SectionBlock({ s }: { s: BsSection }) {
       ))}
       <TableRow className="bg-muted/40 font-semibold">
         <TableCell>Total {s.label.toLowerCase()}</TableCell>
-        <TableCell className="text-right tabular-nums">{formatPKR(s.total)}</TableCell>
+        <TableCell className="text-right tabular-nums money">{formatPKR(s.total)}</TableCell>
       </TableRow>
     </>
   );

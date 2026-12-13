@@ -14,6 +14,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { cn } from '@/lib/utils';
 import { printClosingSlip } from '@/lib/closingSlip';
 import { Printer } from '@phosphor-icons/react';
+import { DateInput } from '@/components/DateInput';
 
 interface Figures {
   sales_count: number; gross_amount: number; voided_count: number; voided_amount: number;
@@ -53,7 +54,7 @@ export function CashClosingPage() {
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
       <PageHeader title="Cash closing" description={`Drawers at ${branch?.name ?? 'this branch'} — close a drawer at the end of each shift`} />
       <div className="flex flex-wrap items-center gap-3">
-        <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-44" />
+        <DateInput required value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-44" />
         {day && (
           <span className="text-sm text-muted-foreground">
             {day.totals.closed_count} of {day.totals.cashier_count} drawers counted · cash expected {formatPKR(day.totals.expected_cash)}
