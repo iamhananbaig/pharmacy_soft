@@ -47,6 +47,7 @@ class SalesActivity : BaseActivity() {
         if (!requireSession()) return
         setContentView(R.layout.activity_list)
         topBar(if (session.can("sales:view")) "Sales" else "My sales")
+        addTopAction(R.drawable.ic_search, "Open a receipt by number") { typeReceipt() }
         addTopAction(R.drawable.ic_camera, "Scan a receipt") {
             scanReceipt.launch(Intent(this, ScanActivity::class.java).putExtra(ScanActivity.EXTRA_CONTINUOUS, false).putExtra(ScanActivity.EXTRA_PROMPT, "Scan the barcode on the receipt"))
         }
@@ -71,9 +72,14 @@ class SalesActivity : BaseActivity() {
 
     private val isToday get() = Time.ymd(date) == Time.ymd(Date())
 
+    /** Counter staff (no sales:view) see today and the two days before; older bills by receipt number. */
+    private val oldest: Date? get() = if (session.can("sales:view")) null
+        else Calendar.getInstance(Time.KARACHI).apply { add(Calendar.DAY_OF_MONTH, -2); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.time
+
     private fun shiftDay(days: Int) {
         val c = Calendar.getInstance(Time.KARACHI).apply { time = date; add(Calendar.DAY_OF_MONTH, days) }
         if (c.time.after(Date()) && Time.ymd(c.time) != Time.ymd(Date())) return
+        oldest?.let { if (Time.ymd(c.time) < Time.ymd(it)) { toast("Older bills: open them by receipt number"); return } }
         date = c.time
         load()
     }
@@ -83,7 +89,10 @@ class SalesActivity : BaseActivity() {
         DatePickerDialog(this, { _, y, m, d ->
             date = Calendar.getInstance(Time.KARACHI).apply { set(y, m, d, 12, 0) }.time
             load()
-        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply {
+            datePicker.maxDate = System.currentTimeMillis()
+            oldest?.let { datePicker.minDate = it.time }
+        }.show()
     }
 
     private fun load() {
@@ -147,6 +156,20 @@ class SalesActivity : BaseActivity() {
         adapter.submit(shown)
         if (rows.isEmpty()) state.empty(R.drawable.ic_receipt_long, "No sales", if (isToday) "Bills made today show up here." else "No bills on this day.")
         else state.hide()
+    }
+
+    /** Type a receipt number (any day) — how counter staff reach an older bill for a return. */
+    private fun typeReceipt() {
+        val sheet = Sheet(this, centered = true).title("Open a receipt", "Type the number printed on the receipt — any day.")
+        val number = field("e.g. IW-BR1-2612-14", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, 30)
+        sheet.body.addView(number)
+        sheet.buttonPair("Cancel", "Open") {
+            val n = number.text.toString().trim()
+            if (n.isEmpty()) { toast("Type the receipt number"); return@buttonPair }
+            openByNumber(n)
+        }
+        sheet.show()
+        number.requestFocus()
     }
 
     private fun openByNumber(number: String) {

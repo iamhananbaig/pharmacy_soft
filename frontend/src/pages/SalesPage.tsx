@@ -30,8 +30,13 @@ import { promptDialog } from '@/components/ConfirmHost';
 const today = () => new Date().toLocaleDateString('en-CA');
 
 /** Bills of this branch (a cashier sees their own). Scan a receipt's barcode to open it. */
+/** Counter staff (no `sales:view`) see their own bills of today and the two days before. */
+const COUNTER_DAYS = 2;
+const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('en-CA'); };
+
 export function SalesPage() {
-  const { branch } = useAuth();
+  const { branch, hasPermission } = useAuth();
+  const counter = !hasPermission('sales:view');
   const [data, setData] = useState<Paginated<SaleSummary> | null>(null);
   const [date, setDate] = useState(today());
   // ?search= (from the sales register's bill numbers) opens with that bill found.
@@ -39,6 +44,9 @@ export function SalesPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<number | null>(null);
+  // A bill opened by its receipt number (any day): shown as found, not loaded again by id.
+  const [found, setFound] = useState<Sale | null>(null);
+  const [receiptNo, setReceiptNo] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -53,17 +61,28 @@ export function SalesPage() {
 
   // Scanning a receipt opens its bill (for returns).
   const openReceipt = async (code: string) => {
-    try { setOpenId((await api.get<Sale>('/sales/find', { params: { number: code } })).data.id); } catch (err) { showErrorToast(err, `No bill ${code}`); }
+    try {
+      const sale = (await api.get<Sale>('/sales/find', { params: { number: code.trim() } })).data;
+      setFound(sale); setOpenId(sale.id); setReceiptNo('');
+    } catch (err) { showErrorToast(err, `No bill ${code}`); }
   };
   useScanListener(openReceipt, searchRef);
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
-      <PageHeader title="Sales" description="Bills of this branch. Scan the barcode on a receipt to open it for a return." />
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="Invoice no. or patient (any date)…" /></div>
+      <PageHeader title={counter ? 'My sales' : 'Sales'} description={counter
+        ? 'Your bills of today and the two days before. For an older bill (a return), type or scan its receipt number.'
+        : 'Bills of this branch. Scan the barcode on a receipt to open it for a return.'} />
+      <form className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2" onSubmit={(e) => { e.preventDefault(); if (receiptNo.trim()) void openReceipt(receiptNo); }}>
+        <span className="pl-1 text-sm font-medium">Open a receipt</span>
+        <Input value={receiptNo} onChange={(e) => setReceiptNo(e.target.value)} placeholder="Receipt no., e.g. IW-BR1-2612-14" className="w-64" />
+        <Button type="submit" size="sm" variant="outline" disabled={!receiptNo.trim()}>Open</Button>
         <CameraScanButton onScan={openReceipt} title="Scan a receipt with the camera" />
-        <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" disabled={!!search} />
+        <span className="text-xs text-muted-foreground">Any day — to take items back.</span>
+      </form>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder={counter ? 'Invoice no. or patient (last 3 days)…' : 'Invoice no. or patient (any date)…'} /></div>
+        <Input type="date" value={date} min={counter ? daysAgo(COUNTER_DAYS) : undefined} max={today()} onChange={(e) => setDate(e.target.value)} className="w-40" disabled={!!search} />
         <FilterSelect label="Bills" value={status} onChange={setStatus} options={[{ value: 'credit', label: 'On account' }, { value: 'returned', label: 'With returns' }, { value: 'voided', label: 'Voided' }]} />
       </div>
       {!data ? <TableSkeleton columns={6} /> : data.data.length === 0 ? <EmptyState title="No bills" description={search ? 'Try another search' : 'No sales on this day'} /> : (
@@ -90,12 +109,12 @@ export function SalesPage() {
           <Pager page={data.current_page} lastPage={data.last_page} total={data.total} onChange={setPage} />
         </>
       )}
-      <SaleSheet id={openId} onClose={() => setOpenId(null)} onChanged={load} />
+      <SaleSheet id={openId} preset={found?.id === openId ? found : null} onClose={() => { setOpenId(null); setFound(null); }} onChanged={load} />
     </div>
   );
 }
 
-function SaleSheet({ id, onClose, onChanged }: { id: number | null; onClose: () => void; onChanged: () => void }) {
+function SaleSheet({ id, preset, onClose, onChanged }: { id: number | null; preset: Sale | null; onClose: () => void; onChanged: () => void }) {
   const { hasPermission } = useAuth();
   const [sale, setSale] = useState<Sale | null>(null);
   const [printing, setPrinting] = useState<number | null>(null);
@@ -104,8 +123,9 @@ function SaleSheet({ id, onClose, onChanged }: { id: number | null; onClose: () 
 
   useEffect(() => {
     if (!id) { setSale(null); return; }
+    if (preset) { setSale(preset); return; }
     api.get<Sale>(`/sales/${id}`).then((r) => setSale(r.data)).catch((err) => { showErrorToast(err, 'Could not open the bill'); onClose(); });
-  }, [id, onClose]);
+  }, [id, preset, onClose]);
 
   const requestVoid = async () => {
     if (!sale) return;

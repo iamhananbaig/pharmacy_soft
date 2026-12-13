@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Customer;
@@ -27,6 +28,9 @@ use Illuminate\Validation\Rule;
  */
 class SaleController extends Controller
 {
+    /** Days before today counter staff (no `sales:view`) still see in their own sales. */
+    private const COUNTER_DAYS = 2;
+
     public function __construct(private readonly SaleService $sales) {}
 
     /** Paginated, newest first. `?search` (invoice no., patient) `&date=Y-m-d&user_id&customer_id&status=voided|returned`. */
@@ -47,7 +51,7 @@ class SaleController extends Controller
 
         return Sale::with(['cashier:id,name', 'customer:id,code,name', 'payments'])->withCount(['items', 'returns'])
             ->where('branch_id', $this->branch($request)->id)
-            ->when(! $user->can('sales:view'), fn ($q) => $q->where('user_id', $user->id))
+            ->when(! $user->can('sales:view'), fn ($q) => $q->where('user_id', $user->id)->where('created_at', '>=', $this->oldestVisible($request)))
             ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->user_id))
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', $request->customer_id))
             ->when($request->filled('date'), fn ($q) => $q->whereDate('created_at', $request->date))
@@ -75,6 +79,9 @@ class SaleController extends Controller
         $date = $request->validate(['date' => ['nullable', 'date_format:Y-m-d']])['date'] ?? today()->toDateString();
         $user = $request->user();
         $own = ! $user->can('sales:view');
+        if ($own && $date < $this->oldestVisible($request)) {
+            throw new BusinessRuleException('You can see sales of today and the two days before. For an older bill, type or scan its receipt number.');
+        }
         $branch = $this->branch($request);
         $base = fn () => Sale::with(['cashier:id,name', 'customer:id,name', 'payments', 'voider:id,name'])->withCount('items')->where('branch_id', $branch->id);
         $pays = fn (Sale $s, int $sign) => $s->payments->groupBy('method')->map(fn ($p) => $sign * (int) $p->sum('amount'))->all();
@@ -187,13 +194,16 @@ class SaleController extends Controller
         return $this->detail($sale, $request);
     }
 
-    /** By invoice number (scanned from the receipt): `?number=` → the sale. */
+    /**
+     * By invoice number (typed or scanned from the receipt): `?number=` → the sale. Any bill of the
+     * branch, of any day and any cashier — this is how counter staff reach an older bill to ask
+     * for a return (their sales list only goes back two days).
+     */
     public function find(Request $request): array
     {
         $number = trim((string) $request->validate(['number' => ['required', 'string', 'max:30']])['number']);
         $sale = Sale::where('branch_id', $this->branch($request)->id)->where('number', $number)->first()
             ?? abort(response()->json(['message' => "No sale {$number} at this branch."], 404));
-        $this->own($request, $sale);
 
         return $this->detail($sale, $request);
     }
@@ -388,10 +398,26 @@ class SaleController extends Controller
     }
 
     /** Another branch's sale → 404; someone else's sale without `sales:view` → 403. */
+    /**
+     * Counter staff (no `sales:view`, no `sales:return`) open only their own bills of today and the
+     * two days before; older bills are reached by receipt number (`find`).
+     */
     private function own(Request $request, Sale $sale): void
     {
         abort_if($sale->branch_id !== $this->branch($request)->id, 404);
-        abort_if($sale->user_id !== $request->user()->id && ! $request->user()->can('sales:view') && ! $request->user()->can('sales:return'), 403);
+        $user = $request->user();
+        if ($user->can('sales:view') || $user->can('sales:return')) {
+            return;
+        }
+        abort_if($sale->user_id !== $user->id, 403);
+        abort_if($sale->created_at->toDateString() < $this->oldestVisible($request),
+            response()->json(['message' => 'This bill is older than two days. Type or scan its receipt number to open it.'], 403));
+    }
+
+    /** The first day counter staff (no `sales:view`) see in their sales: today and the two days before. */
+    private function oldestVisible(Request $request): string
+    {
+        return today()->subDays(self::COUNTER_DAYS)->toDateString();
     }
 
     private function branch(Request $request): Branch

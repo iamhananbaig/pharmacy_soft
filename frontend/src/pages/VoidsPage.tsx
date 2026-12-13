@@ -53,7 +53,7 @@ function Voids() {
   useEffect(() => { load(); }, [load, branch?.id]);
 
   const review = async (v: VoidRequestRow, action: 'approve' | 'reject') => {
-    const note = await promptDialog(action === 'approve' ? `Void ${v.sale.number} (${formatPKR(v.sale.total)})? Stock goes back. Note (optional):` : `Reject the void of ${v.sale.number}? Note (optional):`);
+    const note = await promptDialog(action === 'approve' ? `Void ${v.sale.number} (${formatPKR(v.sale.total)})? Stock goes back.\n\nNote (optional):` : `Reject the void of ${v.sale.number}?\n\nNote (optional):`);
     if (note === null) return;
     try {
       await api.post(`/void-requests/${v.id}/${action}`, { note: note.trim() || null });
@@ -95,7 +95,8 @@ function Returns() {
   const { hasPermission, branch, user } = useAuth();
   const canApprove = hasPermission('sales:return-approve');
   const [data, setData] = useState<Paginated<ReturnRequestRow> | null>(null);
-  const [status, setStatus] = useState('pending');
+  // Approvers start on what waits for them; staff on all their requests (to see which were approved).
+  const [status, setStatus] = useState(canApprove ? 'pending' : '');
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -109,8 +110,8 @@ function Returns() {
       if (!await confirmDialog(`Withdraw the return request on ${r.sale.number}?`)) return;
     } else {
       const note = await promptDialog(action === 'approve'
-        ? `Approve the return on ${r.sale.number}? Stock goes back and about ${formatPKR(r.amount)} is refunded (${r.refund_label}) by ${r.requested_by}. Note (optional):`
-        : `Reject the return on ${r.sale.number}? Note (optional):`);
+        ? `Approve the return on ${r.sale.number}? Stock goes back and about ${formatPKR(r.amount)} is refunded (${r.refund_label}) by ${r.requested_by}.\n\nNote (optional):`
+        : `Reject the return on ${r.sale.number}?\n\nNote (optional):`);
       if (note === null) return;
       body = { note: note.trim() || null };
     }

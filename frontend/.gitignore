@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Guide video recording
+scripts/guide-videos/.tmp/
+scripts/guide-videos/failed-*.png
+vite.review.config.ts

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { GUIDE, type GuideBlock, type GuideSection } from '@/lib/guide';
+import { GUIDE, GUIDE_VIDEOS, type GuideBlock, type GuideSection } from '@/lib/guide';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { showErrorToast, showToast } from '@/lib/toast';
 
 const textOf = (b: GuideBlock): string =>
   'p' in b ? b.p : 'steps' in b ? b.steps.join(' ') : 'list' in b ? b.list.join(' ') : 'tip' in b ? b.tip : 'warn' in b ? b.warn
-    : 'img' in b ? b.caption : b.keys.flat().join(' ');
+    : 'img' in b ? b.caption : 'video' in b ? b.caption : b.keys.flat().join(' ');
 
 /**
  * Insights → User guide: how to do each everyday job, in short numbered steps with a picture of
@@ -51,7 +51,7 @@ export function GuidePage() {
 
   return (
     <div className="flex flex-col gap-5 p-3 sm:p-6 print:p-0">
-      <PageHeader title="User guide" description="How to do each job, step by step, with a picture of every screen."
+      <PageHeader title="User guide" description="How to do each job, step by step, with a picture of every screen — and short videos of the everyday jobs."
         action={(
           <div className="flex gap-2 print:hidden">
             <Button onClick={() => navigate('/guide/slides')} className="bg-accent hover:bg-accent/90 text-accent-foreground"><PresentationChart className="size-4 sm:mr-1" /><span className="hidden sm:inline">Present as slides</span></Button>
@@ -66,6 +66,20 @@ export function GuidePage() {
             Show every section ({hidden} more for other roles)</label>
         )}
       </div>
+
+      {!search.trim() && (
+        <section aria-label="Watch how it's done" className="space-y-2 print:hidden">
+          <h2 className="text-base font-semibold">Watch how it’s done</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {GUIDE_VIDEOS.map((v) => (
+              <figure key={v.video} className="space-y-1.5 rounded-xl border bg-card p-2">
+                <video src={v.video} controls preload="metadata" playsInline className="block w-full rounded-lg bg-black" />
+                <figcaption className="px-1 text-sm"><b>{v.title}</b><span className="block text-xs text-muted-foreground">{v.caption}</span></figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
 
       {!search.trim() && (
         <nav aria-label="Sections" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 print:hidden">
@@ -124,6 +138,14 @@ function Block({ b, onZoom }: { b: GuideBlock; onZoom: (z: { src: string; captio
         <button type="button" onClick={() => onZoom({ src: b.img, caption: b.caption })} className="block w-full overflow-hidden rounded-lg border bg-muted/30 shadow-sm print:shadow-none" aria-label={`Enlarge: ${b.caption}`}>
           <img src={b.img} alt={b.caption} loading="lazy" className="block w-full print:mx-auto print:max-h-[85mm] print:w-auto" />
         </button>
+        <figcaption className="text-xs text-muted-foreground">{b.caption}</figcaption>
+      </figure>
+    );
+  }
+  if ('video' in b) {
+    return (
+      <figure className="space-y-1.5 break-inside-avoid print:hidden">
+        <video src={b.video} controls preload="metadata" playsInline className="block w-full rounded-lg border bg-black shadow-sm" />
         <figcaption className="text-xs text-muted-foreground">{b.caption}</figcaption>
       </figure>
     );

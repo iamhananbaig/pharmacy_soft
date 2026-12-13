@@ -436,7 +436,7 @@ export function PosPage() {
   return (
     <div className="flex flex-col gap-3 p-3 sm:p-4 lg:h-[calc(100dvh-4rem)] lg:flex-row">
       {/* Bill */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <form onSubmit={(e) => { e.preventDefault(); void submitSearch(); }} className="relative">
           <Barcode className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
           <Input ref={searchInput} value={q} onChange={(e) => setQ(e.target.value)} autoFocus autoComplete="off" className="h-12 pl-10 pr-24 text-base md:text-base"
@@ -504,7 +504,7 @@ export function PosPage() {
         </form>
         {scanError && <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"><WarningCircle className="size-4 shrink-0" />{scanError}<button type="button" className="ml-auto" onClick={() => setScanError('')} aria-label="Dismiss"><X className="size-4" /></button></div>}
 
-        <div className="min-h-48 flex-1 overflow-y-auto rounded-xl border">
+        <div className="min-h-48 flex-1 overflow-auto rounded-xl border">
           {lines.length === 0 ? (
             <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 p-6 text-center text-muted-foreground">
               <Barcode className="size-10" /><div>Scan a pack or search to start a bill</div>
@@ -517,13 +517,14 @@ export function PosPage() {
               {lastSale && <div className="mt-2 text-sm">Last bill {lastSale.number} · {formatPKR(lastSale.total)} <Button variant="link" size="sm" onClick={reprint}><Printer className="size-4 mr-1" />Print again</Button></div>}
             </div>
           ) : (
-            <table className="w-full table-fixed text-sm">
+            <table className="w-full min-w-[36rem] table-fixed text-sm">
               <colgroup>
-                <col className="w-8" /><col /><col className="w-32" /><col className="w-20" /><col className="w-24" />
-                {canDiscount && <col className="w-20" />}<col className="w-28" /><col className="w-11" />
+                {/* Narrower figure columns below 2xl, so the medicine name keeps room on a tablet with the menu open. */}
+                <col className="w-7 2xl:w-8" /><col /><col className="w-28 2xl:w-32" /><col className="w-16 2xl:w-20" /><col className="w-20 2xl:w-24" />
+                {canDiscount && <col className="w-16 2xl:w-20" />}<col className="w-24 2xl:w-28" /><col className="w-10 2xl:w-11" />
               </colgroup>
               <thead className="sticky top-0 bg-muted/80 text-xs text-muted-foreground backdrop-blur">
-                <tr><th className="w-8 p-2 text-left">#</th><th className="p-2 text-left">Medicine</th><th className="p-2 text-left">Unit</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Rate</th>{canDiscount && <th className="p-2 text-right">Disc %</th>}<th className="p-2 text-right">Amount</th><th className="w-8" /></tr>
+                <tr><th className="p-2 text-left">#</th><th className="p-2 text-left">Medicine</th><th className="p-2 text-left">Unit</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Rate</th>{canDiscount && <th className="p-2 text-right">Disc %</th>}<th className="p-2 text-right">Amount</th><th className="w-8" /></tr>
               </thead>
               <tbody>
                 {lines.map((l, i) => {
@@ -533,8 +534,8 @@ export function PosPage() {
                     <tr key={l.key} onClick={() => setSelected(i)} className={cn('border-t align-top', i === selected && 'bg-accent/10', short && 'bg-destructive/5')}>
                       <td className="p-2 text-muted-foreground">{i + 1}</td>
                       <td className="p-2">
-                        <div className="font-medium">{l.product.name} {l.product.is_prescription && <StatusBadge status="Rx" variant="outline" />}</div>
-                        <div className="text-xs text-muted-foreground">
+                        <div className="font-medium break-words">{l.product.name} {l.product.is_prescription && <StatusBadge status="Rx" variant="outline" />}</div>
+                        <div className="text-xs text-muted-foreground break-words">
                           {l.product.rack && <span className="mr-1 rounded bg-muted px-1 font-medium text-foreground"><MapPin className="inline size-3" /> {l.product.rack}</span>}{l.product.manufacturer}
                           {lq?.batch && <> · {l.batch ? 'scanned' : 'batch'} {lq.batch.batch_no || '—'} <ExpiryText date={lq.batch.expiry_date} /></>}
                         </div>
@@ -552,13 +553,13 @@ export function PosPage() {
                           {l.product.units.map((u) => <NativeSelectOption key={u.id} value={String(u.id)}>{u.name}{u.multiplier > 1 ? ` ×${u.multiplier}` : ''}</NativeSelectOption>)}
                         </NativeSelect>
                       </td>
-                      <td className="p-2 text-right"><Input className="h-8 w-16 text-right" inputMode="numeric" value={l.quantity} onFocus={(e) => e.target.select()}
+                      <td className="p-2 text-right"><Input className="h-8 w-12 text-right 2xl:w-16" inputMode="numeric" value={l.quantity} onFocus={(e) => e.target.select()}
                         onChange={(e) => { const n = parseInt(e.target.value, 10); setLines((ls) => ls.map((x, j) => (j === i ? { ...x, quantity: Number.isNaN(n) || n < 1 ? 1 : Math.min(n, 100000) } : x))); }} /></td>
                       <td className="p-2 pt-3.5 text-right tabular-nums">{lq ? formatPKR(lq.unit_price) : '…'}</td>
                       {canDiscount && <td className="p-2 text-right">{l.product.is_discountable === false
                         ? <span className="block pt-1.5 text-xs text-muted-foreground" title="This product is never discounted">No disc.</span>
                         : <>
-                          <Input className={cn('h-8 w-14 text-right', lq?.needs_approval && 'border-amber-500 ring-1 ring-amber-500/40')} inputMode="decimal" value={l.discount} placeholder="0" onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, discount: e.target.value } : x)))} />
+                          <Input className={cn('h-8 w-12 text-right 2xl:w-14', lq?.needs_approval && 'border-amber-500 ring-1 ring-amber-500/40')} inputMode="decimal" value={l.discount} placeholder="0" onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, discount: e.target.value } : x)))} />
                           {/* With a bill discount the line's real % is its own % plus its share of the bill discount. */}
                           {lq && lq.bill_discount > 0 && <span className="mt-0.5 block text-xs font-medium text-emerald-700 dark:text-emerald-400" title="This line's own % plus its share of the bill discount">= {lq.effective_percent}%</span>}
                         </>}</td>}
@@ -574,7 +575,7 @@ export function PosPage() {
       </div>
 
       {/* Customer, totals, payment */}
-      <div className="flex w-full flex-col gap-3 lg:w-96">
+      <div className="flex w-full flex-col gap-3 lg:w-80 2xl:w-96">
         <div className="space-y-2 rounded-xl border bg-card p-3 text-sm">
           {customer ? (
             <div className="space-y-1">

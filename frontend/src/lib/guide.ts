@@ -12,6 +12,7 @@ export type GuideBlock =
   | { tip: string }
   | { warn: string }
   | { img: string; caption: string }
+  | { video: string; caption: string }
   | { keys: [string, string][] };
 
 export interface GuideTopic { title: string; blocks: GuideBlock[] }
@@ -27,6 +28,21 @@ export interface GuideSection {
   permission: string[];
   topics: GuideTopic[];
 }
+
+/**
+ * A short video of the job being done (`public/guide/videos/`, recorded from the real app by
+ * frontend/scripts/guide-videos — record again when its screens change).
+ */
+const clip = (name: string, caption: string): GuideBlock => ({ video: `/guide/videos/${name}.mp4`, caption });
+
+/** The videos, in the order to watch them: shown together at the top of the guide. */
+export const GUIDE_VIDEOS: { video: string; title: string; caption: string }[] = [
+  { video: '/guide/videos/sale.mp4', title: 'Making a sale', caption: 'Scan or search, choose the pack, take the cash, pay.' },
+  { video: '/guide/videos/return.mp4', title: 'Taking items back', caption: 'The cashier asks, a manager approves, then the refund.' },
+  { video: '/guide/videos/closing.mp4', title: 'Closing a shift', caption: 'Count the drawer note by note and check the card machine.' },
+  { video: '/guide/videos/receiving.mp4', title: 'Receiving goods', caption: 'Enter the supplier’s delivery and post it into stock.' },
+  { video: '/guide/videos/dayend.mp4', title: 'Day end', caption: 'The whole day on one page before closing the shop.' },
+];
 
 /** A screenshot from `public/guide/`. */
 const shot = (name: string, caption: string): GuideBlock => ({ img: `/guide/${name}.webp`, caption });
@@ -184,6 +200,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: 'Enter a delivery',
         blocks: [
+          clip('receiving', 'Video: receiving goods'),
           shot('goods-received', 'Goods received: every delivery, its invoice and status'),
           shot('grn', 'A GRN: each line’s batch, expiry, quantity, free quantity, rate and MRP'),
           { steps: [
@@ -256,6 +273,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: 'Ring up a bill',
         blocks: [
+          clip('sale', 'Video: making a sale'),
           shot('pos', 'The till: items on the left, total and payment on the right'),
           { steps: [
             'Open Sell → POS. The cursor is already in the search box.',
@@ -323,6 +341,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: 'Take items back',
         blocks: [
+          clip('return', 'Video: taking items back — ask, approve, refund'),
           shot('sale-detail', 'An open bill, with Reprint and Return items'),
           { steps: [
             'Open the bill and press Return items.',
@@ -447,6 +466,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: 'Count and close a drawer',
         blocks: [
+          clip('closing', 'Video: closing a shift'),
           shot('cash-closing', 'Cash closing: each cashier’s takings and the cash expected'),
           { steps: [
             'At the end of each shift open Sell → Cash closing.',
@@ -463,6 +483,7 @@ export const GUIDE: GuideSection[] = [
       {
         title: 'Day end',
         blocks: [
+          clip('dayend', 'Video: day end'),
           shot('day-end', 'Day end: the whole day on one page — sales, takings, drawers, purchasing'),
           { p: 'Sell → Day end shows the day: sales, takings by method, each drawer, purchasing and stock corrections, and anything still open. Use the arrows for an earlier day. Export to print or share.' },
         ],

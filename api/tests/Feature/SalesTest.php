@@ -400,6 +400,33 @@ class SalesTest extends TestCase
         $this->assertSame(3, $this->getJson('/api/v1/return-requests', $asCashier)->json('total'));
     }
 
+    public function test_counter_staff_see_three_days_of_sales_and_reach_older_bills_by_receipt_number(): void
+    {
+        $cashier = $this->makeUser(['cashier'], ['BR1']);
+        $asCashier = $this->bearer($cashier['token'], $this->branches['BR1']);
+        $recent = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]], [], $asCashier)->json();
+        $old = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]], [], $asCashier)->json();
+        Sale::whereKey($recent['id'])->update(['created_at' => now()->subDays(2)]);
+        Sale::whereKey($old['id'])->update(['created_at' => now()->subDays(3)]);
+
+        // Their list and day view stop at the day before yesterday.
+        $this->assertSame([$recent['number']], collect($this->getJson('/api/v1/sales?from='.today()->subDays(10)->toDateString(), $asCashier)->json('data'))->pluck('number')->all());
+        $this->getJson('/api/v1/sales/day?date='.today()->subDays(2)->toDateString(), $asCashier)->assertOk();
+        $this->assertStringContainsString('receipt number', $this->getJson('/api/v1/sales/day?date='.today()->subDays(3)->toDateString(), $asCashier)->assertStatus(422)->json('message'));
+        $this->getJson("/api/v1/sales/{$recent['id']}", $asCashier)->assertOk();
+        $this->getJson("/api/v1/sales/{$old['id']}", $asCashier)->assertForbidden();
+
+        // By receipt number they open any bill of the branch, and ask for a return on it.
+        $found = $this->getJson('/api/v1/sales/find?number='.$old['number'], $asCashier)->assertOk()->json();
+        $this->postJson("/api/v1/sales/{$old['id']}/return-requests", ['reason' => 'Expired at home', 'items' => [['sale_item_id' => $found['lines'][0]['id'], 'base_qty' => 10]]], $asCashier)->assertCreated();
+        $byAdmin = $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]])->json('number');
+        $this->getJson('/api/v1/sales/find?number='.$byAdmin, $asCashier)->assertOk();
+
+        // Managers see every day.
+        $this->getJson("/api/v1/sales/{$old['id']}", $this->br1())->assertOk();
+        $this->assertCount(3, $this->getJson('/api/v1/sales?from='.today()->subDays(10)->toDateString(), $this->br1())->json('data'));
+    }
+
     public function test_stock_movement_report_adds_up(): void
     {
         $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 2]])->assertCreated();
