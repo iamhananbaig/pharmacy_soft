@@ -284,7 +284,6 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/supplier-payments/invoices/preview', [SupplierPayablesController::class, 'previewPayment'])->middleware('permission:accounts:post');
         Route::post('/supplier-payments/invoices', [SupplierPayablesController::class, 'pay'])->middleware('permission:accounts:post');
         Route::get('/supplier-advances', [SupplierPayablesController::class, 'advances'])->middleware('permission:accounts:view');
-        Route::post('/supplier-advances/preview', [SupplierPayablesController::class, 'previewAdvance'])->middleware('permission:accounts:post');
         Route::post('/supplier-advances', [SupplierPayablesController::class, 'storeAdvance'])->middleware('permission:accounts:post');
         // Expenses recorded first, paid later (the accountant)
         Route::get('/expense-bills', [ExpenseController::class, 'bills'])->middleware('permission:accounts:view');

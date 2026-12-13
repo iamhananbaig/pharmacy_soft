@@ -145,7 +145,7 @@ class SupplierPayablesController extends Controller
 
     // ── Advances (branch) ──────────────────────────────────────────────────────────────
 
-    /** `?supplier_id` → `[{ id, number, advance_date, supplier, purchase_order, amount, paid, tax_withheld, used, left, method, reference, voided_at }]`, newest first. */
+    /** `?supplier_id` →  `[{ id, number, advance_date, supplier, purchase_order, amount, used, left, method, reference, voided_at }]`, newest first. */
     public function advances(Request $request): array
     {
         $branch = $this->branch($request);
@@ -158,13 +158,13 @@ class SupplierPayablesController extends Controller
             'id' => $a->id, 'number' => $a->number, 'advance_date' => $a->advance_date->toDateString(),
             'supplier' => ['id' => $a->supplier_id, 'name' => $a->supplier?->name],
             'purchase_order' => $a->purchaseOrder ? ['id' => $a->purchaseOrder->id, 'number' => $a->purchaseOrder->number] : null,
-            'amount' => $a->amount, 'paid' => $a->paid, 'tax_withheld' => $a->tax_withheld, 'used' => $used[$a->id] ?? 0,
+            'amount' => $a->amount, 'used' => $used[$a->id] ?? 0,
             'left' => $a->voided_at ? 0 : $a->amount - ($used[$a->id] ?? 0), 'method' => $a->method, 'reference' => $a->reference,
             'voided_at' => $a->voided_at, 'void_reason' => $a->void_reason,
         ])->all();
     }
 
-    /** `{ supplier_id, purchase_order_id?, advance_date, amount (gross), method, account_id?, reference?, notes?, adjustments? (withholding rows only) }` → 201 */
+    /** `{ supplier_id, purchase_order_id?, advance_date, amount (net — no tax at the advance), method, account_id?, reference?, notes? }` → 201 */
     public function storeAdvance(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -176,11 +176,10 @@ class SupplierPayablesController extends Controller
             'account_id' => ['nullable', 'integer'],
             'reference' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
-            ...self::adjustmentRules(),
         ]);
         $a = $this->payables->createAdvance($this->branch($request), $data);
 
-        return response()->json(['id' => $a->id, 'number' => $a->number, 'amount' => $a->amount, 'paid' => $a->paid, 'tax_withheld' => $a->tax_withheld], 201);
+        return response()->json(['id' => $a->id, 'number' => $a->number, 'amount' => $a->amount], 201);
     }
 
     public function voidAdvance(Request $request, SupplierAdvance $advance): array
@@ -208,18 +207,6 @@ class SupplierPayablesController extends Controller
             'adjustments.*.direction' => ['nullable', Rule::in(['reduce', 'add'])],
             'adjustments.*.reason' => ['nullable', 'string', 'max:255'],
         ];
-    }
-
-    /** An advance's tax withheld as it would be: `{ supplier_id, advance_date, amount, adjustments }` → `{ adjustments, withheld, paid }`. */
-    public function previewAdvance(Request $request): array
-    {
-        $data = $request->validate(['supplier_id' => ['required', 'integer', 'exists:suppliers,id'], 'advance_date' => ['required', 'date_format:Y-m-d'],
-            'amount' => ['required', 'integer', 'min:0'], ...self::adjustmentRules()]);
-        $supplier = Supplier::findOrFail($data['supplier_id']);
-        $adj = PaymentAdjustments::build(['advance' => ['label' => 'advance', 'paid' => (int) $data['amount'], 'sales_tax' => 0]], $data['adjustments'] ?? [],
-            ['entity_type' => $supplier->entity_type, 'income_tax_filer' => $supplier->income_tax_filer, 'sales_tax_filer' => $supplier->sales_tax_filer], $data['advance_date']);
-
-        return ['adjustments' => PaymentAdjustments::record($adj['rows']), 'withheld' => $adj['withheld'], 'paid' => (int) $data['amount'] - $adj['withheld']];
     }
 
     /** The voucher a payment against invoices would post (live preview; nothing saved). Same body as `pay`. */

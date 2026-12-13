@@ -96,14 +96,13 @@ export function SupplierLedgerPage() {
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Advances</h3>
           <Table>
-            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Advance</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Tax withheld</TableHead><TableHead className="text-right">Used</TableHead><TableHead className="text-right">Left</TableHead>{isAccountant && <TableHead className="w-16" />}</TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Advance</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Used</TableHead><TableHead className="text-right">Left</TableHead>{isAccountant && <TableHead className="w-16" />}</TableRow></TableHeader>
             <TableBody>
               {advances.filter((a) => !a.voided_at).map((a) => (
                 <TableRow key={a.id}>
                   <TableCell className="whitespace-nowrap text-sm">{formatDate(a.advance_date)}</TableCell>
                   <TableCell className="text-sm"><div className="font-medium">{a.number}</div><div className="text-xs text-muted-foreground">{a.purchase_order ? `against ${a.purchase_order.number}` : 'general'}{a.reference ? ` · ${a.reference}` : ''}</div></TableCell>
                   <TableCell className="money text-right tabular-nums">{formatPKR(a.amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{a.tax_withheld ? formatPKR(a.tax_withheld) : '—'}</TableCell>
                   <TableCell className="text-right tabular-nums">{a.used ? formatPKR(a.used) : '—'}</TableCell>
                   <TableCell className="money text-right font-medium tabular-nums">{formatPKR(a.left)}</TableCell>
                   {isAccountant && <TableCell>{a.used === 0 && <Button variant="ghost" size="sm" onClick={() => void voidAdvance(a)}>Void</Button>}</TableCell>}

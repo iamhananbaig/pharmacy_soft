@@ -341,7 +341,7 @@ class Bookkeeper
             ->map(fn (WithholdingDeduction $d) => [$d->tax->account, 0, $d->amount])->all();
     }
 
-    /** Paid ahead of the bills: Advances to suppliers (the gross) against the bank / cash and the tax withheld. */
+    /** Paid ahead of the bills (net, no tax): Advances to suppliers against the bank / cash. */
     public function supplierAdvance(SupplierAdvance $a): ?JournalEntry
     {
         return $this->post($a->branch_id, $a->advance_date->toDateString(), 'supplier-advance', "Advance {$a->number}".($a->purchase_order_id ? ' against '.PurchaseOrder::whereKey($a->purchase_order_id)->value('number') : ''),
@@ -357,7 +357,7 @@ class Bookkeeper
     {
         $from = $a->account_id ? Account::findOrFail($a->account_id) : ChartOfAccounts::cashFor(Branch::findOrFail($a->branch_id));
 
-        return [[ChartOfAccounts::system('supplier_advances'), $a->amount, 0], [$from, 0, $a->paid], ...$this->taxLines('SupplierAdvance', $a->id)];
+        return self::signed(ChartOfAccounts::system('supplier_advances'), $from, $a->amount);
     }
 
     /**

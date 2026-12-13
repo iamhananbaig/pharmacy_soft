@@ -24,7 +24,7 @@ export interface Payables {
 export interface SupplierAdvance {
   id: number; number: string; advance_date: string; supplier: { id: number; name: string };
   purchase_order: { id: number; number: string } | null;
-  amount: number; paid: number; tax_withheld: number; used: number; left: number;
+  amount: number; used: number; left: number;
   method: string; reference: string | null; voided_at: string | null; void_reason: string | null;
 }
 

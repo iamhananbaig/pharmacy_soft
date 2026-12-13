@@ -106,42 +106,35 @@ class SupplierPayablesTest extends TestCase
         $this->postJson('/api/v1/supplier-invoices', [...$invoice, 'invoice_no' => 'INV-78', 'difference_reason' => 'x x x'], $this->br1())->assertStatus(422); // one invoice per GRN
         $this->postJson("/api/v1/grns/{$grn}/reverse", ['reason' => 'Wrong'], $this->br1())->assertStatus(422); // invoiced
 
-        // Advance of Rs 2,000 to a non-filer: 2% then (rate changed 5 days ago) 3% of it withheld.
+        // Advances are paid net — no tax at the advance. A wrong one is voided.
         $this->putJson("/api/v1/suppliers/{$this->supplierId}", ['income_tax_filer' => false], $this->admin())->assertOk();
         $old = $this->postJson('/api/v1/supplier-advances', ['supplier_id' => $this->supplierId, 'advance_date' => today()->subDays(10)->toDateString(),
-            'amount' => 100000, 'method' => 'bank', 'account_id' => $this->bank,
-            'adjustments' => [['type' => 'withholding', 'rate_id' => $this->oldRate, 'mode' => 'percent']],
-        ], $this->br1())->assertCreated()->json();
-        $this->assertSame(2000, $old['tax_withheld']); // the accountant picked the old rate
-        // Switched off: no longer offered or usable.
-        $this->putJson("/api/v1/withholding-taxes/{$this->incomeId}/rates/{$this->oldRate}", ['is_active' => false], $this->admin())->assertOk();
-        $this->assertNotContains($this->oldRate, array_column($this->getJson('/api/v1/withholding-rates?date='.today()->toDateString(), $this->admin())->json('rates'), 'id'));
-        $this->deleteJson("/api/v1/withholding-taxes/{$this->incomeId}/rates/{$this->oldRate}", [], $this->admin())->assertStatus(422); // tax was withheld at it
+            'amount' => 100000, 'method' => 'bank', 'account_id' => $this->bank], $this->br1())->assertCreated()->json();
         $adv = $this->postJson('/api/v1/supplier-advances', ['supplier_id' => $this->supplierId, 'advance_date' => today()->toDateString(),
-            'amount' => 200000, 'method' => 'bank', 'account_id' => $this->bank,
-            'adjustments' => [['type' => 'withholding', 'rate_id' => $this->rateOf(today()->toDateString())['id'], 'mode' => 'percent']]], $this->br1())->assertCreated()->json();
-        $this->assertSame(6000, $adv['tax_withheld']);
-        $this->assertSame(194000, $adv['paid']);
+            'amount' => 300000, 'method' => 'bank', 'account_id' => $this->bank], $this->br1())->assertCreated()->json();
+        $this->assertSame(300000, $adv['amount']);
+        $this->assertSame(0, $this->balance('wht_income'));
         $this->postJson("/api/v1/supplier-advances/{$old['id']}/void", ['reason' => 'Paid twice'], $this->br1())->assertOk();
 
-        // Pay half the invoice (Rs 5,002.50): Rs 2,000 from the advance; income tax 3% on the rest; sales tax withheld (non-filer for
-        // income tax only — sales tax filer) 20% of half the invoice's sales tax.
+        // The old rate, switched off: no longer offered or usable.
+        $this->putJson("/api/v1/withholding-taxes/{$this->incomeId}/rates/{$this->oldRate}", ['is_active' => false], $this->admin())->assertOk();
+        $this->assertNotContains($this->oldRate, array_column($this->getJson('/api/v1/withholding-rates?date='.today()->toDateString(), $this->admin())->json('rates'), 'id'));
+
+        // Pay half the invoice (Rs 5,002.50). Tax on the whole of it: income tax 3% (non-filer) of 5,002.50; sales tax withheld 20% of
+        // half the invoice's sales tax. Then Rs 2,000 of the Rs 3,000 advance is adjusted (part of it); the rest is paid from the bank.
         $open = $this->getJson("/api/v1/suppliers/{$this->supplierId}/payables", $this->br1())->assertOk()->json();
         $this->assertSame(1000500, $open['invoices'][0]['due']);
-        $this->assertSame([200000], array_column($open['advances'], 'left'));
-        // The suggested rates: income tax (non-filer, today's) and sales tax withheld. Income tax is on what is paid of the
-        // invoice (advances were taxed when paid, so the accountant works it out on the cash part: typed as an amount here).
+        $this->assertSame([[300000, 300000]], array_map(fn ($a) => [$a['amount'], $a['left']], $open['advances']));
         $rows = $this->taxRows(today()->toDateString());
         $this->assertCount(2, $rows);
-        $income = (int) round(300250 * 3 / 100);
+        $income = (int) round(500250 * 3 / 100);
         $sales = (int) round(75000 * 20 / 100);
-        $rows = array_map(fn ($r) => $r['rate_id'] === $this->rateOf(today()->toDateString())['id'] ? [...$r, 'mode' => 'amount', 'amount' => $income] : $r, $rows);
         $body = ['supplier_id' => $this->supplierId, 'payment_date' => today()->toDateString(), 'method' => 'bank', 'account_id' => $this->bank,
             'invoices' => [['id' => $inv['id'], 'amount' => 500250]], 'advances' => [['id' => $adv['id'], 'amount' => 200000]],
             'adjustments' => [...$rows, ['type' => 'discount', 'mode' => 'amount', 'amount' => 1000], ['type' => 'advance_tax', 'mode' => 'amount', 'amount' => 500]]];
         $preview = $this->postJson('/api/v1/supplier-payments/invoices/preview', $body, $this->br1())->assertOk()->json();
         $pay = $this->postJson('/api/v1/supplier-payments/invoices', $body, $this->br1())->assertCreated()->json();
-        $cash = 300250 - $income - $sales - 1000 + 500;
+        $cash = 500250 - 200000 - $income - $sales - 1000 + 500;
         $this->assertSame([500250, 200000, $income + $sales, $cash], [$pay['settled'], $pay['advance_adjusted'], $pay['tax_withheld'], $pay['amount']]);
         $this->assertSame($cash, $preview['amount']);
         // The posted voucher is the preview.
@@ -152,8 +145,8 @@ class SupplierPayablesTest extends TestCase
 
         // The supplier is owed what's left; advances are used up; withheld tax waits for deposit.
         $this->assertSame(1000500 - 500250, $this->getJson("/api/v1/suppliers/{$this->supplierId}/payables", $this->br1())->json('balance'));
-        $this->assertSame(0, $this->balance('supplier_advances'));
-        $this->assertSame($income + 6000, $this->balance('wht_income'));
+        $this->assertSame(100000, $this->balance('supplier_advances')); // Rs 1,000 of the advance is left
+        $this->assertSame($income, $this->balance('wht_income'));
         $this->assertSame($sales, $this->balance('wht_sales'));
         $this->assertStringContainsString('invoice INV-77 (', $entry->memo);
         $check = collect($this->getJson('/api/v1/accounts/books-check', $this->admin())->json('rows'))->keyBy('key');
@@ -174,7 +167,7 @@ class SupplierPayablesTest extends TestCase
 
         // Deposit the income tax withheld; then the payment can't be voided until the deposit is.
         $rows = $this->getJson('/api/v1/withholding/deductions?deposited=0&withholding_tax_id='.$incomeId, $this->admin())->assertOk()->json('rows');
-        $this->assertCount(2, $rows); // the advance and the payment (the voided advance's is gone)
+        $this->assertCount(1, $rows); // the payment's
         $this->assertSame(['153(1)(a)', '64060001'], [$rows[0]['section'], $rows[0]['tax_code']]);
         $dep = $this->postJson('/api/v1/withholding/deposits', ['withholding_tax_id' => $incomeId, 'deposit_date' => today()->toDateString(), 'cpr_no' => 'CPR-123',
             'account_id' => $this->bank, 'deduction_ids' => array_column($rows, 'id')], $this->admin())->assertCreated()->json();
@@ -186,9 +179,9 @@ class SupplierPayablesTest extends TestCase
         // Voided: the whole invoice is due again and the advance is back.
         $open = $this->getJson("/api/v1/suppliers/{$this->supplierId}/payables", $this->br1())->json();
         $this->assertSame(1000500, $open['invoices'][0]['due']);
-        $this->assertSame([200000], array_column($open['advances'], 'left'));
+        $this->assertSame([300000], array_column($open['advances'], 'left'));
         $this->assertSame(1000500, $open['balance']);
-        $this->assertSame(200000, $this->balance('supplier_advances'));
+        $this->assertSame(300000, $this->balance('supplier_advances'));
 
         // The rate suggested: today's income tax rate, with its section and code.
         $r = $this->rateOf(today()->toDateString());

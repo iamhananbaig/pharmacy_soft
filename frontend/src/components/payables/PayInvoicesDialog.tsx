@@ -121,10 +121,10 @@ export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open
 
             {advances.length > 0 && (
               <section className="space-y-1">
-                <div className="text-sm font-medium">Adjust advances</div>
+                <div className="text-sm font-medium">Advances issued to this supplier</div>
                 {advances.map((a) => (
                   <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                    <span className="min-w-48 flex-1">{a.number} · {formatDate(a.advance_date)}<span className="block text-xs text-muted-foreground">{a.purchase_order ? `against ${a.purchase_order.number}${orders.has(a.purchase_order.id) ? ' (this delivery’s order)' : ''}` : 'general advance'} · {formatPKR(a.left)} left</span></span>
+                    <span className="min-w-48 flex-1">Advance <b>{a.number}</b> issued {formatDate(a.advance_date)} · {formatPKR(a.amount)}<span className="block text-xs text-muted-foreground">{a.purchase_order ? `against ${a.purchase_order.number}${orders.has(a.purchase_order.id) ? ' (this delivery’s order)' : ''}` : 'general advance'}{a.amount !== a.left ? ` · ${formatPKR(a.amount - a.left)} already used` : ''} · <b>{formatPKR(a.left)} left</b> — adjust all or part</span></span>
                     <Button type="button" variant="ghost" size="sm" onClick={() => setUse({ ...use, [a.id]: String(Math.min(a.left, Math.max(0, body.invoices.reduce((s, x) => s + x.amount, 0) + body.on_account)) / 100) })}>Use</Button>
                     <Input className="w-32 text-right" inputMode="decimal" placeholder="0" value={use[a.id] ?? ''} onChange={(e) => setUse({ ...use, [a.id]: e.target.value })} aria-label={`Use of ${a.number}`} />
                   </div>

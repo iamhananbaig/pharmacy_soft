@@ -333,8 +333,6 @@ function Rates({ taxes, canManage, reload }: { taxes: WithholdingTax[]; canManag
   return (
     <div className="space-y-4">
       {taxes.map((t) => {
-        // The newest rate switched on for each entity type (the one suggested when paying).
-        const current = new Set(ENTITIES.map((e) => t.rates.find((r) => r.is_active && (!r.entities.length || r.entities.includes(e)))?.id).filter(Boolean));
         return (
           <section key={t.id} className="space-y-3 rounded-xl border bg-card p-4">
             <div>
@@ -349,8 +347,8 @@ function Rates({ taxes, canManage, reload }: { taxes: WithholdingTax[]; canManag
                 </TableRow></TableHeader>
                 <TableBody>
                   {t.rates.map((r) => (
-                    <TableRow key={r.id} className={cn(!current.has(r.id) && 'text-muted-foreground', !r.is_active && 'opacity-60')}>
-                      <TableCell className="whitespace-nowrap">{r.section ?? '—'}{current.has(r.id) && <StatusBadge status="Active" className="ml-2" />}</TableCell>
+                    <TableRow key={r.id} className={cn(!r.is_active && 'text-muted-foreground opacity-60')}>
+                      <TableCell className="whitespace-nowrap">{r.section ?? '—'}</TableCell>
                       <TableCell>{r.tax_code ?? '—'}</TableCell>
                       <TableCell className="max-w-56 truncate" title={r.description ?? ''}>{r.description ?? ''}</TableCell>
                       <TableCell>{r.entities.length ? r.entities.map((e) => ENTITY_LABEL[e]).join(', ') : 'All'}</TableCell>

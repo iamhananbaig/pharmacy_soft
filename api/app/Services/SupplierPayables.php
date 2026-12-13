@@ -206,7 +206,7 @@ class SupplierPayables
 
     // ── Advances ───────────────────────────────────────────────────────────────────────
 
-    /** `{ supplier_id, purchase_order_id?, advance_date, amount (gross), method, account_id?, reference?, notes?, taxes? }` */
+    /** `{ supplier_id, purchase_order_id?, advance_date, amount (paid out, net), method, account_id?, reference?, notes? }` */
     public function createAdvance(Branch $branch, array $data): SupplierAdvance
     {
         $supplier = Supplier::findOrFail($data['supplier_id']);
@@ -221,30 +221,16 @@ class SupplierPayables
             }
         }
         $accountId = PaymentAccounts::account($data['account_id'] ?? null, $data['method'], $date, true);
-        foreach ($data['adjustments'] ?? [] as $r) {
-            if (($r['type'] ?? null) !== 'withholding') {
-                throw new BusinessRuleException('An advance takes tax withheld only.');
-            }
-        }
-        $adj = PaymentAdjustments::build(['advance' => ['label' => 'advance', 'paid' => (int) $data['amount'], 'sales_tax' => 0]], $data['adjustments'] ?? [], [
-            'entity_type' => $supplier->entity_type, 'income_tax_filer' => $supplier->income_tax_filer, 'sales_tax_filer' => $supplier->sales_tax_filer,
-        ], $date);
-        $tax = $adj['withheld'];
 
-        return DB::transaction(function () use ($branch, $data, $supplier, $date, $accountId, $adj, $tax) {
+        return DB::transaction(function () use ($branch, $data, $supplier, $date, $accountId) {
             $advance = SupplierAdvance::create([
                 'branch_id' => $branch->id, 'supplier_id' => $supplier->id, 'purchase_order_id' => $data['purchase_order_id'] ?? null,
                 'number' => Sequence::document('ADV', $branch), 'advance_date' => $date, 'amount' => (int) $data['amount'],
-                'paid' => (int) $data['amount'] - $tax, 'tax_withheld' => $tax, 'method' => $data['method'], 'account_id' => $accountId,
-                'reference' => $data['reference'] ?? null, 'notes' => $data['notes'] ?? null, 'created_by' => auth()->id(),
+                'method' => $data['method'], 'account_id' => $accountId, 'reference' => $data['reference'] ?? null, 'notes' => $data['notes'] ?? null,
+                'created_by' => auth()->id(),
             ]);
-            foreach ($adj['deductions'] as $d) {
-                WithholdingDeduction::create([...$d, 'branch_id' => $branch->id, 'supplier_id' => $supplier->id, 'source_type' => 'SupplierAdvance',
-                    'source_id' => $advance->id, 'deduction_date' => $date]);
-            }
             $this->books->supplierAdvance($advance);
-            Activity::log('supplier.advance', "Advance {$advance->number} to {$supplier->name}: Rs ".number_format($advance->amount / 100, 2)
-                .($tax ? ' (tax withheld Rs '.number_format($tax / 100, 2).')' : ''), $advance);
+            Activity::log('supplier.advance', "Advance {$advance->number} to {$supplier->name}: Rs ".number_format($advance->amount / 100, 2), $advance);
 
             return $advance;
         });
@@ -260,7 +246,6 @@ class SupplierPayables
             if ($this->usedOf([$advance->id])[$advance->id] ?? 0) {
                 throw new BusinessRuleException('Part of this advance was used in a payment — void that payment first.');
             }
-            $this->voidDeductions('SupplierAdvance', $advance->id);
             $advance->update(['voided_at' => now(), 'voided_by' => auth()->id(), 'void_reason' => $reason]);
             $this->books->supplierAdvanceVoid($advance);
             Activity::log('supplier.advance-voided', "Voided advance {$advance->number}: {$reason}", $advance);
