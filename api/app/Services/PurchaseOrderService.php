@@ -299,6 +299,9 @@ class PurchaseOrderService
         if (! $supplier || ! $supplier->is_active) {
             throw new BusinessRuleException('Supplier not found or inactive.');
         }
+        if (! $supplier->for_goods) {
+            throw new BusinessRuleException("{$supplier->name} is set up for expenses only, not goods.");
+        }
 
         return $supplier;
     }

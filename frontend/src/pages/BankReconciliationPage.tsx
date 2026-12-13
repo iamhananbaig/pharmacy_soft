@@ -65,7 +65,9 @@ export function BankReconciliationPage() {
 
   const tickedLines = (data?.open ?? []).filter((l) => ticked.has(l.id));
   const tickedNet = tickedLines.reduce((s, l) => s + l.debit - l.credit, 0);
-  const clearedNow = (data?.cleared_balance ?? 0) + tickedNet;
+  // Ticked entries count only if they clear by the statement date — cleared later, they aren't on this statement.
+  const tickedCounts = clearedOn <= asOf;
+  const clearedNow = (data?.cleared_balance ?? 0) + (tickedCounts ? tickedNet : 0);
   const statementPaisa = statement.trim() === '' ? null : toPaisa(statement);
   const diff = statementPaisa === null ? null : statementPaisa - clearedNow;
   const tooEarly = tickedLines.some((l) => l.date > clearedOn);
@@ -163,7 +165,7 @@ export function BankReconciliationPage() {
                 ['Balance as per books', data.book_balance, ''],
                 ['Deposits not in the bank yet', data.deposits_in_transit, ''],
                 ['Payments not presented yet', data.payments_not_presented, ''],
-                ['Cleared balance' + (ticked.size ? ' (with ticked)' : ''), clearedNow, ''],
+                ['Cleared balance' + (ticked.size && tickedCounts ? ' (with ticked)' : ''), clearedNow, ''],
                 ['Difference with statement', diff, diff === null ? '' : diff === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive'],
               ].map(([label, value, tone]) => (
                 <div key={label as string} className="rounded-xl border bg-card p-3">
@@ -211,6 +213,7 @@ export function BankReconciliationPage() {
               </div>
             )}
             {tooEarly && <p className="text-sm text-destructive">The cleared date is before a ticked entry’s date.</p>}
+            {ticked.size > 0 && !tickedCounts && <p className="text-sm text-amber-700 dark:text-amber-400">Cleared after the statement date — these won’t count on this statement.</p>}
           </section>
 
           {data && data.cleared.length > 0 && (

@@ -36,8 +36,15 @@ class SaleReturnService
             return ['return' => $existing, 'replayed' => true];
         }
 
-        $return = DB::transaction(function () use ($sale, $branch, $user, $data) {
+        $replayed = false;
+        $return = DB::transaction(function () use ($sale, $branch, $user, $data, &$replayed) {
             $sale = Sale::whereKey($sale->id)->lockForUpdate()->firstOrFail();
+            // Checked again under the sale's lock: a retry that overlapped the first request finds its result here.
+            if (! empty($data['client_ref']) && ($existing = SaleReturn::where('branch_id', $branch->id)->where('client_ref', $data['client_ref'])->first())) {
+                $replayed = true;
+
+                return $existing;
+            }
             if ($sale->voided_at) {
                 throw new BusinessRuleException("{$sale->number} was voided — nothing to return.");
             }
@@ -79,10 +86,10 @@ class SaleReturnService
             ]);
             $total = 0;
             foreach ($plan as [$item, $qty]) {
+                // Its share of the line, worked out on everything returned of it so far: parts add up to the line
+                // exactly and never pass it (rounding each part on its own could).
                 $refunded = (int) SaleReturnItem::where('sale_item_id', $item->id)->sum('amount');
-                $amount = $qty === $item->base_qty - $item->returned_qty
-                    ? $item->total - $refunded // the rest of the line: exactly what is left of it
-                    : (int) round($item->total * $qty / $item->base_qty);
+                $amount = max(0, (int) round($item->total * ($item->returned_qty + $qty) / $item->base_qty) - $refunded);
                 $left = $qty;
                 foreach ($item->batches->sortByDesc('id') as $sib) {
                     /** @var SaleItemBatch $sib */
@@ -101,8 +108,14 @@ class SaleReturnService
                 $return->items()->create(['sale_item_id' => $item->id, 'base_qty' => $qty, 'amount' => $amount]);
                 $total += $amount;
             }
-            // Cash goes back in whole rupees, like the bill was paid (no paisa in the drawer).
-            $rounding = $method === 'cash' && Setting::get('sales')['round_to_rupee'] ? (int) (round($total / 100) * 100 - $total) : 0;
+            // Cash goes back in whole rupees, like the bill was paid (no paisa in the drawer) — rounded on all the cash
+            // refunds of this sale together, so returning it in parts gives back the same as returning it at once.
+            $rounding = 0;
+            if ($method === 'cash' && Setting::get('sales')['round_to_rupee']) {
+                $before = SaleReturn::where('sale_id', $sale->id)->where('refund_method', 'cash')->whereKeyNot($return->id)
+                    ->selectRaw('COALESCE(SUM(total), 0) AS paid, COALESCE(SUM(total - rounding), 0) AS owed')->first();
+                $rounding = (int) (round(((int) $before->owed + $total) / 100) * 100 - (int) $before->paid - $total);
+            }
             $total += $rounding;
             $return->update(['total' => $total, 'rounding' => $rounding]);
             if ($method === 'credit' && $total > 0) {
@@ -113,6 +126,6 @@ class SaleReturnService
             return $return;
         });
 
-        return ['return' => $return, 'replayed' => false];
+        return ['return' => $return, 'replayed' => $replayed];
     }
 }

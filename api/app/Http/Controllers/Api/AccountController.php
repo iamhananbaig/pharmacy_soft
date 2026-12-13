@@ -8,6 +8,7 @@ use App\Http\Resources\AccountResource;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\JournalEntry;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Services\Bookkeeper;
 use App\Support\AccountsAccess;
@@ -99,6 +100,12 @@ class AccountController extends Controller
             }
             if ($account->is_group && $account->children()->where('is_active', true)->exists()) {
                 throw new BusinessRuleException('Deactivate the accounts inside this group first.');
+            }
+            // A party's payable ledger: its next expense would have nowhere to go.
+            $parties = Supplier::where('payable_account_id', $account->id)->orderBy('name')->pluck('name');
+            if ($parties->isNotEmpty()) {
+                throw new BusinessRuleException('It is the payable ledger of '.$parties->take(3)->implode(', ').($parties->count() > 3 ? ' and '.($parties->count() - 3).' more' : '')
+                    .'. Pick another ledger for '.($parties->count() > 1 ? 'them' : 'it').' in Expenses → Payees first.');
             }
             $t = Books::totals(null)->get($account->id);
             if ($t && $t->debit !== $t->credit) {

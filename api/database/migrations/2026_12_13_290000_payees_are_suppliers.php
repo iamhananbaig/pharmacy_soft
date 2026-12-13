@@ -29,9 +29,7 @@ return new class extends Migration
         }
         foreach (['expense_bills', 'expense_payments'] as $table) {
             Schema::table($table, fn (Blueprint $t) => $t->dropForeign(['payee_id']));
-            foreach ($map as $from => $to) {
-                DB::table($table)->where('payee_id', $from)->update(['payee_id' => $to]);
-            }
+            $this->remap($table, $map);
             Schema::table($table, fn (Blueprint $t) => $t->foreign('payee_id')->references('id')->on('suppliers')->restrictOnDelete());
         }
         foreach ($map as $from => $to) {
@@ -39,6 +37,16 @@ return new class extends Migration
         }
         Schema::table('withholding_deductions', fn (Blueprint $t) => $t->dropConstrainedForeignId('payee_id'));
         Schema::drop('payees');
+    }
+
+    /** Every row moved in one statement: one row by row could move a row twice when old and new ids overlap. */
+    private function remap(string $table, array $map): void
+    {
+        if (! $map) {
+            return;
+        }
+        $case = 'CASE payee_id '.implode(' ', array_map(fn ($from, $to) => 'WHEN '.(int) $from.' THEN '.(int) $to, array_keys($map), $map)).' END';
+        DB::table($table)->whereIn('payee_id', array_keys($map))->update(['payee_id' => DB::raw($case)]);
     }
 
     public function down(): void
@@ -64,9 +72,7 @@ return new class extends Migration
         }
         foreach (['expense_bills', 'expense_payments'] as $table) {
             Schema::table($table, fn (Blueprint $t) => $t->dropForeign(['payee_id']));
-            foreach ($map as $from => $to) {
-                DB::table($table)->where('payee_id', $from)->update(['payee_id' => $to]);
-            }
+            $this->remap($table, $map);
             Schema::table($table, fn (Blueprint $t) => $t->foreign('payee_id')->references('id')->on('payees')->restrictOnDelete());
         }
         Schema::table('withholding_deductions', fn (Blueprint $t) => $t->foreignId('payee_id')->nullable()->after('supplier_id')->constrained()->restrictOnDelete());

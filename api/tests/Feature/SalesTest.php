@@ -10,6 +10,7 @@ use App\Models\SaleDeal;
 use App\Models\SaleItem;
 use App\Models\SaleReturn;
 use App\Models\StockMovement;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -551,6 +552,18 @@ class SalesTest extends TestCase
         $this->sell([['product_unit_id' => $this->units['Box'], 'quantity' => 3], ['product_unit_id' => $this->units['Strip'], 'quantity' => 3]])->assertCreated();
         $res = $this->getJson('/api/v1/purchasing/suggestions', $this->br1())->assertOk()->assertJsonCount(1, 'items');
         $this->assertSame(['selling', 330, 310, 4], [$res->json('items.0.reason'), $res->json('items.0.sold_30d'), $res->json('items.0.need'), $res->json('items.0.quantity')]);
+    }
+
+    public function test_returning_a_bill_in_parts_gives_back_what_was_paid(): void
+    {
+        // 3 tablets at Rs 3.30 = Rs 9.90, paid Rs 10.
+        $sale = $this->sell([['product_unit_id' => $this->units['Tablet'], 'quantity' => 3]])->assertCreated()->assertJsonPath('total', 1000);
+        $item = $sale->json('lines.0.id');
+        $back = fn () => $this->postJson("/api/v1/sales/{$sale->json('id')}/returns", ['refund_method' => 'cash', 'items' => [['sale_item_id' => $item, 'base_qty' => 1]]], $this->br1())
+            ->assertCreated()->json('total');
+        // Rounded on the sale's cash refunds together: Rs 3, Rs 4, Rs 3 — not Rs 3 three times.
+        $this->assertSame([300, 400, 300], [$back(), $back(), $back()]);
+        $this->assertSame(990, (int) DB::table('sale_return_items')->where('sale_item_id', $item)->sum('amount'));
     }
 
     public function test_a_cash_refund_is_rounded_to_the_rupee(): void

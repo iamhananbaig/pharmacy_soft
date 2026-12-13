@@ -136,6 +136,10 @@ class ExpenseBillsTest extends TestCase
         $this->assertSame(5000000, $bal());
         $this->postJson('/api/v1/expense-payments', ['payee_id' => $payee, 'payment_date' => today()->toDateString(), 'method' => 'cash', 'bills' => [['id' => $bill, 'amount' => 5000000]]], $this->br1())->assertCreated();
         $this->assertSame(0, $bal());
+        // Its ledger can't be deactivated while the party uses it; an expense-only party can't be ordered goods from.
+        $this->putJson("/api/v1/accounts/{$ledger}", ['is_active' => false], $this->admin())->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Landlord'));
+        $this->postJson('/api/v1/purchase-orders', ['supplier_id' => $payee], $this->br1())->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'expenses only'));
+        $this->postJson('/api/v1/grns', ['supplier_id' => $payee], $this->br1())->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'expenses only'));
         // Expenses payable untouched; the books check still agrees.
         $check = collect($this->getJson('/api/v1/accounts/books-check', $this->admin())->json('rows'))->firstWhere('key', 'expenses_payable');
         $this->assertSame([0, 0], [$check['books'], $check['difference']]);

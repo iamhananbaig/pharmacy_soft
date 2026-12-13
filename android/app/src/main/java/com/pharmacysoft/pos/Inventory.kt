@@ -247,7 +247,7 @@ abstract class InventoryActivity : BaseActivity() {
 
     protected fun pickSupplier(onPick: (JSONObject) -> Unit) = searchSheet(
         "Supplier", "Search suppliers",
-        { q -> (api.get("/suppliers", mapOf("search" to q, "status" to "active", "per_page" to 30)) as JSONObject).optJSONArray("data").objects() },
+        { q -> (api.get("/suppliers", mapOf("search" to q, "status" to "active", "goods" to 1, "per_page" to 30)) as JSONObject).optJSONArray("data").objects() },
         { it.optString("name") to listOfNotNull(it.optStringOrNull("contact_person"), it.optStringOrNull("phone")).joinToString(" · ") },
         "No supplier matches", onPick,
     )

@@ -65,7 +65,7 @@ class JournalController extends Controller
 
     public function show(Request $request, JournalEntry $entry): JournalEntryResource
     {
-        AccountsAccess::branch($request, $entry->branch_id);
+        $this->canSee($request, $entry);
 
         return new JournalEntryResource($entry->load(['branch:id,code,name', 'lines.account:id,code,name,kind', 'creator:id,name', 'reversedBy:id,number,reversal_of_id', 'reversalOf:id,number', 'drawerUser:id,name']));
     }
@@ -188,13 +188,15 @@ class JournalController extends Controller
      */
     public function documents(Request $request, JournalEntry $entry): array
     {
-        AccountsAccess::branch($request, $entry->branch_id);
+        $this->canSee($request, $entry);
+        // A whole-business day voucher: only the bills of the user's own branches.
+        $mine = $request->user()->hasAllBranches() ? null : $request->user()->branches->pluck('id')->all();
         $kind = ['sales-day' => 'sales', 'voids-day' => 'voids', 'returns-day' => 'returns'][$entry->type] ?? null;
         if ($kind === 'returns') {
-            $rows = SaleReturn::with('sale:id,number')->where('journal_entry_id', $entry->id)->orderBy('id')->get()
+            $rows = SaleReturn::with('sale:id,number')->where('journal_entry_id', $entry->id)->when($mine !== null, fn ($q) => $q->whereIn('branch_id', $mine))->orderBy('id')->get()
                 ->map(fn ($r) => ['id' => $r->id, 'number' => $r->number, 'sale_number' => $r->sale?->number, 'time' => $r->created_at->toIso8601String(), 'method' => $r->refund_method, 'total' => $r->total]);
         } elseif ($kind) {
-            $rows = Sale::with(['payments:id,sale_id,method,amount', 'customer:id,name'])->where($kind === 'sales' ? 'journal_entry_id' : 'void_journal_entry_id', $entry->id)->orderBy('id')->get()
+            $rows = Sale::with(['payments:id,sale_id,method,amount', 'customer:id,name'])->where($kind === 'sales' ? 'journal_entry_id' : 'void_journal_entry_id', $entry->id)->when($mine !== null, fn ($q) => $q->whereIn('branch_id', $mine))->orderBy('id')->get()
                 ->map(fn ($s) => [
                     'id' => $s->id, 'number' => $s->number, 'time' => $s->created_at->toIso8601String(), 'customer' => $s->customer?->name,
                     'methods' => $s->payments->map(fn ($p) => ['method' => $p->method, 'amount' => $p->amount])->values(), 'total' => $s->total,
@@ -204,5 +206,16 @@ class JournalController extends Controller
         }
 
         return ['kind' => $kind, 'rows' => $rows->values(), 'total' => (int) $rows->sum('total')];
+    }
+
+    /** Like the list: a voucher is the user's when its branch is, or any of its lines' branches is (whole-business day vouchers). */
+    private function canSee(Request $request, JournalEntry $entry): void
+    {
+        $user = $request->user();
+        if ($user->hasAllBranches()) {
+            return;
+        }
+        $mine = $user->branches->pluck('id')->all();
+        abort_unless(in_array($entry->branch_id, $mine, true) || $entry->lines()->whereIn('branch_id', $mine)->exists(), 403, 'You do not have access to this branch.');
     }
 }

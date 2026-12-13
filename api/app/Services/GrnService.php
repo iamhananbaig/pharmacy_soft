@@ -99,6 +99,10 @@ class GrnService
             }
             $supplier = Supplier::where('is_active', true)->find($header['supplier_id'] ?? 0)
                 ?? throw new BusinessRuleException('Supplier not found or inactive.');
+            // Expense-only parties (landlord, utilities…) don't supply stock; an asset GRN may come from anyone.
+            if (! $supplier->for_goods && ($header['kind'] ?? 'stock') !== 'asset') {
+                throw new BusinessRuleException("{$supplier->name} is set up for expenses only, not goods.");
+            }
 
             if (($header['kind'] ?? 'stock') === 'asset' && $order) {
                 throw new BusinessRuleException('Fixed assets are received without a purchase order.');
@@ -142,7 +146,10 @@ class GrnService
             if ($grn->purchase_order_id) {
                 throw new BusinessRuleException('The supplier comes from the purchase order and cannot be changed.');
             }
-            Supplier::where('is_active', true)->find($data['supplier_id']) ?? throw new BusinessRuleException('Supplier not found or inactive.');
+            $supplier = Supplier::where('is_active', true)->find($data['supplier_id']) ?? throw new BusinessRuleException('Supplier not found or inactive.');
+            if (! $supplier->for_goods && $grn->kind !== 'asset') {
+                throw new BusinessRuleException("{$supplier->name} is set up for expenses only, not goods.");
+            }
         }
         $grn->update($data);
 
