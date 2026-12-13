@@ -15,11 +15,11 @@ class SupplierPayment extends Model
 {
     public const METHODS = ['cash', 'cheque', 'bank', 'other'];
 
-    protected $fillable = ['branch_id', 'supplier_id', 'number', 'payment_date', 'amount', 'settled', 'advance_adjusted', 'tax_withheld', 'method', 'account_id', 'drawer_user_id', 'reference', 'notes', 'created_by', 'voided_at', 'voided_by', 'void_reason'];
+    protected $fillable = ['branch_id', 'supplier_id', 'number', 'payment_date', 'amount', 'settled', 'advance_adjusted', 'tax_withheld', 'adjustments', 'method', 'account_id', 'drawer_user_id', 'reference', 'notes', 'created_by', 'voided_at', 'voided_by', 'void_reason'];
 
     protected function casts(): array
     {
-        return ['payment_date' => 'date:Y-m-d', 'amount' => 'integer', 'settled' => 'integer', 'advance_adjusted' => 'integer', 'tax_withheld' => 'integer', 'voided_at' => 'datetime'];
+        return ['payment_date' => 'date:Y-m-d', 'amount' => 'integer', 'settled' => 'integer', 'advance_adjusted' => 'integer', 'tax_withheld' => 'integer', 'adjustments' => 'array', 'voided_at' => 'datetime'];
     }
 
     public function supplier(): BelongsTo

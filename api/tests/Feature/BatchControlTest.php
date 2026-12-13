@@ -80,7 +80,7 @@ class BatchControlTest extends TestCase
         $this->getJson('/api/v1/labels/batches', $this->br1())->assertStatus(422);
 
         $supplier = $this->postJson('/api/v1/suppliers', ['name' => 'Muller & Phipps'], $this->admin())->json('id');
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $supplier, 'supplier_invoice_no' => 'X1'], $this->br1())->json('id');
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $supplier], $this->br1())->json('id');
         $this->getJson("/api/v1/labels/batches?grn_id={$grn}", $this->br1())->assertStatus(422);
         // GRN numbers run across branches by month (GRN-2612-1); the branch is a tag beside it.
         $this->getJson("/api/v1/grns/{$grn}", $this->br1())->assertJsonPath('number', 'GRN-'.now()->format('ym').'-1')->assertJsonPath('branch.code', 'BR1');

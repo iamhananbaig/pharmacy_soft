@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
 import { formatPKR, toPaisa } from '@/lib/format';
 import type { Paginated } from '@/types/auth';
 import { PAYMENT_METHODS, type PurchaseOrderSummary } from '@/types/purchasing';
-import type { TaxOverride } from '@/types/payables';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -13,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FormField } from '@/components/FormField';
 import { DateInput } from '@/components/DateInput';
 import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields';
-import { TaxLines } from './TaxLines';
+import { AdjustmentRows, adjustmentsBody, type AdjustmentResult, type AdjustmentRow } from './AdjustmentRows';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 
@@ -22,19 +21,31 @@ export function AdvanceDialog({ open, supplierId, onClose, onSaved }: { open: bo
   const { branch } = useAuth();
   const [orders, setOrders] = useState<PurchaseOrderSummary[]>([]);
   const [f, setF] = useState({ amount: '', date: today(), order: '', method: 'bank', account_id: null as number | null, reference: '', notes: '' });
-  const [tax, setTax] = useState<{ total: number; overrides: TaxOverride[]; error: string | null }>({ total: 0, overrides: [], error: null });
+  const [rows, setRows] = useState<AdjustmentRow[]>([]);
+  const [result, setResult] = useState<{ adjustments: AdjustmentResult[]; withheld: number; paid: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const onTax = useCallback((total: number, overrides: TaxOverride[], error: string | null) => setTax({ total, overrides, error }), []);
 
   useEffect(() => {
     if (!open) return;
     setF({ amount: '', date: today(), order: '', method: 'bank', account_id: null, reference: '', notes: '' });
+    setRows([]); setResult(null);
     api.get<Paginated<PurchaseOrderSummary>>('/purchase-orders', { params: { status: 'open', supplier_id: supplierId, per_page: 100 } })
       .then((r) => setOrders(r.data.data.filter((o) => o.supplier.id === supplierId))).catch(() => setOrders([]));
   }, [open, supplierId]);
 
   const gross = Number(f.amount) > 0 ? toPaisa(f.amount) : 0;
-  const problem = !gross ? 'Enter the amount' : tax.error ?? (tax.total > gross ? 'More tax than the advance'
+  const adjustments = useMemo(() => adjustmentsBody(rows), [rows]);
+  useEffect(() => {
+    if (!open || !gross) { setResult(null); return; }
+    const t = setTimeout(() => {
+      api.post('/supplier-advances/preview', { supplier_id: supplierId, advance_date: f.date, amount: gross, adjustments })
+        .then((r) => { setResult(r.data); setError(null); }).catch((e) => { setResult(null); setError(e?.response?.data?.message ?? 'Could not work out the tax'); });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [open, supplierId, f.date, gross, adjustments]);
+  const tax = { total: result?.withheld ?? 0 };
+  const problem = !gross ? 'Enter the amount' : error ?? (tax.total > gross ? 'More tax than the advance'
     : f.method !== 'cash' && !f.account_id ? 'Pick the account it is paid from' : null);
 
   const save = async () => {
@@ -42,7 +53,7 @@ export function AdvanceDialog({ open, supplierId, onClose, onSaved }: { open: bo
     try {
       const r = await api.post<{ number: string; paid: number }>('/supplier-advances', {
         supplier_id: supplierId, purchase_order_id: f.order ? Number(f.order) : null, advance_date: f.date, amount: gross,
-        method: f.method, account_id: f.method === 'cash' ? null : f.account_id, reference: f.reference.trim() || null, notes: f.notes.trim() || null, taxes: tax.overrides,
+        method: f.method, account_id: f.method === 'cash' ? null : f.account_id, reference: f.reference.trim() || null, notes: f.notes.trim() || null, adjustments,
       });
       showToast(`Advance ${r.data.number} saved — ${formatPKR(r.data.paid)} paid out`, 'success');
       onSaved();
@@ -78,7 +89,8 @@ export function AdvanceDialog({ open, supplierId, onClose, onSaved }: { open: bo
             <FormField label={f.method === 'cheque' ? 'Cheque no.' : 'Reference'}><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} maxLength={100} /></FormField>
           </div>
           <PaymentAccountFields method={f.method} branchId={branch?.id ?? null} direction="out" accountId={f.account_id} onAccount={(id) => setF({ ...f, account_id: id })} />
-          {gross > 0 && <TaxLines supplierId={supplierId} date={f.date} incomeBase={gross} salesBase={0} onChange={onTax} />}
+          {gross > 0 && <AdjustmentRows date={f.date} items={[{ key: 'advance', label: 'Advance' }]} rows={rows} onChange={setRows} results={result?.adjustments ?? null}
+            ratesQuery={{ supplier_id: supplierId }} types={['withholding']} />}
           <FormField label="Notes"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={500} /></FormField>
           {gross > 0 && <div className="flex justify-between rounded-lg bg-muted/40 p-3 text-sm"><span>To pay out</span><span className="money font-semibold tabular-nums">{formatPKR(Math.max(gross - tax.total, 0))}</span></div>}
         </div>

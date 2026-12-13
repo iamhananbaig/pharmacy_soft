@@ -44,7 +44,7 @@ class BackStoreTest extends TestCase
     /** Posts a GRN of `$boxes` boxes of batch `$batchNo`; returns the GRN id. */
     private function receive(int $boxes, string $batchNo, string $expiry, bool $toShelf = false): int
     {
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => Str::random(6)], $this->br1())->json('id');
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->json('id');
         if ($toShelf) {
             $this->putJson("/api/v1/grns/{$grn}", ['to_shelf' => true], $this->br1())->assertOk();
         }

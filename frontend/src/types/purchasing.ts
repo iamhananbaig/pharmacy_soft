@@ -42,12 +42,12 @@ export interface GrnSummary {
   branch: { id: number; code: string; name: string } | null;
   supplier: { id: number; name: string };
   purchase_order: { id: number; number: string } | null;
-  /** Typed on the GRN before invoices were posted separately (kept for reference). */
-  supplier_invoice_no: string | null; invoice_date: string | null;
+  /** The GRN's own date (goods received). */
+  grn_date: string | null;
   /** The supplier's invoice the accountant posted against it. */
   invoice?: { id: number; invoice_no: string; invoice_date: string; amount: number } | null;
-  /** Posted, no invoice posted against it yet. */
-  invoice_pending?: boolean;
+  /** Posted, no supplier invoice posted against it yet. */
+  not_invoiced?: boolean;
   items: number; total: number;
   created_by: string | null; created_at: string; posted_at: string | null; reversed_at: string | null;
 }
@@ -67,7 +67,7 @@ export interface GrnSelling {
 }
 export interface Grn extends GrnSummary {
   notes: string | null; posted_by: string | null; to_shelf: boolean;
-  subtotal: number; discount: number; other_charges: number; base_qty: number;
+  subtotal: number; discount: number; base_qty: number;
   errors: string[]; warnings: string[];
   lines: GrnLine[];
   /** Lines of a fixed-asset GRN (`kind` = asset). */

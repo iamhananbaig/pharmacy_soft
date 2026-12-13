@@ -74,14 +74,15 @@ class ExpenseController extends Controller
         $request->validate(['payee_id' => ['nullable', 'integer'], 'status' => ['nullable', Rule::in(['open', 'paid', 'voided'])],
             'from' => ['nullable', 'date_format:Y-m-d'], 'to' => ['nullable', 'date_format:Y-m-d'], 'search' => ['nullable', 'string', 'max:60']]);
         $branch = $this->branch($request);
+        $owed = '(expense_bills.amount + expense_bills.advance_tax)';
         $paidSql = '(SELECT COALESCE(SUM(epb.amount), 0) FROM expense_payment_bills epb JOIN expense_payments ep ON ep.id = epb.expense_payment_id WHERE epb.expense_bill_id = expense_bills.id AND ep.voided_at IS NULL)';
 
         return ExpenseBill::with(['payee:id,name', 'account:id,code,name', 'tax:id,name'])
             ->where('branch_id', $branch->id)->select('expense_bills.*')->selectRaw("{$paidSql} as paid")
             ->when($request->filled('payee_id'), fn ($q) => $q->where('payee_id', $request->integer('payee_id')))
             ->when($request->status === 'voided', fn ($q) => $q->whereNotNull('voided_at'), fn ($q) => $q->whereNull('voided_at'))
-            ->when($request->status === 'open', fn ($q) => $q->whereRaw("amount > {$paidSql}"))
-            ->when($request->status === 'paid', fn ($q) => $q->whereRaw("amount <= {$paidSql}"))
+            ->when($request->status === 'open', fn ($q) => $q->whereRaw("{$owed} > {$paidSql}"))
+            ->when($request->status === 'paid', fn ($q) => $q->whereRaw("{$owed} <= {$paidSql}"))
             ->when($request->filled('from'), fn ($q) => $q->where('bill_date', '>=', $request->from))
             ->when($request->filled('to'), fn ($q) => $q->where('bill_date', '<=', $request->to))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($w) => $w->where('number', 'like', "%{$request->search}%")
@@ -99,6 +100,7 @@ class ExpenseController extends Controller
             'account_id' => ['required', 'integer', 'exists:accounts,id'],
             'bill_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'amount' => ['required', 'integer', 'min:1'],
+            'advance_tax' => ['nullable', 'integer', 'min:0'],
             'bill_no' => ['nullable', 'string', 'max:60'],
             'withholding_tax_id' => ['nullable', 'integer', 'exists:withholding_taxes,id'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -121,7 +123,8 @@ class ExpenseController extends Controller
         return [
             'id' => $b->id, 'number' => $b->number, 'bill_no' => $b->bill_no, 'bill_date' => $b->bill_date->toDateString(),
             'payee' => ['id' => $b->payee_id, 'name' => $b->payee?->name], 'account' => ['id' => $b->account_id, 'code' => $b->account?->code, 'name' => $b->account?->name],
-            'amount' => $b->amount, 'paid' => $paid, 'due' => $b->voided_at ? 0 : $b->amount - $paid,
+            'amount' => $b->amount, 'advance_tax' => $b->advance_tax, 'total' => $b->amount + $b->advance_tax, 'paid' => $paid,
+            'due' => $b->voided_at ? 0 : $b->amount + $b->advance_tax - $paid,
             'tax' => $b->tax ? ['id' => $b->tax->id, 'name' => $b->tax->name] : null, 'notes' => $b->notes, 'voided_at' => $b->voided_at, 'void_reason' => $b->void_reason,
         ];
     }
@@ -141,10 +144,7 @@ class ExpenseController extends Controller
             'bills' => ['required', 'array', 'min:1', 'max:200'],
             'bills.*.id' => ['required', 'integer'],
             'bills.*.amount' => ['required', 'integer', 'min:0'],
-            'taxes' => ['nullable', 'array'],
-            'taxes.*.withholding_tax_id' => ['required', 'integer'],
-            'taxes.*.amount' => ['required', 'integer', 'min:0'],
-            'taxes.*.reason' => ['nullable', 'string', 'max:255'],
+            ...SupplierPayablesController::adjustmentRules(),
         ];
     }
 

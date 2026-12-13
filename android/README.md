@@ -19,7 +19,7 @@ What it does, by permission:
   written off near expiry; with `stock:levels` the minimum / maximum and rack are set.
 - **Receive goods** (`purchases:view`, `purchases:receive` to change): start from a sent
   order or a supplier, scan the delivery (a 2D code fills batch and expiry), check rates,
-  post; split a line into another batch; post before the invoice comes and add it later; the
+  post; split a line into another batch; the GRN is goods only (date, discount, notes — the supplier invoice and its advance tax are posted by the accountant on the web); the
   selling price is checked against the new MRP ("Sell at …"). Posted receipts can be reversed.
 - **Purchase orders**: what is on order, send to the supplier (share sheet: WhatsApp,
   SMS…), receive, cancel / close. New orders come from the **reorder** list (one draft per

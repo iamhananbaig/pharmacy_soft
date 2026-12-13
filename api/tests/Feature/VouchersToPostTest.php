@@ -41,8 +41,8 @@ class VouchersToPostTest extends TestCase
 
     private function receive(int $boxes, int $cost, ?string $invoiceDate = null): int
     {
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => Str::random(6),
-            ...($invoiceDate ? ['invoice_date' => $invoiceDate] : [])], $this->br1())->json('id');
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId,
+            ...($invoiceDate ? ['grn_date' => $invoiceDate] : [])], $this->br1())->json('id');
         $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => $this->productId, 'product_unit_id' => $this->units['Box'],
             'quantity' => $boxes, 'unit_cost' => $cost, 'batch_no' => Str::random(5), 'expiry' => today()->addYear()->format('m/Y')], $this->br1())->assertCreated();
         $this->postJson("/api/v1/grns/{$grn}/post", [], $this->br1())->assertOk();
@@ -100,8 +100,7 @@ class VouchersToPostTest extends TestCase
         $this->putJson('/api/v1/accounts/settings', ['locked_through' => today()->subMonth()->endOfMonth()->toDateString()], $this->admin())->assertOk();
 
         // A GRN dated in the closed month is refused at once, not left waiting for a voucher that can't post.
-        $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => 'X1', 'invoice_date' => $lastMonth], $this->br1());
-        $late = Grn::where('supplier_invoice_no', 'X1')->value('id');
+        $late = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'grn_date' => $lastMonth], $this->br1())->json('id');
         $this->postJson("/api/v1/grns/{$late}/items", ['product_id' => $this->productId, 'product_unit_id' => $this->units['Box'],
             'quantity' => 1, 'unit_cost' => 20000, 'batch_no' => 'L1', 'expiry' => today()->addYear()->format('m/Y')], $this->br1())->assertCreated();
         $this->postJson("/api/v1/grns/{$late}/post", [], $this->br1())->assertStatus(422);

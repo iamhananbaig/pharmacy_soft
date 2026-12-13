@@ -67,14 +67,15 @@ class AccountsAutoPostTest extends TestCase
 
     private function receive(int $boxes, string $batch, int $cost, int $charges = 0): int
     {
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => Str::random(6)], $this->br1())->json('id');
-        if ($charges) {
-            // A GRN from before advance tax moved to the supplier invoice.
-            Grn::whereKey($grn)->update(['other_charges' => $charges]);
-        }
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->json('id');
         $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => Account::query()->getConnection()->table('products')->value('id'), 'product_unit_id' => $this->units['Box'],
             'quantity' => $boxes, 'unit_cost' => $cost, 'batch_no' => $batch, 'expiry' => today()->addYear()->format('m/Y')], $this->br1())->assertCreated();
         $this->postJson("/api/v1/grns/{$grn}/post", [], $this->br1())->assertOk();
+        // Advance tax comes with the supplier's invoice.
+        if ($charges) {
+            $this->postJson('/api/v1/supplier-invoices', ['grn_id' => $grn, 'invoice_no' => Str::random(6), 'invoice_date' => today()->toDateString(),
+                'amount' => $boxes * $cost + $charges, 'advance_tax' => $charges], $this->br1())->assertCreated();
+        }
 
         return $grn;
     }

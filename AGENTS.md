@@ -160,7 +160,7 @@ OpenAPI docs: http://localhost:8000/api/docs.
   `deal_discount`, sales `sale_deals`. A line's own discount over the branch limit
   (`Branch::discountLimit()`) needs a manager's `DiscountRequest` for that bill (`client_ref`);
   the till polls it, managers get `ApprovalAlert` on every page.
-- **Supplier invoices & payments**: GRNs post without an invoice; the accountant posts each supplier invoice
+- **Supplier invoices & payments**: a GRN is goods only (`grn_date`, no invoice no. or advance tax); the accountant posts each supplier invoice
   against one GRN (`SupplierPayables::postInvoice`, matched or with a reason), then pays invoices with advances
   (general or per PO) and withholding tax (income + sales, dated filer / non-filer rates, deposits with CPR).
   `supplier_payments.settled` is what a payment takes off the balance (`amount` is paid out).

@@ -246,7 +246,7 @@ class Bookkeeper
 
     // ── Suppliers & purchasing ─────────────────────────────────────────────────────────
 
-    /** Stock (after discounts) and advance tax in; owed to the supplier. Dated the GRN's date. */
+    /** Dated the GRN's date. */
     public function grn(Grn $grn): ?JournalEntry
     {
         return $this->postOrHold($this->grnVoucher($grn));
@@ -267,8 +267,8 @@ class Bookkeeper
 
     private function grnVoucher(Grn $grn): array
     {
-        return $this->voucher($grn->branch_id, ($grn->invoice_date ?? $grn->posted_at ?? today())->toDateString(), 'grn',
-            "Goods received {$grn->number}".($grn->supplier_invoice_no ? " (invoice {$grn->supplier_invoice_no})" : ''), $grn, $this->grnLines($grn), $grn->posted_at);
+        return $this->voucher($grn->branch_id, ($grn->grn_date ?? $grn->posted_at ?? today())->toDateString(), 'grn',
+            "Goods received {$grn->number}", $grn, $this->grnLines($grn), $grn->posted_at);
     }
 
     private function grnReversalVoucher(Grn $grn): array
@@ -277,18 +277,14 @@ class Bookkeeper
             self::swap($this->grnLines($grn)), $grn->reversed_at, 'grn');
     }
 
+    /** Stock in (after discounts); owed to the supplier. Fixed-asset GRNs: each category's cost account. */
     private function grnLines(Grn $grn): array
     {
         if ($grn->kind === 'asset') {
             return FixedAssets::grnLines($grn);
         }
-        $charges = (int) $grn->other_charges;
 
-        return [
-            [ChartOfAccounts::system('inventory'), $grn->total - $charges, 0],
-            [ChartOfAccounts::system('advance_tax'), $charges, 0],
-            [ChartOfAccounts::system('payables'), 0, $grn->total],
-        ];
+        return self::signed(ChartOfAccounts::system('inventory'), ChartOfAccounts::system('payables'), (int) $grn->total);
     }
 
     /** Owed less by the credit; stock out at cost; the difference between credit and cost to its own account. */
@@ -316,9 +312,12 @@ class Bookkeeper
         return $this->post($p->branch_id, $p->payment_date->toDateString(), 'supplier-payment', "Paid {$p->number}".($refs ? " — {$refs}" : ''), $p, $this->supplierPaymentLines($p), $p->drawer_user_id);
     }
 
+    /** Voiding a payment reverses the voucher it posted (whatever it held: invoices, advances, adjustments). */
     public function supplierPaymentVoid(SupplierPayment $p): ?JournalEntry
     {
-        return $this->post($p->branch_id, today()->toDateString(), 'supplier-payment-void', "{$p->number} voided", $p, self::swap($this->supplierPaymentLines($p)), $p->drawer_user_id);
+        $entry = JournalEntry::where('source_type', 'SupplierPayment')->where('source_id', $p->id)->where('type', 'supplier-payment')->first();
+
+        return $entry ? $this->journal->reverse($entry, max(today()->toDateString(), $entry->entry_date->toDateString()), "{$p->number} voided", false) : null;
     }
 
     /** What it settled off the payable; paid out of the bank / cash, the advances it used and the tax withheld. */
@@ -391,15 +390,24 @@ class Bookkeeper
         $b->loadMissing(['payee:id,name', 'account']);
 
         return $this->post($b->branch_id, $b->bill_date->toDateString(), 'expense-bill', "{$b->account->name} — {$b->payee->name}".($b->bill_no ? " (bill {$b->bill_no})" : '')." {$b->number}", $b,
-            self::signed($b->account, ChartOfAccounts::system('expenses_payable'), $b->amount));
+            $this->expenseBillLines($b));
     }
 
     public function expenseBillVoid(ExpenseBill $b): ?JournalEntry
     {
         $b->loadMissing(['payee:id,name', 'account']);
 
-        return $this->post($b->branch_id, today()->toDateString(), 'expense-bill-void', "{$b->number} voided", $b,
-            self::signed(ChartOfAccounts::system('expenses_payable'), $b->account, $b->amount));
+        return $this->post($b->branch_id, today()->toDateString(), 'expense-bill-void', "{$b->number} voided", $b, self::swap($this->expenseBillLines($b)));
+    }
+
+    /** The expense (or capital work) and any advance tax on the bill, owed in Expenses payable. */
+    private function expenseBillLines(ExpenseBill $b): array
+    {
+        return [
+            [$b->account, $b->amount, 0],
+            [ChartOfAccounts::system('advance_tax'), (int) $b->advance_tax, 0],
+            [ChartOfAccounts::system('expenses_payable'), 0, $b->amount + (int) $b->advance_tax],
+        ];
     }
 
     /** Withheld tax paid to FBR: the tax account (each branch its share) against the bank. */

@@ -62,24 +62,19 @@ class GrnActivity : ScanDocActivity() {
         if (isDraft) addTopAction(R.drawable.ic_delete, "Discard draft") { discard() }
         if (status == "posted" && canReceive) addTopAction(R.drawable.ic_return, "Reverse") { reverse() }
 
-        val invoice = g.optStringOrNull("supplier_invoice_no")
-        // Goods can come before the invoice: post now, add the invoice when it arrives.
-        val pending = g.optBoolean("invoice_pending")
+        // The supplier's invoice is posted by the accountant (web: Supplier invoices); the GRN is goods only.
+        val invoice = g.optJSONObject("invoice")
         header(
             g.optJSONObject("supplier")?.optString("name").orEmpty(),
             listOf(
-                invoice?.let { "Invoice $it" } ?: when {
-                    isDraft -> "No invoice number yet — tap to add (or post and add it later)"
-                    pending && canReceive -> "Invoice pending — tap to add it"
-                    else -> "Invoice pending"
+                Dates.day(g.optStringOrNull("grn_date"))?.let { "Received $it" }.orEmpty(),
+                when {
+                    invoice != null -> "Invoice ${invoice.optString("invoice_no")}"
+                    g.optBoolean("not_invoiced") -> "Not invoiced yet"
+                    else -> ""
                 },
-                if (invoice != null) Dates.day(g.optStringOrNull("invoice_date")).orEmpty() else "",
             ).filter { it.isNotEmpty() }.joinToString(" · "),
-            when {
-                isDraft -> ::editHeader
-                status == "posted" && canReceive -> ::addInvoice
-                else -> null
-            },
+            if (isDraft) ::editHeader else null,
         )
         showScanBox(isDraft)
 
@@ -152,10 +147,8 @@ class GrnActivity : ScanDocActivity() {
         setBackgroundResource(R.drawable.card)
         setPadding(dp(14), dp(10), dp(14), dp(10))
         val discount = g.optLong("discount")
-        val charges = g.optLong("other_charges")
-        if (discount > 0 || charges > 0) addView(keyValue("Items", rs(g.optLong("subtotal"))))
-        if (discount > 0) addView(keyValue("Invoice discount", "−" + rs(discount)))
-        if (charges > 0) addView(keyValue("Other charges", rs(charges)))
+        if (discount > 0) addView(keyValue("Items", rs(g.optLong("subtotal"))))
+        if (discount > 0) addView(keyValue("Discount", "−" + rs(discount)))
         addView(keyValue("Total", rs(g.optLong("total")), strong = true))
         layoutParams = lp().apply { topMargin = dp(4) }
     }
@@ -286,11 +279,9 @@ class GrnActivity : ScanDocActivity() {
 
     private fun editHeader() {
         val g = grn ?: return
-        val sheet = Sheet(this).title("Supplier invoice", g.optJSONObject("supplier")?.optString("name"))
-        val number = sheet.textInput("Invoice number", g.optStringOrNull("supplier_invoice_no"), "As printed on the bill",
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        var date = g.optStringOrNull("invoice_date") ?: Time.ymd(java.util.Date())
-        sheet.section("Invoice date")
+        val sheet = Sheet(this).title("Receipt details", g.optJSONObject("supplier")?.optString("name"))
+        var date = g.optStringOrNull("grn_date") ?: Time.ymd(java.util.Date())
+        sheet.section("Date received")
         val dateButton = button(Dates.day(date) ?: date, ButtonKind.SECONDARY) {}
         dateButton.setOnClickListener {
             val c = Calendar.getInstance(Time.KARACHI)
@@ -302,20 +293,18 @@ class GrnActivity : ScanDocActivity() {
         }
         sheet.body.addView(dateButton, lp(height = dp(52)))
         val discount = moneyField(g.optLong("discount").takeIf { it > 0 })
-        val charges = moneyField(g.optLong("other_charges").takeIf { it > 0 })
-        sheet.pair("Invoice discount (Rs.)" to discount, "Other charges (Rs.)" to charges)
+        sheet.section("Discount (Rs.)")
+        sheet.body.addView(discount, lp())
         val notes = sheet.textInput("Notes", g.optStringOrNull("notes"), "Optional", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 500)
         val error = sheet.errorLine()
         sheet.button("Save", keepOpen = true) {
             val d = discount.paisa()
-            val c = charges.paisa()
-            if (d.isFailure || c.isFailure) return@button error.showError("Discount and charges must be amounts.")
+            if (d.isFailure) return@button error.showError("The discount must be an amount.")
             hideKeyboard()
             working("Saving…") {
                 render(api.put("/grns/$grnId", JSONObject()
-                    .put("supplier_invoice_no", number.text.toString().trim().ifEmpty { JSONObject.NULL })
-                    .put("invoice_date", date)
-                    .put("discount", d.getOrNull() ?: 0).put("other_charges", c.getOrNull() ?: 0)
+                    .put("grn_date", date)
+                    .put("discount", d.getOrNull() ?: 0)
                     .put("notes", notes.text.toString().trim().ifEmpty { JSONObject.NULL })) as JSONObject)
                 sheet.dismiss()
             }
@@ -375,40 +364,6 @@ class GrnActivity : ScanDocActivity() {
             val n = qty.read()
             if (n < 1 || n >= have) return@button error.showError("Between 1 and ${have - 1}.")
             sheet.dismiss(); send(n)
-        }
-        sheet.button("Cancel", ButtonKind.SECONDARY)
-        sheet.show()
-    }
-
-    /** The invoice came after the goods: its number and date on the posted receipt. */
-    private fun addInvoice() {
-        val g = grn ?: return
-        val sheet = Sheet(this).title("Supplier invoice", "Stock and amounts stay as received — only the invoice is recorded.")
-        val number = sheet.textInput("Invoice number", g.optStringOrNull("supplier_invoice_no"), "As printed on the bill",
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        var date = if (g.optBoolean("invoice_pending")) Time.ymd(java.util.Date()) else g.optStringOrNull("invoice_date") ?: Time.ymd(java.util.Date())
-        sheet.section("Invoice date")
-        val dateButton = button(Dates.day(date) ?: date, ButtonKind.SECONDARY) {}
-        dateButton.setOnClickListener {
-            val c = Calendar.getInstance(Time.KARACHI)
-            date.split('-').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 }?.let { c.set(it[0], it[1] - 1, it[2]) }
-            DatePickerDialog(this, { _, y, m, d ->
-                date = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
-                dateButton.text = Dates.day(date)
-            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
-        }
-        sheet.body.addView(dateButton, lp(height = dp(52)))
-        val error = sheet.errorLine()
-        sheet.button("Save invoice", keepOpen = true) {
-            val n = number.text.toString().trim()
-            if (n.isEmpty()) return@button error.showError("Enter the invoice number.")
-            hideKeyboard()
-            working("Saving…") {
-                val res = api.put("/grns/$grnId/invoice", JSONObject().put("supplier_invoice_no", n).put("invoice_date", date)) as JSONObject
-                render(res)
-                sheet.dismiss()
-                toast(res.optStringOrNull("notice") ?: "Invoice saved")
-            }
         }
         sheet.button("Cancel", ButtonKind.SECONDARY)
         sheet.show()

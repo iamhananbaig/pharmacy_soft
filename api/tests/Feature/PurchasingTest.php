@@ -45,7 +45,7 @@ class PurchasingTest extends TestCase
     /** A posted GRN of 10 boxes @ Rs 280 + bonus, batch A1. @return array the GRN */
     private function receive(int $boxes = 10, int $bonus = 1, string $invoice = 'INV-1'): array
     {
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => $invoice], $this->br1())->assertCreated()->json();
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->assertCreated()->json();
         $res = $this->postJson("/api/v1/grns/{$grn['id']}/items", ['code' => $this->gs1('A1')], $this->br1())->assertCreated();
         $this->putJson("/api/v1/grns/{$grn['id']}/items/{$res->json('item_id')}", ['quantity' => $boxes, 'bonus_qty' => $bonus, 'unit_cost' => 28000, 'mrp' => 33000], $this->br1())->assertOk();
 
@@ -79,7 +79,7 @@ class PurchasingTest extends TestCase
 
     public function test_grn_posts_stock_with_bonus_lowering_cost_and_owes_the_supplier(): void
     {
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => 'INV-1'], $this->br1())->assertCreated()->json();
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->assertCreated()->json();
 
         // Scanning the GS1 code: batch and expiry come from the pack; a second scan adds 1.
         $first = $this->postJson("/api/v1/grns/{$grn['id']}/items", ['code' => $this->gs1('A1')], $this->br1())->assertCreated();
@@ -96,8 +96,7 @@ class PurchasingTest extends TestCase
         $detail = $this->putJson("/api/v1/grns/{$grn['id']}/items/{$lineId}", ['quantity' => 10, 'bonus_qty' => 1, 'unit_cost' => 28000, 'discount_percent' => 2, 'mrp' => 33000], $this->br1())->assertOk();
         $this->assertSame([], $detail->json('lines.0.errors'));
         $this->assertSame(274400, $detail->json('subtotal'));
-        $this->putJson("/api/v1/grns/{$grn['id']}", ['other_charges' => 1400], $this->br1())->assertStatus(422);
-        $this->putJson("/api/v1/grns/{$grn['id']}", ['discount' => 10000, 'other_charges' => 0], $this->br1())->assertOk()->assertJsonPath('total', 264400);
+        $this->putJson("/api/v1/grns/{$grn['id']}", ['discount' => 10000], $this->br1())->assertOk()->assertJsonPath('total', 264400);
 
         $posted = $this->postJson("/api/v1/grns/{$grn['id']}/post", [], $this->br1())->assertOk()->assertJsonPath('status', 'posted')->assertJsonPath('total', 264400);
         // Stock cost = (274400 − 10000) / 1100 tablets.
@@ -115,13 +114,12 @@ class PurchasingTest extends TestCase
         $this->assertSame(0, $balances->json('overdue')); // within the 30-day terms
         $this->assertSame(0, $this->getJson('/api/v1/supplier-balances', $this->admin($this->branches['BR2']))->json('total'));
 
-        // Same invoice again (it came in parts) is a reminder, not a stop; the next GRN suggests the last price.
-        $again = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => 'INV-1'], $this->br1())->json('id');
+        // The next GRN suggests the last price.
+        $again = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->json('id');
         $line = $this->postJson("/api/v1/grns/{$again}/items", ['product_id' => $this->productId, 'quantity' => 1], $this->br1())->assertCreated();
         $this->assertSame([28000, 2], [$line->json('grn.lines.0.unit_cost'), $line->json('grn.lines.0.discount_percent')]);
         $this->assertSame(33000, $line->json('grn.lines.0.mrp'));
         $this->assertSame([], $line->json('grn.errors'));
-        $this->assertStringContainsString('also on GRN-'.now()->format('ym').'-1', $line->json('grn.warnings.0'));
 
         // One delivery, two batches: split the line, then give the new line its batch.
         $lineId = $line->json('grn.lines.0.id');
@@ -136,20 +134,19 @@ class PurchasingTest extends TestCase
         $this->assertTrue($history->json('suppliers.0.is_preferred'));
     }
 
-    public function test_goods_can_be_posted_before_the_invoice_arrives(): void
+    public function test_goods_are_posted_then_invoiced_by_the_accountant(): void
     {
-        $id = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->assertCreated()->json('id');
+        $id = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'grn_date' => today()->subDay()->toDateString()], $this->br1())->assertCreated()
+            ->assertJsonPath('grn_date', today()->subDay()->toDateString())->json('id');
         $this->postJson("/api/v1/grns/{$id}/items", ['product_id' => $this->productId, 'quantity' => 2, 'unit_cost' => 28000, 'batch_no' => 'L1', 'expiry' => '12/30'], $this->br1())->assertCreated();
-        $this->putJson("/api/v1/grns/{$id}/invoice", ['supplier_invoice_no' => 'X'], $this->br1())->assertStatus(422); // a draft takes it in its header
-        $this->postJson("/api/v1/grns/{$id}/post", [], $this->br1())->assertOk()->assertJsonPath('invoice_pending', true);
-        $this->assertSame([$id], array_column($this->getJson('/api/v1/grns?status=invoice_pending', $this->br1())->json('data'), 'id'));
+        $this->putJson("/api/v1/grns/{$id}", ['grn_date' => today()->addDay()->toDateString()], $this->br1())->assertUnprocessable(); // not in the future
+        $this->postJson("/api/v1/grns/{$id}/post", [], $this->br1())->assertOk()->assertJsonPath('not_invoiced', true);
+        $this->assertSame([$id], array_column($this->getJson('/api/v1/grns?status=not_invoiced', $this->br1())->json('data'), 'id'));
 
-        $r = $this->putJson("/api/v1/grns/{$id}/invoice", ['supplier_invoice_no' => ' INV-77 ', 'invoice_date' => today()->toDateString()], $this->br1())->assertOk();
-        // The number typed on the GRN is kept for reference; it stays "not invoiced" until the accountant posts the invoice.
-        $this->assertSame(['INV-77', true, null], [$r->json('supplier_invoice_no'), $r->json('invoice_pending'), $r->json('notice')]);
         $this->postJson('/api/v1/supplier-invoices', ['grn_id' => $id, 'invoice_no' => 'INV-77', 'invoice_date' => today()->toDateString(), 'amount' => 56000], $this->br1())->assertCreated();
         $this->assertSame([], $this->getJson('/api/v1/grns?status=not_invoiced', $this->br1())->json('data'));
-        $this->putJson("/api/v1/grns/{$id}/invoice", ['supplier_invoice_no' => 'INV-77', 'invoice_date' => today()->addDay()->toDateString()], $this->br1())->assertUnprocessable();
+        $this->assertSame('INV-77', $this->getJson("/api/v1/grns/{$id}", $this->br1())->json('invoice.invoice_no'));
+        $this->assertSame([$id], array_column($this->getJson('/api/v1/grns?search=INV-77', $this->br1())->json('data'), 'id'));
     }
 
     public function test_editing_a_purchase_order_and_deleting_a_draft_grn_are_logged(): void
@@ -161,9 +158,9 @@ class PurchasingTest extends TestCase
         $log = ActivityLog::where('action', 'purchase-order.updated')->latest('id')->first();
         $this->assertSame([10, 12], [$log->changes['before']['items'][0]['quantity'], $log->changes['after']['items'][0]['quantity']]);
 
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => 'DRAFT-9'], $this->br1())->assertCreated()->json();
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->assertCreated()->json();
         $this->deleteJson("/api/v1/grns/{$grn['id']}", [], $this->br1())->assertNoContent();
-        $this->assertStringContainsString('DRAFT-9', ActivityLog::where('action', 'grn.draft-deleted')->latest('id')->value('description'));
+        $this->assertStringContainsString('Deleted draft GRN-', ActivityLog::where('action', 'grn.draft-deleted')->latest('id')->value('description'));
     }
 
     public function test_grn_against_a_purchase_order_receives_in_parts_and_can_be_reversed(): void
@@ -173,7 +170,7 @@ class PurchasingTest extends TestCase
         ]], $this->br1())->assertCreated()->json();
         $this->postJson("/api/v1/purchase-orders/{$po['id']}/send", [], $this->br1())->assertOk();
 
-        $grn = $this->postJson('/api/v1/grns', ['purchase_order_id' => $po['id'], 'supplier_invoice_no' => 'A-77'], $this->br1())->assertCreated();
+        $grn = $this->postJson('/api/v1/grns', ['purchase_order_id' => $po['id']], $this->br1())->assertCreated();
         $this->assertSame([10, 28000, null], [$grn->json('lines.0.quantity'), $grn->json('lines.0.unit_cost'), $grn->json('lines.0.expiry_date')]);
         $grnId = $grn->json('id');
         $lineId = $grn->json('lines.0.id');
@@ -204,7 +201,6 @@ class PurchasingTest extends TestCase
         $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId], $this->br1())->json('id');
         $res = $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => $this->productId, 'quantity' => 2, 'unit_cost' => 28000, 'batch_no' => 'OLD', 'expiry' => '01/2020'], $this->br1())->assertCreated();
         $this->assertStringContainsString('Already expired', $res->json('grn.lines.0.errors.0'));
-        $this->assertContains('No supplier invoice number — fine if the invoice comes later: post now and add it on the GRN when it arrives.', $res->json('grn.warnings'));
         $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => $this->productId, 'quantity' => 1, 'expiry' => 'soon'], $this->br1())->assertStatus(422);
         // A tablet's cost typed on a Box line.
         $cheap = $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => $this->productId, 'product_unit_id' => $this->units['Box'], 'quantity' => 1, 'unit_cost' => 280, 'mrp' => 33000, 'batch_no' => 'C1', 'expiry' => '12/2029'], $this->br1())->assertCreated();

@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
 import { formatDate, formatPKR, toPaisa } from '@/lib/format';
 import { PAYMENT_METHODS } from '@/types/purchasing';
-import type { Payables, TaxOverride } from '@/types/payables';
+import type { Payables } from '@/types/payables';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -12,14 +12,21 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { FormField } from '@/components/FormField';
 import { DateInput } from '@/components/DateInput';
+import { TableSkeleton } from '@/components/TableSkeleton';
 import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields';
-import { TaxLines } from './TaxLines';
+import { AdjustmentRows, VoucherPreview, adjustmentsBody, type AdjustmentResult, type AdjustmentRow } from './AdjustmentRows';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 
+interface Preview {
+  settled: number; advance_adjusted: number; tax_withheld: number; reduce: number; add: number; amount: number;
+  adjustments: AdjustmentResult[]; lines: { account_id: number | null; account: string; memo: string | null; debit: number; credit: number }[];
+}
+
 /**
- * The accountant pays a supplier: picks invoices (part-payment allowed) and anything on account, uses
- * advances, withholds tax (worked out from the dated rates), and the rest goes out of the bank / cash.
+ * The accountant pays a supplier: picks invoices (part-payment allowed) and anything on account, uses advances,
+ * adds adjustments (tax withheld at a picked rate on picked invoices, discount, advance tax, other). The voucher
+ * is built by the server as you go and posts exactly as shown.
  */
 export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open: boolean; supplierId: number; onClose: () => void; onSaved: () => void }) {
   const { branch } = useAuth();
@@ -27,44 +34,52 @@ export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open
   const [pay, setPay] = useState<Record<number, string>>({});
   const [onAccount, setOnAccount] = useState('');
   const [use, setUse] = useState<Record<number, string>>({});
+  const [rows, setRows] = useState<AdjustmentRow[]>([]);
   const [f, setF] = useState({ date: today(), method: 'bank', account_id: null as number | null, drawer_user_id: null as number | null, reference: '', notes: '' });
-  const [tax, setTax] = useState<{ total: number; overrides: TaxOverride[]; error: string | null }>({ total: 0, overrides: [], error: null });
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const setDrawer = useCallback((id: number | null) => setF((x) => ({ ...x, drawer_user_id: id })), []);
 
   useEffect(() => {
     if (!open) return;
-    setData(null); setPay({}); setUse({}); setOnAccount('');
+    setData(null); setPay({}); setUse({}); setOnAccount(''); setRows([]); setPreview(null);
     setF({ date: today(), method: 'bank', account_id: null, drawer_user_id: null, reference: '', notes: '' });
     api.get<Payables>(`/suppliers/${supplierId}/payables`).then((r) => setData(r.data)).catch((e) => showErrorToast(e, 'Could not load what is owed'));
   }, [open, supplierId]);
 
   const rs = (v: string | undefined) => (v && Number(v) > 0 ? toPaisa(v) : 0);
-  const settled = useMemo(() => (data?.invoices ?? []).reduce((s, i) => s + rs(pay[i.id]), 0) + rs(onAccount), [data, pay, onAccount]);
-  const adjusted = useMemo(() => (data?.advances ?? []).reduce((s, a) => s + rs(use[a.id]), 0), [data, use]);
-  const salesBase = useMemo(() => (data?.invoices ?? []).reduce((s, i) => s + (i.amount ? Math.round(i.sales_tax * rs(pay[i.id]) / i.amount) : 0), 0), [data, pay]);
-  const cash = settled - adjusted - tax.total;
-  const setDrawer = useCallback((id: number | null) => setF((x) => ({ ...x, drawer_user_id: id })), []);
-  const onTax = useCallback((total: number, overrides: TaxOverride[], error: string | null) => setTax({ total, overrides, error }), []);
-
-  // Orders whose invoices are ticked: their advances are listed first.
-  const orders = new Set((data?.invoices ?? []).filter((i) => rs(pay[i.id]) > 0).map((i) => i.grn.purchase_order_id).filter(Boolean));
+  const picked = (data?.invoices ?? []).filter((i) => rs(pay[i.id]) > 0);
+  const items = [...picked.map((i) => ({ key: String(i.id), label: `Invoice ${i.invoice_no}` })), ...(rs(onAccount) > 0 ? [{ key: 'account', label: 'On account' }] : [])];
+  const orders = new Set(picked.map((i) => i.grn.purchase_order_id).filter(Boolean));
   const advances = [...(data?.advances ?? [])].sort((a, b) => Number(!!b.purchase_order && orders.has(b.purchase_order.id)) - Number(!!a.purchase_order && orders.has(a.purchase_order.id)));
 
-  const problem = settled <= 0 ? 'Pick the invoices to pay'
-    : adjusted > settled ? 'More advance than is being settled'
-    : tax.error ?? (cash < 0 ? 'The advance and tax come to more than is being settled'
-      : cash > 0 && f.method !== 'cash' && !f.account_id ? 'Pick the account it is paid from' : null);
+  const body = useMemo(() => ({
+    supplier_id: supplierId, payment_date: f.date, method: f.method, account_id: f.method === 'cash' ? null : f.account_id,
+    drawer_user_id: f.method === 'cash' ? f.drawer_user_id : null, reference: f.reference.trim() || null, notes: f.notes.trim() || null,
+    invoices: (data?.invoices ?? []).filter((i) => rs(pay[i.id]) > 0).map((i) => ({ id: i.id, amount: rs(pay[i.id]) })),
+    on_account: rs(onAccount), advances: (data?.advances ?? []).filter((a) => rs(use[a.id]) > 0).map((a) => ({ id: a.id, amount: rs(use[a.id]) })),
+    adjustments: adjustmentsBody(rows),
+  }), [supplierId, f, data, pay, onAccount, use, rows]);
+  const nothing = body.invoices.length === 0 && body.on_account === 0;
+
+  useEffect(() => {
+    if (!open || nothing) { setPreview(null); setError(null); return; }
+    const t = setTimeout(() => {
+      api.post<Preview>('/supplier-payments/invoices/preview', body).then((r) => { setPreview(r.data); setError(null); })
+        .catch((e) => { setPreview(null); setError(e?.response?.data?.message ?? 'Could not build the voucher'); });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [open, body, nothing]);
+
+  const problem = nothing ? 'Pick the invoices to pay' : error ?? (preview && preview.amount < 0 ? 'The advances and adjustments come to more than is being paid'
+    : preview && preview.amount > 0 && f.method !== 'cash' && !f.account_id ? 'Pick the account it is paid from'
+    : rows.some((r) => r.type === 'other' && r.reason.trim().length < 3) ? 'Give the reason for the other adjustment' : null);
 
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api.post<{ number: string; amount: number }>('/supplier-payments/invoices', {
-        supplier_id: supplierId, payment_date: f.date, method: f.method, account_id: f.method === 'cash' ? null : f.account_id, drawer_user_id: f.method === 'cash' ? f.drawer_user_id : null,
-        reference: f.reference.trim() || null, notes: f.notes.trim() || null,
-        invoices: (data?.invoices ?? []).filter((i) => rs(pay[i.id]) > 0).map((i) => ({ id: i.id, amount: rs(pay[i.id]) })),
-        on_account: rs(onAccount), advances: advances.filter((a) => rs(use[a.id]) > 0).map((a) => ({ id: a.id, amount: rs(use[a.id]) })),
-        taxes: tax.overrides,
-      });
+      const r = await api.post<{ number: string; amount: number }>('/supplier-payments/invoices', body);
       showToast(`Payment ${r.data.number} saved — ${formatPKR(r.data.amount)} paid out`, 'success');
       onSaved();
     } catch (err) {
@@ -76,7 +91,7 @@ export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Pay invoices</DialogTitle>
           <DialogDescription>
@@ -84,7 +99,7 @@ export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open
           </DialogDescription>
         </DialogHeader>
         {data && (
-          <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+          <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
             <section className="space-y-1">
               <div className="text-sm font-medium">Invoices</div>
               {data.invoices.length === 0 && <p className="text-sm text-muted-foreground">No posted invoices waiting for payment.{data.not_invoiced.length > 0 && ` ${data.not_invoiced.length} GRN(s) aren’t invoiced yet — post their invoices first.`}</p>}
@@ -93,13 +108,13 @@ export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open
                   <Checkbox checked={rs(pay[i.id]) > 0} onCheckedChange={(c) => setPay({ ...pay, [i.id]: c ? String(i.due / 100) : '' })} aria-label={`Pay ${i.invoice_no}`} />
                   <span className="min-w-48 flex-1">Invoice <b>{i.invoice_no}</b> · {formatDate(i.invoice_date)}<span className="block text-xs text-muted-foreground">{i.grn.number}{i.paid ? ` · paid ${formatPKR(i.paid)} of ${formatPKR(i.amount)}` : ''}{i.sales_tax ? ` · sales tax ${formatPKR(i.sales_tax)}` : ''}</span></span>
                   <span className="money tabular-nums">{formatPKR(i.due)}</span>
-                  <Input className="h-8 w-32 text-right" inputMode="decimal" placeholder="Pay" value={pay[i.id] ?? ''} onChange={(e) => setPay({ ...pay, [i.id]: e.target.value })} aria-label={`Amount for ${i.invoice_no}`} />
+                  <Input className="w-32 text-right" inputMode="decimal" placeholder="Pay" value={pay[i.id] ?? ''} onChange={(e) => setPay({ ...pay, [i.id]: e.target.value })} aria-label={`Amount for ${i.invoice_no}`} />
                 </div>
               ))}
               {data.other > 0 && (
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm">
                   <span className="min-w-48 flex-1">On account<span className="block text-xs text-muted-foreground">{formatPKR(data.other)} owed outside open invoices — earlier balances, GRNs not invoiced yet</span></span>
-                  <Input className="h-8 w-32 text-right" inputMode="decimal" placeholder="0" value={onAccount} onChange={(e) => setOnAccount(e.target.value)} aria-label="On account" />
+                  <Input className="w-32 text-right" inputMode="decimal" placeholder="0" value={onAccount} onChange={(e) => setOnAccount(e.target.value)} aria-label="On account" />
                 </div>
               )}
             </section>
@@ -110,11 +125,16 @@ export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open
                 {advances.map((a) => (
                   <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
                     <span className="min-w-48 flex-1">{a.number} · {formatDate(a.advance_date)}<span className="block text-xs text-muted-foreground">{a.purchase_order ? `against ${a.purchase_order.number}${orders.has(a.purchase_order.id) ? ' (this delivery’s order)' : ''}` : 'general advance'} · {formatPKR(a.left)} left</span></span>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setUse({ ...use, [a.id]: String(Math.min(a.left, Math.max(0, settled - adjusted + rs(use[a.id]))) / 100) })}>Use</Button>
-                    <Input className="h-8 w-32 text-right" inputMode="decimal" placeholder="0" value={use[a.id] ?? ''} onChange={(e) => setUse({ ...use, [a.id]: e.target.value })} aria-label={`Use of ${a.number}`} />
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setUse({ ...use, [a.id]: String(Math.min(a.left, Math.max(0, body.invoices.reduce((s, x) => s + x.amount, 0) + body.on_account)) / 100) })}>Use</Button>
+                    <Input className="w-32 text-right" inputMode="decimal" placeholder="0" value={use[a.id] ?? ''} onChange={(e) => setUse({ ...use, [a.id]: e.target.value })} aria-label={`Use of ${a.number}`} />
                   </div>
                 ))}
               </section>
+            )}
+
+            {!nothing && (
+              <AdjustmentRows date={f.date} items={items} rows={rows} onChange={setRows} results={preview?.adjustments ?? null}
+                ratesQuery={{ supplier_id: supplierId }} />
             )}
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -130,20 +150,26 @@ export function PayInvoicesDialog({ open, supplierId, onClose, onSaved }: { open
             <PaymentAccountFields method={f.method} branchId={branch?.id ?? null} direction="out" accountId={f.account_id} drawerId={f.drawer_user_id}
               onAccount={(id) => setF((x) => ({ ...x, account_id: id }))} onDrawer={setDrawer} />
 
-            {settled > 0 && <TaxLines supplierId={supplierId} date={f.date} incomeBase={settled - adjusted} salesBase={salesBase} onChange={onTax} />}
-
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-4">
-              <span className="text-muted-foreground">Settled</span><span className="tabular-nums sm:text-right">{formatPKR(settled)}</span>
-              <span className="text-muted-foreground">From advances</span><span className="tabular-nums sm:text-right">{formatPKR(adjusted)}</span>
-              <span className="text-muted-foreground">Tax withheld</span><span className="tabular-nums sm:text-right">{formatPKR(tax.total)}</span>
-              <span className="font-medium">To pay out</span><span className="money font-semibold tabular-nums sm:text-right">{formatPKR(Math.max(cash, 0))}</span>
-            </div>
+            {!nothing && (
+              <section className="space-y-1">
+                <div className="text-sm font-medium">The voucher</div>
+                {error ? <p className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">{error}</p> : !preview ? <TableSkeleton columns={3} /> : <VoucherPreview lines={preview.lines} />}
+              </section>
+            )}
+            {preview && (
+              <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-muted/40 p-3 text-sm sm:grid-cols-4">
+                <span className="text-muted-foreground">Settled</span><span className="tabular-nums sm:text-right">{formatPKR(preview.settled)}</span>
+                <span className="text-muted-foreground">From advances</span><span className="tabular-nums sm:text-right">{formatPKR(preview.advance_adjusted)}</span>
+                <span className="text-muted-foreground">Adjustments</span><span className="tabular-nums sm:text-right">{formatPKR(preview.add - preview.reduce)}</span>
+                <span className="font-medium">To pay out</span><span className="money font-semibold tabular-nums sm:text-right">{formatPKR(Math.max(preview.amount, 0))}</span>
+              </div>
+            )}
           </div>
         )}
         <DialogFooter className="items-center">
-          {problem && settled > 0 && <span className="mr-auto text-sm text-destructive">{problem}</span>}
+          {problem && !error && !nothing && <span className="mr-auto text-sm text-destructive">{problem}</span>}
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button type="button" disabled={busy || !!problem} onClick={() => void save()}>{busy ? 'Saving…' : 'Save payment'}</Button>
+          <Button type="button" disabled={busy || !!problem || !preview} onClick={() => void save()}>{busy ? 'Posting…' : 'Post payment'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

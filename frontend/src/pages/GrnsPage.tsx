@@ -85,7 +85,7 @@ export function GrnsPage() {
                   <TableRow key={g.id} className={cn('cursor-pointer', g.status === 'reversed' && 'opacity-60')} onClick={() => navigate(`/grns/${g.id}`)}>
                     <TableCell className="font-mono text-xs">{g.number}{g.branch && <StatusBadge status={g.branch.code} variant="outline" className="ml-1.5 font-sans" />}{g.purchase_order && <div className="text-muted-foreground">{g.purchase_order.number}</div>}{g.kind === 'asset' && <div className="font-sans text-muted-foreground">Fixed assets</div>}</TableCell>
                     <TableCell>{g.supplier.name}</TableCell>
-                    <TableCell className="text-sm">{g.invoice ? <>{g.invoice.invoice_no}<div className="text-xs text-muted-foreground">{formatDate(g.invoice.invoice_date)}</div></> : g.invoice_pending ? <StatusBadge status="Not invoiced" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400" /> : '—'}</TableCell>
+                    <TableCell className="text-sm">{g.invoice ? <>{g.invoice.invoice_no}<div className="text-xs text-muted-foreground">{formatDate(g.invoice.invoice_date)}</div></> : g.not_invoiced ? <StatusBadge status="Not invoiced" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400" /> : '—'}</TableCell>
                     <TableCell>{g.items}</TableCell>
                     <TableCell className="text-right tabular-nums money">{formatPKR(g.total)}</TableCell>
                     <TableCell><StatusBadge status={g.status} variant={GRN_STATUS_VARIANT[g.status]} /></TableCell>

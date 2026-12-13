@@ -168,17 +168,16 @@ function PostInvoiceDialog({ open, grns, presetGrn, onClose, onSaved }: { open: 
               {grns.map((g) => <NativeSelectOption key={g.id} value={String(g.id)}>{g.number} · {g.supplier.name} · {formatPKR(g.total)}{g.date ? ` · ${formatDate(g.date)}` : ''}</NativeSelectOption>)}
             </NativeSelect>
           </FormField>
-          {grn?.old_invoice_no && <p className="text-xs text-muted-foreground">Invoice no. typed on the GRN: {grn.old_invoice_no}</p>}
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Invoice no." required><Input value={f.no} onChange={(e) => setF({ ...f, no: e.target.value })} maxLength={50} /></FormField>
             <FormField label="Invoice date" required><DateInput value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} required /></FormField>
             <FormField label="Invoice amount (Rs)" required><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></FormField>
             <FormField label="Sales tax on it (Rs)" hint="For sales tax withheld when it is paid"><Input inputMode="decimal" value={f.salesTax} onChange={(e) => setF({ ...f, salesTax: e.target.value })} placeholder="0" /></FormField>
-            <FormField label="Advance tax 236H (Rs)" hint="Added to what you owe; booked to Advance income tax"><Input inputMode="decimal" value={f.advanceTax} onChange={(e) => setF({ ...f, advanceTax: e.target.value })} placeholder="0" disabled={!!grn?.advance_tax_on_grn} /></FormField>
+            <FormField label="Advance tax 236H (Rs)" hint="Added to what you owe; booked to Advance income tax"><Input inputMode="decimal" value={f.advanceTax} onChange={(e) => setF({ ...f, advanceTax: e.target.value })} placeholder="0" /></FormField>
           </div>
           {grn && (
             <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2 text-sm">
-              <span><span className="block text-xs text-muted-foreground">{grn.advance_tax_on_grn ? 'GRN total (with its advance tax)' : 'GRN goods'}</span>{formatPKR(grn.total)}</span>
+              <span><span className="block text-xs text-muted-foreground">GRN goods</span>{formatPKR(grn.total)}</span>
               <span><span className="block text-xs text-muted-foreground">+ Advance tax</span>{formatPKR(advanceTax)}</span>
               <span><span className="block text-xs text-muted-foreground">= Invoice should be</span><b className="money">{formatPKR(expected)}</b></span>
             </div>

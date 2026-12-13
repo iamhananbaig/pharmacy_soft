@@ -84,7 +84,7 @@ class GrnService
         return $out;
     }
 
-    /** `$header`: supplier_id, purchase_order_id?, supplier_invoice_no?, invoice_date?, notes?. From a PO, its outstanding lines are copied in. */
+    /** `$header`: supplier_id, purchase_order_id?, kind?, grn_date?, notes?. From a PO, its outstanding lines are copied in. */
     public function create(Branch $branch, array $header): Grn
     {
         return DB::transaction(function () use ($branch, $header) {
@@ -109,8 +109,7 @@ class GrnService
                 'supplier_id' => $supplier->id,
                 'purchase_order_id' => $order?->id,
                 'number' => Sequence::monthly('GRN'),
-                'supplier_invoice_no' => $header['supplier_invoice_no'] ?? null,
-                'invoice_date' => $header['invoice_date'] ?? today()->toDateString(),
+                'grn_date' => $header['grn_date'] ?? today()->toDateString(),
                 'notes' => $header['notes'] ?? null,
                 'created_by' => auth()->id(),
             ]);
@@ -357,29 +356,18 @@ class GrnService
         if ($grn->discount > $this->subtotal($grn)) {
             $issues[0]['errors'][] = 'Invoice discount is more than the items’ total.';
         }
-        if ($grn->supplier_invoice_no) {
-            // One invoice may arrive in parts (several GRNs): only a reminder, so it isn't entered twice.
-            $others = Grn::where('supplier_id', $grn->supplier_id)->where('supplier_invoice_no', $grn->supplier_invoice_no)
-                ->where('status', 'posted')->where('id', '!=', $grn->id)->get(['number', 'total']);
-            if ($others->isNotEmpty()) {
-                $issues[0]['warnings'][] = "Invoice {$grn->supplier_invoice_no} is also on ".$others->map(fn ($g) => $g->number.' (Rs '.number_format($g->total / 100, 2).')')->join(', ')
-                    .' — fine if the invoice came in parts; make sure the same goods are not received twice.';
-            }
-        } else {
-            $issues[0]['warnings'][] = 'No supplier invoice number — fine if the invoice comes later: post now and add it on the GRN when it arrives.';
-        }
 
         return $issues;
     }
 
-    /** @return array{subtotal: int, discount: int, other_charges: int, total: int, items: int, base_qty: int} */
+    /** @return array{subtotal: int, discount: int, total: int, items: int, base_qty: int} */
     public function totals(Grn $grn): array
     {
         if ($grn->kind === 'asset') {
             $grn->loadMissing('assetItems');
             $sum = (int) $grn->assetItems->sum(fn ($i) => $i->quantity * $i->unit_cost);
 
-            return ['subtotal' => $sum, 'discount' => 0, 'other_charges' => 0, 'total' => $sum, 'items' => $grn->assetItems->count(), 'base_qty' => (int) $grn->assetItems->sum('quantity')];
+            return ['subtotal' => $sum, 'discount' => 0, 'total' => $sum, 'items' => $grn->assetItems->count(), 'base_qty' => (int) $grn->assetItems->sum('quantity')];
         }
         $grn->loadMissing('items.unit');
         $subtotal = $this->subtotal($grn);
@@ -387,8 +375,7 @@ class GrnService
         return [
             'subtotal' => $subtotal,
             'discount' => $grn->discount,
-            'other_charges' => $grn->other_charges,
-            'total' => $subtotal - $grn->discount + $grn->other_charges,
+            'total' => $subtotal - $grn->discount,
             'items' => $grn->items->count(),
             'base_qty' => $grn->items->sum(fn ($i) => ($i->quantity + $i->bonus_qty) * $i->unit->multiplier),
         ];
@@ -413,7 +400,7 @@ class GrnService
 
             $totals = $this->totals($grn);
             $subtotal = $totals['subtotal'];
-            $date = ($grn->invoice_date ?? today())->toDateString();
+            $date = ($grn->grn_date ?? today())->toDateString();
             foreach ($grn->items as $item) {
                 $mult = $item->unit->multiplier;
                 $net = $item->amount() - ($subtotal > 0 ? $grn->discount * $item->amount() / $subtotal : 0);
@@ -441,7 +428,7 @@ class GrnService
 
             $grn->update(['status' => 'posted', 'total' => $totals['total'], 'posted_by' => auth()->id(), 'posted_at' => now()]);
             SupplierLedger::post($branch, $grn->supplier_id, 'grn', $totals['total'],
-                $grn->number.($grn->supplier_invoice_no ? " (invoice {$grn->supplier_invoice_no})" : ''), $grn, $date);
+                $grn->number, $grn, $date);
             app(Bookkeeper::class)->grn($grn);
             Activity::log('grn.posted', "Received {$grn->number} from {$grn->supplier->name}: {$totals['items']} lines, Rs ".number_format($totals['total'] / 100, 2), $grn);
 

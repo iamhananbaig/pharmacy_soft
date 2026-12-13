@@ -61,6 +61,7 @@ final class ChartOfAccounts
         ['4400', 'Balance adjustments (customers & suppliers)', 'income', '4000', false, 'balance_adjustments', 'general'],
         ['4900', 'Other income', 'income', '4000', false, null, 'general'],
         ['4910', 'Gain / loss on disposal of assets', 'income', '4000', false, 'asset_disposal', 'general'],
+        ['4920', 'Discount received', 'income', '4000', false, 'discount_received', 'general'],
         ['5000', 'Cost of sales', 'expense', null, true, null, 'general'],
         ['5100', 'Cost of goods sold', 'expense', '5000', false, 'cogs', 'general'],
         ['5200', 'Stock loss & damage', 'expense', '5000', false, 'stock_loss', 'general'],

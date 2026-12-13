@@ -278,10 +278,10 @@ class ReportService
     {
         $q = DB::table('grn_items as gi')->join('grns as g', 'g.id', '=', 'gi.grn_id')->join('product_units as u', 'u.id', '=', 'gi.product_unit_id')
             ->whereIn('g.status', ['posted', 'reversed'])->whereIn('g.branch_id', $branchIds)
-            ->where(fn ($w) => $w->whereRaw('COALESCE(g.invoice_date, DATE(g.posted_at)) BETWEEN ? AND ?', [$from, $to])
+            ->where(fn ($w) => $w->whereRaw('COALESCE(g.grn_date, DATE(g.posted_at)) BETWEEN ? AND ?', [$from, $to])
                 ->orWhereRaw("g.status = 'reversed' AND DATE(g.reversed_at) BETWEEN ? AND ?", [$from, $to]));
         // +1 when received in the period, −1 when reversed in it (both → 0).
-        $in = '(COALESCE(g.invoice_date, DATE(g.posted_at)) BETWEEN ? AND ?)';
+        $in = '(COALESCE(g.grn_date, DATE(g.posted_at)) BETWEEN ? AND ?)';
         $sign = "CAST({$in} - (g.status = 'reversed' AND DATE(g.reversed_at) BETWEEN ? AND ?) AS SIGNED)";
         $sb = [$from, $to, $from, $to];
         $amount = 'ROUND(gi.quantity * COALESCE(gi.unit_cost, 0) * (1 - gi.discount_percent / 100))';

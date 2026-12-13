@@ -11,17 +11,17 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Grn extends Model
 {
     protected $fillable = [
-        'branch_id', 'supplier_id', 'purchase_order_id', 'number', 'kind', 'status', 'to_shelf', 'supplier_invoice_no', 'invoice_date',
-        'discount', 'other_charges', 'total', 'notes', 'created_by', 'posted_by', 'posted_at', 'reversed_by', 'reversed_at',
+        'branch_id', 'supplier_id', 'purchase_order_id', 'number', 'kind', 'status', 'to_shelf', 'grn_date',
+        'discount', 'total', 'notes', 'created_by', 'posted_by', 'posted_at', 'reversed_by', 'reversed_at',
     ];
 
-    protected $attributes = ['status' => 'draft', 'to_shelf' => false, 'discount' => 0, 'other_charges' => 0, 'total' => 0];
+    protected $attributes = ['status' => 'draft', 'to_shelf' => false, 'discount' => 0, 'total' => 0];
 
     protected function casts(): array
     {
         return [
-            'invoice_date' => 'date:Y-m-d', 'posted_at' => 'datetime', 'reversed_at' => 'datetime',
-            'discount' => 'integer', 'other_charges' => 'integer', 'total' => 'integer', 'to_shelf' => 'boolean',
+            'grn_date' => 'date:Y-m-d', 'posted_at' => 'datetime', 'reversed_at' => 'datetime',
+            'discount' => 'integer', 'total' => 'integer', 'to_shelf' => 'boolean',
         ];
     }
 

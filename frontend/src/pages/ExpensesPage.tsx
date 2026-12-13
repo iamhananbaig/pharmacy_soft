@@ -23,6 +23,7 @@ import { promptDialog } from '@/components/ConfirmHost';
 import { AccountPicker, useAccounts } from '@/components/accounts/AccountsBits';
 import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields';
 import { cn } from '@/lib/utils';
+import { AdjustmentRows, VoucherPreview, adjustmentsBody, type AdjustmentResult, type AdjustmentRow } from '@/components/payables/AdjustmentRows';
 import { Money, PencilSimple, Plus } from '@phosphor-icons/react';
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -30,11 +31,11 @@ const today = () => new Date().toLocaleDateString('en-CA');
 interface Payee { id: number; name: string; phone: string | null; ntn: string | null; cnic: string | null; entity_type: keyof typeof ENTITY_LABEL | null; income_tax_filer: boolean; notes: string | null; is_active: boolean }
 interface Bill {
   id: number; number: string; bill_no: string | null; bill_date: string; payee: { id: number; name: string }; account: { id: number; code: string; name: string };
-  amount: number; paid: number; due: number; tax: { id: number; name: string } | null; notes: string | null; voided_at: string | null; void_reason: string | null;
+  amount: number; advance_tax: number; total: number; paid: number; due: number; tax: { id: number; name: string } | null; notes: string | null; voided_at: string | null; void_reason: string | null;
 }
 interface Preview {
-  settled: number; tax_withheld: number; amount: number;
-  taxes: { withholding_tax_id: number; name: string; section: string | null; tax_code: string | null; filer: boolean; rate: number; base: number; computed: number; amount: number }[];
+  settled: number; tax_withheld: number; reduce: number; add: number; amount: number;
+  adjustments: AdjustmentResult[];
   lines: { account_id: number | null; account: string; memo: string | null; debit: number; credit: number }[];
 }
 interface ExpensePayment { id: number; number: string; payment_date: string; payee: { name: string }; settled: number; tax_withheld: number; amount: number; method: string; reference: string | null; bills: { number: string; bill_no: string | null; amount: number }[]; voided_at: string | null; void_reason: string | null }
@@ -117,7 +118,7 @@ function Bills({ status, payees, canPost }: { status: string; payees: Payee[]; c
                 <TableCell className="whitespace-nowrap">{formatDate(b.bill_date)}</TableCell>
                 <TableCell>{b.account.name}<div className="text-xs text-muted-foreground">{b.number}{b.bill_no && ` · bill ${b.bill_no}`}{b.notes && ` · ${b.notes}`}{b.tax && ` · ${b.tax.name}`}{b.voided_at && ` · voided: ${b.void_reason}`}</div></TableCell>
                 <TableCell>{b.payee.name}</TableCell>
-                <TableCell className="money text-right tabular-nums">{formatPKR(b.amount)}</TableCell>
+                <TableCell className="money text-right tabular-nums">{formatPKR(b.total)}{b.advance_tax > 0 && <div className="text-xs text-muted-foreground">incl. advance tax {formatPKR(b.advance_tax)}</div>}</TableCell>
                 <TableCell className="text-right tabular-nums">{b.voided_at ? '—' : b.due === 0 ? <StatusBadge status="Paid" /> : <span className="money font-medium">{formatPKR(b.due)}</span>}</TableCell>
                 {status === 'open' && canPost ? (
                   <TableCell><Input className="h-8 text-right" inputMode="decimal" placeholder="—" value={pick[b.id] ?? ''} onChange={(e) => setPick({ ...pick, [b.id]: e.target.value })} aria-label={`Amount for ${b.number}`} /></TableCell>
@@ -148,11 +149,11 @@ function Bills({ status, payees, canPost }: { status: string; payees: Payee[]; c
 function NewExpenseDialog({ open, payees, onClose, onSaved }: { open: boolean; payees: Payee[]; onClose: () => void; onSaved: () => void }) {
   const { accounts } = useAccounts();
   const [taxes, setTaxes] = useState<WithholdingTax[]>([]);
-  const [f, setF] = useState({ payee: '', account: null as number | null, date: today(), amount: '', billNo: '', tax: '', notes: '' });
+  const [f, setF] = useState({ payee: '', account: null as number | null, date: today(), amount: '', advanceTax: '', billNo: '', tax: '', notes: '' });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setF({ payee: '', account: null, date: today(), amount: '', billNo: '', tax: '', notes: '' });
+    setF({ payee: '', account: null, date: today(), amount: '', advanceTax: '', billNo: '', tax: '', notes: '' });
     api.get<WithholdingTax[]>('/withholding-taxes').then((r) => setTaxes(r.data.filter((t) => t.is_active))).catch(() => setTaxes([]));
   }, [open]);
   // An account remembers the tax its last bill used.
@@ -163,7 +164,7 @@ function NewExpenseDialog({ open, payees, onClose, onSaved }: { open: boolean; p
   const save = async () => {
     setBusy(true);
     try {
-      await api.post('/expense-bills', { payee_id: Number(f.payee), account_id: f.account, bill_date: f.date, amount: toPaisa(f.amount), bill_no: f.billNo.trim() || null,
+      await api.post('/expense-bills', { payee_id: Number(f.payee), account_id: f.account, bill_date: f.date, amount: toPaisa(f.amount), advance_tax: Number(f.advanceTax) > 0 ? toPaisa(f.advanceTax) : 0, bill_no: f.billNo.trim() || null,
         withholding_tax_id: f.tax ? Number(f.tax) : null, notes: f.notes.trim() || null });
       showToast('Expense recorded', 'success');
       onSaved();
@@ -178,7 +179,8 @@ function NewExpenseDialog({ open, payees, onClose, onSaved }: { open: boolean; p
       <DialogContent>
         <DialogHeader><DialogTitle>New expense</DialogTitle><DialogDescription>Owed now, paid later: it goes into the books today against Expenses payable.</DialogDescription></DialogHeader>
         <div className="space-y-3">
-          <FormField label="Expense" required>{accounts && <AccountPicker accounts={accounts} value={f.account} onChange={pickAccount} filter={(a) => a.type === 'expense' && !a.is_group && !['cogs', 'stock_loss', 'expired_stock', 'purchase_return_diff', 'invoice_differences'].includes(a.system_key ?? '')} required />}</FormField>
+          <FormField label="Expense (or asset, for capital work like civil work)" required>{accounts && <AccountPicker accounts={accounts} value={f.account} onChange={pickAccount} filter={(a) => !a.is_group && a.is_active && ((a.type === 'expense' && !['cogs', 'stock_loss', 'expired_stock', 'purchase_return_diff', 'invoice_differences'].includes(a.system_key ?? ''))
+            || (a.type === 'asset' && !a.system_key && !['cash', 'bank', 'wallet'].includes(a.kind)))} required />}</FormField>
           <FormField label="Payee" required hint={payees.length ? undefined : 'Add payees in the Payees tab first'}>
             <NativeSelect className="w-full" value={f.payee} onChange={(e) => setF({ ...f, payee: e.target.value })}>
               <NativeSelectOption value="">Who it is owed to…</NativeSelectOption>
@@ -188,8 +190,9 @@ function NewExpenseDialog({ open, payees, onClose, onSaved }: { open: boolean; p
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Amount (Rs)" required><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></FormField>
             <FormField label="Date" required><DateInput value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} required /></FormField>
+            <FormField label="Advance tax 236H (Rs)" hint="Added to what is owed"><Input inputMode="decimal" value={f.advanceTax} onChange={(e) => setF({ ...f, advanceTax: e.target.value })} placeholder="0" /></FormField>
             <FormField label="Their bill no."><Input value={f.billNo} onChange={(e) => setF({ ...f, billNo: e.target.value })} maxLength={60} /></FormField>
-            <FormField label="Tax withheld when paid">
+            <FormField label="Tax usually withheld when paid">
               <NativeSelect className="w-full" value={f.tax} onChange={(e) => setF({ ...f, tax: e.target.value })}>
                 <NativeSelectOption value="">None</NativeSelectOption>
                 {taxes.map((t) => <NativeSelectOption key={t.id} value={String(t.id)}>{t.name}</NativeSelectOption>)}
@@ -211,17 +214,16 @@ function NewExpenseDialog({ open, payees, onClose, onSaved }: { open: boolean; p
 function PayExpensesDialog({ bills, payee, onClose, onSaved }: { bills: { bill: Bill; amount: number }[]; payee: Payee | undefined; onClose: () => void; onSaved: () => void }) {
   const { branch } = useAuth();
   const [f, setF] = useState({ date: today(), method: 'bank', account_id: null as number | null, drawer_user_id: null as number | null, reference: '', notes: '' });
-  const [edits, setEdits] = useState<Record<number, { amount: string; reason: string }>>({});
+  const [rows, setRows] = useState<AdjustmentRow[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const setDrawer = useCallback((id: number | null) => setF((x) => ({ ...x, drawer_user_id: id })), []);
 
-  const taxes = useMemo(() => Object.entries(edits).filter(([, e]) => e.amount !== '').map(([id, e]) => ({ withholding_tax_id: Number(id), amount: toPaisa(e.amount), reason: e.reason.trim() })), [edits]);
   const body = useMemo(() => ({
     payee_id: payee?.id, payment_date: f.date, method: f.method, account_id: f.method === 'cash' ? null : f.account_id, drawer_user_id: f.method === 'cash' ? f.drawer_user_id : null,
-    reference: f.reference.trim() || null, notes: f.notes.trim() || null, bills: bills.map((b) => ({ id: b.bill.id, amount: b.amount })), taxes,
-  }), [payee, f, bills, taxes]);
+    reference: f.reference.trim() || null, notes: f.notes.trim() || null, bills: bills.map((b) => ({ id: b.bill.id, amount: b.amount })), adjustments: adjustmentsBody(rows),
+  }), [payee, f, bills, rows]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -231,9 +233,9 @@ function PayExpensesDialog({ bills, payee, onClose, onSaved }: { bills: { bill: 
     return () => clearTimeout(t);
   }, [body]);
 
-  const changed = (preview?.taxes ?? []).filter((t) => t.amount !== t.computed);
-  const problem = error ?? (changed.some((t) => (edits[t.withholding_tax_id]?.reason.trim().length ?? 0) < 3) ? 'Give the reason for the changed tax'
-    : preview && preview.amount > 0 && f.method !== 'cash' && !f.account_id ? 'Pick the account it is paid from' : null);
+  const problem = error ?? (preview && preview.amount < 0 ? 'The adjustments come to more than is being paid'
+    : preview && preview.amount > 0 && f.method !== 'cash' && !f.account_id ? 'Pick the account it is paid from'
+    : rows.some((r) => r.type === 'other' && r.reason.trim().length < 3) ? 'Give the reason for the other adjustment' : null);
 
   const save = async () => {
     setBusy(true);
@@ -248,8 +250,6 @@ function PayExpensesDialog({ bills, payee, onClose, onSaved }: { bills: { bill: 
     }
   };
 
-  const debit = (preview?.lines ?? []).reduce((s, l) => s + l.debit, 0);
-  const credit = (preview?.lines ?? []).reduce((s, l) => s + l.credit, 0);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl">
@@ -271,46 +271,15 @@ function PayExpensesDialog({ bills, payee, onClose, onSaved }: { bills: { bill: 
           <PaymentAccountFields method={f.method} branchId={branch?.id ?? null} direction="out" accountId={f.account_id} drawerId={f.drawer_user_id}
             onAccount={(id) => setF((x) => ({ ...x, account_id: id }))} onDrawer={setDrawer} />
 
-          {(preview?.taxes.length ?? 0) > 0 && (
-            <div className="space-y-2 rounded-lg border p-3">
-              <div className="text-sm font-medium">Tax withheld</div>
-              {preview!.taxes.map((t) => {
-                const e = edits[t.withholding_tax_id];
-                return (
-                  <div key={t.withholding_tax_id} className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="min-w-40 flex-1">{t.name}<span className="block text-xs text-muted-foreground">{t.section && `${t.section} · `}{t.tax_code && `code ${t.tax_code} · `}{t.rate}% ({t.filer ? 'filer' : 'non-filer'}) of {formatPKR(t.base)}</span></span>
-                      <Input className="h-8 w-32 text-right" inputMode="decimal" value={e?.amount ?? String(t.amount / 100)} aria-label={`${t.name} amount`}
-                        onChange={(ev) => setEdits({ ...edits, [t.withholding_tax_id]: { amount: ev.target.value, reason: e?.reason ?? '' } })} />
-                    </div>
-                    {t.amount !== t.computed && (
-                      <Input className="h-8" placeholder={`Why not ${formatPKR(t.computed)}?`} value={e?.reason ?? ''} maxLength={255}
-                        onChange={(ev) => setEdits({ ...edits, [t.withholding_tax_id]: { amount: e?.amount ?? '', reason: ev.target.value } })} />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <AdjustmentRows date={f.date} items={bills.map((b) => ({ key: String(b.bill.id), label: b.bill.bill_no ? `Bill ${b.bill.bill_no}` : b.bill.number }))} rows={rows} onChange={setRows}
+            results={preview?.adjustments ?? null} ratesQuery={{ payee_id: payee?.id, bill_ids: bills.map((b) => b.bill.id).join(',') }} />
 
           <section className="space-y-1">
             <div className="text-sm font-medium">The voucher</div>
-            {error ? <p className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">{error}</p> : !preview ? <TableSkeleton columns={3} /> : (
-              <div className="rounded-lg border">
-                <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 border-b bg-primary/[0.045] px-3 py-1.5 text-xs text-muted-foreground"><span>Account</span><span className="text-right">Debit</span><span className="text-right">Credit</span></div>
-                {preview.lines.map((l, i) => (
-                  <div key={i} className="grid grid-cols-[1fr_7rem_7rem] gap-2 border-b px-3 py-1.5 text-sm last:border-0">
-                    <span className={cn(l.credit > 0 && 'pl-4', !l.account_id && 'text-amber-700 dark:text-amber-300')}>{l.account}{l.memo && <span className="block text-xs text-muted-foreground">{l.memo}</span>}</span>
-                    <span className="text-right tabular-nums">{l.debit ? formatPKR(l.debit) : ''}</span>
-                    <span className="text-right tabular-nums">{l.credit ? formatPKR(l.credit) : ''}</span>
-                  </div>
-                ))}
-                <div className="grid grid-cols-[1fr_7rem_7rem] gap-2 border-t px-3 py-1.5 text-sm font-medium"><span>Total</span><span className="text-right tabular-nums">{formatPKR(debit)}</span><span className="text-right tabular-nums">{formatPKR(credit)}</span></div>
-              </div>
-            )}
+            {error ? <p className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">{error}</p> : !preview ? <TableSkeleton columns={3} /> : <VoucherPreview lines={preview.lines} />}
           </section>
           {preview && (
-            <div className="flex justify-between rounded-lg bg-muted/40 p-3 text-sm"><span>Settled {formatPKR(preview.settled)} · tax withheld {formatPKR(preview.tax_withheld)}</span><span>To pay out <b className="money">{formatPKR(preview.amount)}</b></span></div>
+            <div className="flex justify-between rounded-lg bg-muted/40 p-3 text-sm"><span>Settled {formatPKR(preview.settled)} · adjustments {formatPKR(preview.add - preview.reduce)}</span><span>To pay out <b className="money">{formatPKR(preview.amount)}</b></span></div>
           )}
         </div>
         <DialogFooter className="items-center">

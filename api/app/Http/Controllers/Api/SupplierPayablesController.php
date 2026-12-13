@@ -6,8 +6,10 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\Branch;
+use App\Models\ExpenseBill;
 use App\Models\ExpensePayment;
 use App\Models\Grn;
+use App\Models\Payee;
 use App\Models\Supplier;
 use App\Models\SupplierAdvance;
 use App\Models\SupplierInvoice;
@@ -16,6 +18,7 @@ use App\Models\WithholdingDeduction;
 use App\Models\WithholdingDeposit;
 use App\Models\WithholdingTax;
 use App\Models\WithholdingTaxRate;
+use App\Services\PaymentAdjustments;
 use App\Services\SupplierPayables;
 use App\Support\AccountsAccess;
 use App\Support\Activity;
@@ -54,7 +57,7 @@ class SupplierPayablesController extends Controller
         return $page->through(fn (SupplierInvoice $i) => $this->invoice($i, (int) $i->paid));
     }
 
-    /** Posted GRNs with no invoice yet (`?supplier_id`), oldest first: `[{ id, number, supplier, total, date }]`. */
+    /** Posted GRNs with no invoice yet (`?supplier_id`), oldest first: `[{ id, number, supplier, total, date (the GRN's) }]`. */
     public function uninvoiced(Request $request): array
     {
         $branch = $this->branch($request);
@@ -64,7 +67,7 @@ class SupplierPayablesController extends Controller
             ->whereNotExists(fn ($q) => $q->from('supplier_invoices')->whereColumn('supplier_invoices.grn_id', 'grns.id')->whereNull('supplier_invoices.voided_at'))
             ->orderBy('posted_at')->limit(500)->get()
             ->map(fn (Grn $g) => ['id' => $g->id, 'number' => $g->number, 'supplier' => ['id' => $g->supplier_id, 'name' => $g->supplier?->name],
-                'total' => (int) $g->total, 'advance_tax_on_grn' => (int) $g->other_charges, 'date' => $g->posted_at?->toDateString(), 'old_invoice_no' => $g->supplier_invoice_no])->all();
+                'total' => (int) $g->total, 'date' => ($g->grn_date ?? $g->posted_at)?->toDateString()])->all();
     }
 
     /** `{ grn_id, invoice_no, invoice_date, amount, sales_tax?, difference_reason?, notes? }` → 201 */
@@ -114,25 +117,6 @@ class SupplierPayablesController extends Controller
         return $this->payables->openItems($this->branch($request), $supplier);
     }
 
-    /**
-     * Tax to withhold, for the dialogs: `{ supplier_id, date, income_base, sales_base }` →
-     * `[{ withholding_tax_id, name, kind, filer, rate, base, amount }]`.
-     */
-    public function previewTax(Request $request): array
-    {
-        $data = $request->validate([
-            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
-            'date' => ['required', 'date_format:Y-m-d'],
-            'income_base' => ['required', 'integer', 'min:0'],
-            'sales_base' => ['nullable', 'integer', 'min:0'],
-        ]);
-
-        return array_map(fn ($l) => ['withholding_tax_id' => $l['tax']->id, 'name' => $l['tax']->name, 'kind' => $l['tax']->kind, 'filer' => $l['filer'],
-            'section' => $l['section'], 'tax_code' => $l['tax_code'], 'description' => $l['description'],
-            'rate' => $l['rate'], 'base' => $l['base'], 'amount' => $l['amount']],
-            $this->payables->withholding(Supplier::findOrFail($data['supplier_id']), $data['date'], $data['income_base'], (int) ($data['sales_base'] ?? 0)));
-    }
-
     /** Payment against invoices (see SupplierPayables::pay) → 201 `{ id, number, settled, advance_adjusted, tax_withheld, amount }` */
     public function pay(Request $request): JsonResponse
     {
@@ -151,10 +135,7 @@ class SupplierPayablesController extends Controller
             'advances' => ['nullable', 'array', 'max:50'],
             'advances.*.id' => ['required', 'integer'],
             'advances.*.amount' => ['required', 'integer', 'min:0'],
-            'taxes' => ['nullable', 'array'],
-            'taxes.*.withholding_tax_id' => ['required', 'integer'],
-            'taxes.*.amount' => ['required', 'integer', 'min:0'],
-            'taxes.*.reason' => ['nullable', 'string', 'max:255'],
+            ...self::adjustmentRules(),
         ]);
         $p = $this->payables->pay($this->branch($request), $data);
 
@@ -183,7 +164,7 @@ class SupplierPayablesController extends Controller
         ])->all();
     }
 
-    /** `{ supplier_id, purchase_order_id?, advance_date, amount (gross), method, account_id?, reference?, notes?, taxes? }` → 201 */
+    /** `{ supplier_id, purchase_order_id?, advance_date, amount (gross), method, account_id?, reference?, notes?, adjustments? (withholding rows only) }` → 201 */
     public function storeAdvance(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -195,10 +176,7 @@ class SupplierPayablesController extends Controller
             'account_id' => ['nullable', 'integer'],
             'reference' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
-            'taxes' => ['nullable', 'array'],
-            'taxes.*.withholding_tax_id' => ['required', 'integer'],
-            'taxes.*.amount' => ['required', 'integer', 'min:0'],
-            'taxes.*.reason' => ['nullable', 'string', 'max:255'],
+            ...self::adjustmentRules(),
         ]);
         $a = $this->payables->createAdvance($this->branch($request), $data);
 
@@ -214,9 +192,107 @@ class SupplierPayablesController extends Controller
         return ['id' => $a->id, 'voided_at' => $a->voided_at];
     }
 
+    /** Validation of the adjustment rows (PaymentAdjustments). */
+    public static function adjustmentRules(): array
+    {
+        return [
+            'adjustments' => ['nullable', 'array', 'max:30'],
+            'adjustments.*.type' => ['required', Rule::in(PaymentAdjustments::TYPES)],
+            'adjustments.*.rate_id' => ['nullable', 'integer'],
+            'adjustments.*.applies_to' => ['nullable', 'array'],
+            'adjustments.*.applies_to.*' => ['string', 'max:20'],
+            'adjustments.*.mode' => ['nullable', Rule::in(['percent', 'amount'])],
+            'adjustments.*.percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'adjustments.*.amount' => ['nullable', 'integer', 'min:0'],
+            'adjustments.*.account_id' => ['nullable', 'integer'],
+            'adjustments.*.direction' => ['nullable', Rule::in(['reduce', 'add'])],
+            'adjustments.*.reason' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    /** An advance's tax withheld as it would be: `{ supplier_id, advance_date, amount, adjustments }` → `{ adjustments, withheld, paid }`. */
+    public function previewAdvance(Request $request): array
+    {
+        $data = $request->validate(['supplier_id' => ['required', 'integer', 'exists:suppliers,id'], 'advance_date' => ['required', 'date_format:Y-m-d'],
+            'amount' => ['required', 'integer', 'min:0'], ...self::adjustmentRules()]);
+        $supplier = Supplier::findOrFail($data['supplier_id']);
+        $adj = PaymentAdjustments::build(['advance' => ['label' => 'advance', 'paid' => (int) $data['amount'], 'sales_tax' => 0]], $data['adjustments'] ?? [],
+            ['entity_type' => $supplier->entity_type, 'income_tax_filer' => $supplier->income_tax_filer, 'sales_tax_filer' => $supplier->sales_tax_filer], $data['advance_date']);
+
+        return ['adjustments' => PaymentAdjustments::record($adj['rows']), 'withheld' => $adj['withheld'], 'paid' => (int) $data['amount'] - $adj['withheld']];
+    }
+
+    /** The voucher a payment against invoices would post (live preview; nothing saved). Same body as `pay`. */
+    public function previewPayment(Request $request): array
+    {
+        return $this->payables->preview($this->branch($request), $request->validate([
+            'supplier_id' => ['required', 'integer', 'exists:suppliers,id'],
+            'payment_date' => ['required', 'date_format:Y-m-d'],
+            'method' => ['required', Rule::in(SupplierPayment::METHODS)],
+            'account_id' => ['nullable', 'integer'],
+            'reference' => ['nullable', 'string', 'max:100'],
+            'invoices' => ['nullable', 'array', 'max:200'],
+            'invoices.*.id' => ['required', 'integer'],
+            'invoices.*.amount' => ['required', 'integer', 'min:0'],
+            'on_account' => ['nullable', 'integer', 'min:0'],
+            'advances' => ['nullable', 'array', 'max:50'],
+            'advances.*.id' => ['required', 'integer'],
+            'advances.*.amount' => ['required', 'integer', 'min:0'],
+            ...self::adjustmentRules(),
+        ]));
+    }
+
+    /**
+     * Rates to pick from (switched on; `?date` is the payment's): `{ rates: [{ id, tax_id, tax, kind, section, tax_code, description, entities, filer_rate, non_filer_rate }],
+     * suggested: [rate ids] }` — suggested: for `supplier_id` each tax not exempt at the rate for its entity type; for `bill_ids` (comma list) the bills' taxes.
+     */
+    public function rates(Request $request): array
+    {
+        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'supplier_id' => ['nullable', 'integer'], 'payee_id' => ['nullable', 'integer'], 'bill_ids' => ['nullable', 'string']]);
+        $date = $request->date ?? today()->toDateString();
+        $rates = WithholdingTaxRate::with('withholdingTax')->where('is_active', true)
+            ->whereHas('withholdingTax', fn ($q) => $q->where('is_active', true))->orderByDesc('id')->get();
+        $suggested = [];
+        if ($request->filled('supplier_id')) {
+            $supplier = Supplier::findOrFail($request->integer('supplier_id'));
+            $exempt = $supplier->taxExemptions()->pluck('withholding_taxes.id')->all();
+            foreach (WithholdingTax::where('is_active', true)->whereNotIn('id', $exempt)->get() as $tax) {
+                if ($r = $tax->rateOn($date, $supplier->entity_type)) {
+                    $suggested[] = $r->id;
+                }
+            }
+        }
+        if ($request->filled('payee_id') && $request->filled('bill_ids')) {
+            $payee = Payee::findOrFail($request->integer('payee_id'));
+            $taxIds = ExpenseBill::whereIn('id', explode(',', $request->bill_ids))->whereNotNull('withholding_tax_id')->pluck('withholding_tax_id')->unique();
+            foreach (WithholdingTax::whereIn('id', $taxIds)->where('is_active', true)->get() as $tax) {
+                if ($r = $tax->rateOn($date, $payee->entity_type)) {
+                    $suggested[] = $r->id;
+                }
+            }
+        }
+
+        return [
+            'rates' => $rates->map(fn (WithholdingTaxRate $r) => ['id' => $r->id, 'tax_id' => $r->withholding_tax_id, 'tax' => $r->withholdingTax->name, 'kind' => $r->withholdingTax->kind,
+                'section' => $r->section, 'tax_code' => $r->tax_code, 'description' => $r->description, 'entities' => $r->entities ?? [],
+                'filer_rate' => $r->filer_rate, 'non_filer_rate' => $r->non_filer_rate])->values()->all(),
+            'suggested' => $suggested,
+        ];
+    }
+
+    /** `{ is_active }` — a rate switched off is no longer offered nor used. */
+    public function toggleRate(Request $request, WithholdingTax $tax, WithholdingTaxRate $rate): array
+    {
+        abort_if($rate->withholding_tax_id !== $tax->id, 404);
+        $rate->update(['is_active' => $request->validate(['is_active' => ['required', 'boolean']])['is_active']]);
+        Activity::log('withholding.rate-'.($rate->is_active ? 'on' : 'off'), "{$tax->name} {$rate->section} ({$rate->filer_rate}% / {$rate->non_filer_rate}%) switched ".($rate->is_active ? 'on' : 'off'), $tax);
+
+        return ['id' => $rate->id, 'is_active' => $rate->is_active];
+    }
+
     // ── Withholding taxes (across branches) ────────────────────────────────────────────
 
-    /** `[{ id, name, kind, account: { id, label }, is_active, rates: [{ id, effective_from, filer_rate, non_filer_rate }] }]` */
+    /** `[{ id, name, kind, account: { id, label }, is_active, rates: [{ id, section, tax_code, description, entities, filer_rate, non_filer_rate, is_active }] }]` (newest first) */
     public function taxes(): array
     {
         return WithholdingTax::with(['rates', 'account'])->orderBy('kind')->orderBy('name')->get()->map(fn (WithholdingTax $t) => $this->tax($t))->all();
@@ -248,15 +324,15 @@ class SupplierPayablesController extends Controller
     }
 
     /**
-     * `{ effective_from, section, tax_code, description?, entities?: [aop|sole_proprietor|company] (none = all), filer_rate, non_filer_rate }` (%)
-     * — a new rate from that date on, for those entity types.
+     * `{ section, tax_code, description?, entities?: [aop|sole_proprietor|company] (none = all), filer_rate, non_filer_rate }` (%).
+     * The newest rate switched on for an entity type is the one suggested; switch the old one off when a rate changes.
      */
     public function storeRate(Request $request, WithholdingTax $tax): JsonResponse
     {
         $data = $request->validate([
-            'effective_from' => ['required', 'date_format:Y-m-d'],
-            'section' => ['required', 'string', 'max:40'],
-            'tax_code' => ['required', 'string', 'max:30'],
+            // Income tax rates are under a section with a code; sales tax withheld has neither.
+            'section' => [$tax->kind === 'income' ? 'required' : 'nullable', 'string', 'max:40'],
+            'tax_code' => [$tax->kind === 'income' ? 'required' : 'nullable', 'string', 'max:30'],
             'description' => ['nullable', 'string', 'max:255'],
             'entities' => ['nullable', 'array'],
             'entities.*' => [Rule::in(WithholdingTaxRate::ENTITIES)],
@@ -265,32 +341,23 @@ class SupplierPayablesController extends Controller
         ]);
         $entities = array_values(array_unique($data['entities'] ?? []));
         $entities = count($entities) === count(WithholdingTaxRate::ENTITIES) ? [] : $entities; // all three = all
-        foreach ($tax->rates()->whereDate('effective_from', $data['effective_from'])->get() as $same) {
-            if (! $same->entities || ! $entities || array_intersect($same->entities, $entities)) {
-                throw new BusinessRuleException('A rate for '.($entities ? 'these entity types' : 'all entity types').' already starts on that date.');
-            }
-        }
-        if (WithholdingDeduction::where('withholding_tax_id', $tax->id)->whereNull('voided_at')->where('deduction_date', '>=', $data['effective_from'])->exists()) {
-            throw new BusinessRuleException('Tax has already been withheld on or after that date at the old rate. Start the new rate after the last deduction.');
-        }
-        $rate = $tax->rates()->create([...$data, 'section' => trim($data['section']), 'tax_code' => trim($data['tax_code']), 'entities' => $entities ?: null, 'created_by' => auth()->id()]);
-        Activity::log('withholding.rate', "{$tax->name} {$rate->section} ({$rate->tax_code}): {$data['filer_rate']}% filer / {$data['non_filer_rate']}% non-filer from {$data['effective_from']}"
-            .($entities ? ' for '.implode(', ', $entities) : ''), $tax);
+        $rate = $tax->rates()->create([...$data, 'section' => trim((string) ($data['section'] ?? '')) ?: null, 'tax_code' => trim((string) ($data['tax_code'] ?? '')) ?: null,
+            'entities' => $entities ?: null, 'created_by' => auth()->id()]);
+        Activity::log('withholding.rate', "{$tax->name}".($rate->section ? " {$rate->section}" : '').($rate->tax_code ? " ({$rate->tax_code})" : '').': '
+            ."{$data['filer_rate']}% filer / {$data['non_filer_rate']}% non-filer".($entities ? ' for '.implode(', ', $entities) : ''), $tax);
 
         return response()->json(['id' => $rate->id], 201);
     }
 
+    /** Only a rate no tax was withheld at (else switch it off). */
     public function destroyRate(WithholdingTax $tax, WithholdingTaxRate $rate): array
     {
         abort_if($rate->withholding_tax_id !== $tax->id, 404);
-        $next = $tax->rates()->where('effective_from', '>', $rate->effective_from)->min('effective_from');
-        $used = WithholdingDeduction::where('withholding_tax_id', $tax->id)->whereNull('voided_at')->where('deduction_date', '>=', $rate->effective_from)
-            ->when($next, fn ($q) => $q->where('deduction_date', '<', $next))->exists();
-        if ($used) {
-            throw new BusinessRuleException('Tax was withheld at this rate — it stays on record.');
+        if (WithholdingDeduction::where('withholding_tax_rate_id', $rate->id)->exists()) {
+            throw new BusinessRuleException('Tax was withheld at this rate — it stays on record. Switch it off instead.');
         }
         $rate->delete();
-        Activity::log('withholding.rate-deleted', "{$tax->name}: removed the rate from {$rate->effective_from->toDateString()}", $tax);
+        Activity::log('withholding.rate-deleted', "{$tax->name}: removed the rate {$rate->section} ({$rate->filer_rate}% / {$rate->non_filer_rate}%)", $tax);
 
         return ['deleted' => true];
     }
@@ -318,8 +385,8 @@ class SupplierPayablesController extends Controller
     {
         return ['id' => $t->id, 'name' => $t->name, 'kind' => $t->kind, 'is_active' => $t->is_active,
             'account' => ['id' => $t->account_id, 'label' => $t->account?->label()],
-            'rates' => $t->rates->map(fn ($r) => ['id' => $r->id, 'effective_from' => $r->effective_from->toDateString(), 'section' => $r->section, 'tax_code' => $r->tax_code,
-                'description' => $r->description, 'entities' => $r->entities ?? [], 'filer_rate' => $r->filer_rate, 'non_filer_rate' => $r->non_filer_rate])->values()];
+            'rates' => $t->rates->map(fn ($r) => ['id' => $r->id, 'section' => $r->section, 'tax_code' => $r->tax_code,
+                'description' => $r->description, 'entities' => $r->entities ?? [], 'filer_rate' => $r->filer_rate, 'non_filer_rate' => $r->non_filer_rate, 'is_active' => $r->is_active])->values()];
     }
 
     // ── Deductions, deposits, report ───────────────────────────────────────────────────
@@ -369,8 +436,8 @@ class SupplierPayablesController extends Controller
 
     /**
      * Advance income tax (236H) paid to suppliers, party-wise: `?from&to&supplier_id&branch_id` →
-     * `{ rows: [{ date, branch, supplier: { id, name, ntn, strn }, invoice_no, grn: { id, number }, amount, advance_tax, source: invoice|grn }],
-     * suppliers: [{ id, name, ntn, count, advance_tax }], total }`. From supplier invoices; older GRNs that carried it as well.
+     * `{ rows: [{ date, branch, supplier: { id, name, ntn, strn }, invoice_no, grn: { id, number }, amount, advance_tax }],
+     * suppliers: [{ id, name, ntn, count, advance_tax }], total }` — from supplier invoices.
      */
     public function advanceTax(Request $request): array
     {
@@ -381,15 +448,11 @@ class SupplierPayablesController extends Controller
             ->when($request->filled('to'), fn ($w) => $w->whereDate($col, '<=', $request->to))
             ->when($request->filled('supplier_id'), fn ($w) => $w->where('supplier_id', $request->integer('supplier_id')));
         $invoices = $scope(SupplierInvoice::with(['supplier:id,name,ntn,strn', 'grn:id,number'])->whereNull('voided_at')->where('advance_tax', '>', 0), 'invoice_date')->get();
-        $grns = $scope(Grn::with('supplier:id,name,ntn,strn')->where('status', 'posted')->where('other_charges', '>', 0), 'posted_at')->get();
         $branches = Branch::pluck('code', 'id');
         $rows = collect([
             ...$invoices->map(fn (SupplierInvoice $i) => ['date' => $i->invoice_date->toDateString(), 'branch' => $branches[$i->branch_id] ?? null,
                 'supplier' => $i->supplier->only(['id', 'name', 'ntn', 'strn']), 'invoice_no' => $i->invoice_no, 'grn' => ['id' => $i->grn_id, 'number' => $i->grn?->number],
-                'amount' => $i->amount, 'advance_tax' => $i->advance_tax, 'source' => 'invoice']),
-            ...$grns->map(fn (Grn $g) => ['date' => ($g->invoice_date ?? $g->posted_at)->toDateString(), 'branch' => $branches[$g->branch_id] ?? null,
-                'supplier' => $g->supplier->only(['id', 'name', 'ntn', 'strn']), 'invoice_no' => $g->supplier_invoice_no, 'grn' => ['id' => $g->id, 'number' => $g->number],
-                'amount' => (int) $g->total, 'advance_tax' => (int) $g->other_charges, 'source' => 'grn']),
+                'amount' => $i->amount, 'advance_tax' => $i->advance_tax]),
         ])->sortBy('date')->values();
 
         return [

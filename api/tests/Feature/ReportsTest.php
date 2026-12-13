@@ -112,7 +112,7 @@ class ReportsTest extends TestCase
 
         // 2 boxes at Rs 280 less 10% + 1 box free.
         $supplier = $this->postJson('/api/v1/suppliers', ['name' => 'Muller & Phipps'], $this->admin())->json('id');
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $supplier, 'supplier_invoice_no' => 'X1'], $this->br1())->json('id');
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $supplier], $this->br1())->json('id');
         $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => $this->productId, 'quantity' => 2, 'bonus_qty' => 1, 'unit_cost' => 28000, 'discount_percent' => 10, 'batch_no' => 'C', 'expiry' => '12/2029'], $this->br1())->assertCreated();
         $this->postJson("/api/v1/grns/{$grn}/post", [], $this->br1())->assertOk();
         $p = $this->getJson('/api/v1/reports/purchases?group=supplier&'.$this->period(), $this->br1())->assertOk();
@@ -120,7 +120,7 @@ class ReportsTest extends TestCase
         $this->assertSame(300, $this->getJson('/api/v1/reports/purchases?group=product&'.$this->period(), $this->br1())->json('rows.0.qty'));
 
         // Received yesterday, reversed today: yesterday keeps it, today shows it taken off.
-        DB::table('grns')->where('id', $grn)->update(['invoice_date' => today()->subDay()->toDateString()]);
+        DB::table('grns')->where('id', $grn)->update(['grn_date' => today()->subDay()->toDateString()]);
         $this->postJson("/api/v1/grns/{$grn}/reverse", ['reason' => 'Wrong supplier'], $this->br1())->assertOk();
         $yesterday = today()->subDay()->toDateString();
         $this->assertSame(50400, $this->getJson("/api/v1/reports/purchases?group=supplier&from={$yesterday}&to={$yesterday}", $this->br1())->json('totals.amount'));

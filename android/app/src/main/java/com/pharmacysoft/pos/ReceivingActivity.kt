@@ -114,7 +114,7 @@ class ReceivingActivity : ListScreenActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!requireSession()) return
-        setUpList("Receive goods", "GRN or invoice number")
+        setUpList("Receive goods", "GRN number")
         if (session.can("purchases:receive")) addTopAction(R.drawable.ic_add, "New receipt") { newReceipt() }
         addTopAction(R.drawable.ic_menu, "More") { showMenu() }
         renderFilters()
@@ -125,7 +125,7 @@ class ReceivingActivity : ListScreenActivity() {
         if (ready) reload() // back from a receipt: its status or total may have changed
     }
 
-    private fun renderFilters(): Unit = renderChips(listOf("draft" to "In progress", "posted" to "Posted", "invoice_pending" to "Invoice pending", "all" to "All"), filter) {
+    private fun renderFilters(): Unit = renderChips(listOf("draft" to "In progress", "posted" to "Posted", "not_invoiced" to "Not invoiced", "all" to "All"), filter) {
         filter = it; renderFilters(); content.removeAllViews(); reload()
     }
 
@@ -136,14 +136,14 @@ class ReceivingActivity : ListScreenActivity() {
             { g ->
                 val status = g.optString("status")
                 listCard(g.optJSONObject("supplier")?.optString("name").orEmpty(), listOf(
-                    listOfNotNull(g.optString("number"), g.optStringOrNull("supplier_invoice_no")?.let { "Invoice $it" }
-                        ?: if (g.optBoolean("invoice_pending")) "Invoice pending" else null,
+                    listOfNotNull(g.optString("number"), g.optJSONObject("invoice")?.let { "Invoice ${it.optString("invoice_no")}" }
+                        ?: if (g.optBoolean("not_invoiced")) "Not invoiced" else null,
                         g.optJSONObject("purchase_order")?.optString("number")).joinToString(" · "),
                     "${g.optInt("items")} ${if (g.optInt("items") == 1) "item" else "items"} · " +
                         if (status == "draft") "started ${Dates.stamp(g.optStringOrNull("created_at"))}" else "posted ${Dates.stamp(g.optStringOrNull("posted_at"))}",
                 ), rs(g.optLong("total")), statusOf(status)) { GrnActivity.open(this, g.getInt("id")) }
             },
-            when (filter) { "draft" -> "No deliveries in progress"; "invoice_pending" -> "No invoices pending"; else -> "No receipts" },
+            when (filter) { "draft" -> "No deliveries in progress"; "not_invoiced" -> "Nothing waiting for an invoice"; else -> "No receipts" },
             if (filter == "draft") "When goods arrive, start a receipt and scan the packs." else null,
             if (filter == "draft" && canReceive) "Receive goods" to ::newReceipt else null,
         )

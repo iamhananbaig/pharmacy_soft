@@ -21,7 +21,7 @@ class ExpenseBillsTest extends TestCase
         $this->putJson('/api/v1/accounts/settings', ['start_date' => today()->subMonths(2)->startOfMonth()->toDateString()], $this->admin())->assertOk();
         $this->bank = $this->postJson('/api/v1/accounts', ['code' => '1201', 'name' => 'HBL', 'kind' => 'bank', 'parent_id' => Account::where('code', '1200')->value('id')], $this->admin())->json('id');
         $this->rentTax = WithholdingTax::where('kind', 'income')->value('id');
-        $this->postJson("/api/v1/withholding-taxes/{$this->rentTax}/rates", ['effective_from' => '2020-01-01', 'section' => '155', 'tax_code' => '64150001',
+        $this->postJson("/api/v1/withholding-taxes/{$this->rentTax}/rates", ['section' => '155', 'tax_code' => '64150001',
             'description' => 'Rent of property', 'filer_rate' => 10, 'non_filer_rate' => 20], $this->admin())->assertCreated();
     }
 
@@ -61,9 +61,13 @@ class ExpenseBillsTest extends TestCase
         // Preview: rent 1 in full + Rs 20,000 of rent 2; 10% (filer) withheld; the rest from HBL.
         $body = ['payee_id' => $landlord, 'payment_date' => today()->toDateString(), 'method' => 'bank', 'account_id' => $this->bank, 'reference' => 'CHQ 9',
             'bills' => [['id' => $r1['id'], 'amount' => 15000000], ['id' => $r2['id'], 'amount' => 2000000]]];
+        // The bills' tax is suggested at the payee's rate; the accountant picks it for both bills.
+        $rates = $this->getJson('/api/v1/withholding-rates?date='.today()->toDateString()."&payee_id={$landlord}&bill_ids={$r1['id']},{$r2['id']}", $this->admin())->json();
+        $this->assertCount(1, $rates['suggested']);
+        $body['adjustments'] = [['type' => 'withholding', 'rate_id' => $rates['suggested'][0], 'mode' => 'percent', 'applies_to' => [(string) $r1['id'], (string) $r2['id']]]];
         $preview = $this->postJson('/api/v1/expense-payments/preview', $body, $this->br1())->assertOk()->json();
         $this->assertSame([17000000, 1700000, 15300000], [$preview['settled'], $preview['tax_withheld'], $preview['amount']]);
-        $this->assertSame(['155', '64150001'], [$preview['taxes'][0]['section'], $preview['taxes'][0]['tax_code']]);
+        $this->assertSame(['155', '64150001'], [$preview['adjustments'][0]['section'], $preview['adjustments'][0]['tax_code']]);
         $this->assertSame([[15000000, 0], [2000000, 0], [0, 1700000], [0, 15300000]], array_map(fn ($l) => [$l['debit'], $l['credit']], $preview['lines']));
         $this->assertStringContainsString('Landlord', $preview['lines'][0]['memo']);
 
@@ -92,5 +96,25 @@ class ExpenseBillsTest extends TestCase
         // A store keeper can't record or pay.
         $keeper = $this->makeUser(['store-keeper'], ['BR1']);
         $this->postJson('/api/v1/expense-payments', $body, $this->bearer($keeper['token'], $this->branches['BR1']))->assertForbidden();
+    }
+
+    public function test_advance_tax_on_a_bill_and_capital_work(): void
+    {
+        $contractor = $this->postJson('/api/v1/payees', ['name' => 'Builder'], $this->admin())->json('id');
+        $cwip = $this->postJson('/api/v1/accounts', ['code' => '1790', 'name' => 'Capital work in progress', 'parent_id' => Account::where('code', '1700')->value('id')], $this->admin())
+            ->assertCreated()->json('id');
+        $bill = $this->postJson('/api/v1/expense-bills', ['payee_id' => $contractor, 'account_id' => $cwip, 'bill_date' => today()->toDateString(), 'amount' => 30000000,
+            'advance_tax' => 300000, 'notes' => 'Civil work — shop front'], $this->br1())->assertCreated()->json();
+        $this->assertSame([30300000, 30300000], [$bill['total'], $bill['due']]);
+        $this->assertSame(30000000, $this->balance($cwip));
+        $this->assertSame(30300000, $this->balance(ChartOfAccounts::system('expenses_payable')->id));
+        $this->assertSame(300000, $this->balance(ChartOfAccounts::system('advance_tax')->id));
+        // Money accounts can't be billed.
+        $this->postJson('/api/v1/expense-bills', ['payee_id' => $contractor, 'account_id' => $this->bank, 'bill_date' => today()->toDateString(), 'amount' => 1], $this->br1())->assertStatus(422);
+        // Paid with a discount: the bill is settled in full.
+        $this->postJson('/api/v1/expense-payments', ['payee_id' => $contractor, 'payment_date' => today()->toDateString(), 'method' => 'bank', 'account_id' => $this->bank,
+            'bills' => [['id' => $bill['id'], 'amount' => 30300000]], 'adjustments' => [['type' => 'discount', 'mode' => 'amount', 'amount' => 300000]]], $this->br1())
+            ->assertCreated()->assertJsonPath('amount', 30000000);
+        $this->assertSame(0, $this->balance(ChartOfAccounts::system('expenses_payable')->id));
     }
 }

@@ -39,7 +39,7 @@ class FixedAssetsTest extends TestCase
         $it = AssetCategory::where('name', 'Computers & IT')->first();                 // 30% a year
         $twoMonthsAgo = today()->subMonths(2)->startOfMonth()->addDays(4)->toDateString();
 
-        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'kind' => 'asset', 'invoice_date' => $twoMonthsAgo], $this->br1())
+        $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'kind' => 'asset', 'grn_date' => $twoMonthsAgo], $this->br1())
             ->assertCreated()->assertJsonPath('kind', 'asset')->json('id');
         $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => 1, 'quantity' => 1, 'unit_cost' => 1], $this->br1())->assertStatus(422); // no products
         $this->postJson("/api/v1/grns/{$grn}/asset-items", ['description' => 'Haier AC 1.5 ton', 'asset_category_id' => $equipment->id, 'quantity' => 2,

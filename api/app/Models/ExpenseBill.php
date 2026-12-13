@@ -12,12 +12,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class ExpenseBill extends Model
 {
-    protected $fillable = ['branch_id', 'payee_id', 'account_id', 'number', 'bill_no', 'bill_date', 'amount', 'withholding_tax_id', 'notes',
+    protected $fillable = ['branch_id', 'payee_id', 'account_id', 'number', 'bill_no', 'bill_date', 'amount', 'advance_tax', 'withholding_tax_id', 'notes',
         'created_by', 'voided_at', 'voided_by', 'void_reason'];
 
     protected function casts(): array
     {
-        return ['bill_date' => 'date:Y-m-d', 'amount' => 'integer', 'voided_at' => 'datetime'];
+        return ['bill_date' => 'date:Y-m-d', 'amount' => 'integer', 'advance_tax' => 'integer', 'voided_at' => 'datetime'];
     }
 
     public function payee(): BelongsTo

@@ -57,7 +57,7 @@ class FixedAssets
         if ($total <= 0) {
             throw new BusinessRuleException('The assets need their cost.');
         }
-        $date = ($grn->invoice_date ?? today())->toDateString();
+        $date = ($grn->grn_date ?? today())->toDateString();
         $count = 0;
         foreach ($grn->assetItems as $item) {
             for ($n = 0; $n < $item->quantity; $n++) {
@@ -69,7 +69,7 @@ class FixedAssets
                 $count++;
             }
         }
-        $grn->update(['status' => 'posted', 'total' => $total, 'discount' => 0, 'other_charges' => 0, 'posted_by' => auth()->id(), 'posted_at' => now()]);
+        $grn->update(['status' => 'posted', 'total' => $total, 'discount' => 0, 'posted_by' => auth()->id(), 'posted_at' => now()]);
         SupplierLedger::post($branch, $grn->supplier_id, 'grn', $total, "{$grn->number} (fixed assets)", $grn, $date);
         app(Bookkeeper::class)->grn($grn);
         Activity::log('grn.posted', "Received {$grn->number} from {$grn->supplier->name}: {$count} fixed asset(s), Rs ".number_format($total / 100, 2), $grn);

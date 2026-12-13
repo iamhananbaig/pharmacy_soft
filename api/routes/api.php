@@ -200,7 +200,6 @@ Route::middleware('auth:api')->group(function () {
             Route::post('/grns/{grn}/items/{item}/split', [GrnController::class, 'splitItem']);
             Route::post('/grns/{grn}/post', [GrnController::class, 'post']);
             Route::post('/grns/{grn}/reverse', [GrnController::class, 'reverse']);
-            Route::put('/grns/{grn}/invoice', [GrnController::class, 'invoice']);
         });
 
         Route::get('/purchase-returns', [PurchaseReturnController::class, 'index'])->middleware('permission:purchases:view');
@@ -282,9 +281,10 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/supplier-invoices', [SupplierPayablesController::class, 'storeInvoice'])->middleware('permission:accounts:post');
         Route::post('/supplier-invoices/{invoice}/void', [SupplierPayablesController::class, 'voidInvoice'])->middleware('permission:accounts:post');
         Route::get('/suppliers/{supplier}/payables', [SupplierPayablesController::class, 'payables'])->middleware('permission:accounts:view');
-        Route::post('/supplier-payments/preview-tax', [SupplierPayablesController::class, 'previewTax'])->middleware('permission:accounts:post');
+        Route::post('/supplier-payments/invoices/preview', [SupplierPayablesController::class, 'previewPayment'])->middleware('permission:accounts:post');
         Route::post('/supplier-payments/invoices', [SupplierPayablesController::class, 'pay'])->middleware('permission:accounts:post');
         Route::get('/supplier-advances', [SupplierPayablesController::class, 'advances'])->middleware('permission:accounts:view');
+        Route::post('/supplier-advances/preview', [SupplierPayablesController::class, 'previewAdvance'])->middleware('permission:accounts:post');
         Route::post('/supplier-advances', [SupplierPayablesController::class, 'storeAdvance'])->middleware('permission:accounts:post');
         // Expenses recorded first, paid later (the accountant)
         Route::get('/expense-bills', [ExpenseController::class, 'bills'])->middleware('permission:accounts:view');
@@ -358,6 +358,8 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/withholding-taxes', [SupplierPayablesController::class, 'storeTax'])->middleware('permission:accounts:manage');
     Route::put('/withholding-taxes/{tax}', [SupplierPayablesController::class, 'updateTax'])->middleware('permission:accounts:manage');
     Route::post('/withholding-taxes/{tax}/rates', [SupplierPayablesController::class, 'storeRate'])->middleware('permission:accounts:manage');
+    Route::put('/withholding-taxes/{tax}/rates/{rate}', [SupplierPayablesController::class, 'toggleRate'])->middleware('permission:accounts:manage');
+    Route::get('/withholding-rates', [SupplierPayablesController::class, 'rates'])->middleware('permission:accounts:view');
     Route::delete('/withholding-taxes/{tax}/rates/{rate}', [SupplierPayablesController::class, 'destroyRate'])->middleware('permission:accounts:manage');
     Route::get('/withholding/deductions', [SupplierPayablesController::class, 'deductions'])->middleware('permission:accounts:view');
     Route::get('/withholding/advance-tax', [SupplierPayablesController::class, 'advanceTax'])->middleware('permission:accounts:view');

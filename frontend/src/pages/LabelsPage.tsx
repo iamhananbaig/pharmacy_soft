@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast, showErrorToast } from '@/lib/toast';
-import { formatPKR } from '@/lib/format';
+import { formatDate, formatPKR } from '@/lib/format';
 import { ean13Modules, isEan13 } from '@/lib/ean13';
 import { LAYOUTS, expiryLabel, stickerPdf, type LayoutKey, type Sticker } from '@/lib/batchSticker';
 import type { Paginated } from '@/types/auth';
@@ -126,7 +126,7 @@ export function LabelsPage() {
           <FormField label="Goods received">
             <NativeSelect value={grnId} onChange={(e) => setParams(e.target.value ? { grn: e.target.value } : {})} aria-label="Goods received note">
               <NativeSelectOption value="">{rack !== null ? `Location ${rack === '-' ? '(none)' : rack}` : batchIds ? 'Chosen batches' : 'Pick a GRN…'}</NativeSelectOption>
-              {grns.map((g) => <NativeSelectOption key={g.id} value={String(g.id)}>{g.number} · {g.supplier.name}{g.supplier_invoice_no ? ` · ${g.supplier_invoice_no}` : ''}</NativeSelectOption>)}
+              {grns.map((g) => <NativeSelectOption key={g.id} value={String(g.id)}>{g.number} · {g.supplier.name}{g.grn_date ? ` · ${formatDate(g.grn_date)}` : ''}</NativeSelectOption>)}
             </NativeSelect>
           </FormField>
         </div>

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\BusinessRuleException;
+use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Grn;
 use App\Models\PurchaseOrder;
@@ -16,6 +17,7 @@ use App\Models\WithholdingDeduction;
 use App\Models\WithholdingDeposit;
 use App\Models\WithholdingTax;
 use App\Support\Activity;
+use App\Support\ChartOfAccounts;
 use App\Support\PaymentAccounts;
 use App\Support\Sequence;
 use App\Support\SupplierLedger;
@@ -185,70 +187,6 @@ class SupplierPayables
 
     // ── Withholding ────────────────────────────────────────────────────────────────────
 
-    /**
-     * The taxes to withhold from a supplier on `$date`: `$incomeBase` for income tax, `$salesBase` for
-     * sales tax. `$overrides`: `[{ withholding_tax_id, amount, reason? }]` — a different amount needs a reason.
-     *
-     * @return list<array{tax: WithholdingTax, filer: bool, rate: float, base: int, computed: int, amount: int, reason: ?string}>
-     */
-    public function withholding(Supplier $supplier, string $date, int $incomeBase, int $salesBase, array $overrides = []): array
-    {
-        $exempt = $supplier->taxExemptions()->pluck('withholding_taxes.id')->all();
-        $over = collect($overrides)->keyBy('withholding_tax_id');
-        $lines = [];
-        foreach (WithholdingTax::where('is_active', true)->orderBy('id')->get() as $tax) {
-            if (in_array($tax->id, $exempt, true)) {
-                continue;
-            }
-            $base = $tax->kind === 'income' ? $incomeBase : $salesBase;
-            if ($base <= 0) {
-                continue;
-            }
-            $rate = $tax->rateOn($date, $supplier->entity_type);
-            if (! $rate && ! $tax->rates()->exists()) {
-                continue; // not set up: nothing withheld under it
-            }
-            if (! $rate) {
-                throw new BusinessRuleException("{$tax->name}: no rate on ".date('d-M-y', strtotime($date)).' for '
-                    .($supplier->entity_type ? self::ENTITY_LABELS[$supplier->entity_type].' suppliers' : 'a supplier without an entity type — set it on the supplier (AOP, sole proprietor or company)')
-                    .', or add the rate in Accounts → Withholding tax.');
-            }
-            $filer = $tax->kind === 'income' ? $supplier->income_tax_filer : $supplier->sales_tax_filer;
-            $pct = $filer ? $rate->filer_rate : $rate->non_filer_rate;
-            $computed = (int) round($base * $pct / 100);
-            $amount = $computed;
-            $reason = null;
-            if ($o = $over->get($tax->id)) {
-                $amount = (int) $o['amount'];
-                $reason = trim((string) ($o['reason'] ?? '')) ?: null;
-                if ($amount < 0 || $amount > $base) {
-                    throw new BusinessRuleException("{$tax->name}: the amount must be between 0 and the amount it is worked out on.");
-                }
-                if ($amount !== $computed && ! $reason) {
-                    throw new BusinessRuleException("{$tax->name}: Rs ".number_format($amount / 100, 2).' instead of Rs '.number_format($computed / 100, 2).' — give the reason.', ['taxes' => ['Reason needed.']]);
-                }
-            }
-            if ($amount === 0 && $computed === 0) {
-                continue;
-            }
-            $lines[] = ['tax' => $tax, 'filer' => $filer, 'rate' => $pct, 'section' => $rate->section, 'tax_code' => $rate->tax_code, 'description' => $rate->description, 'base' => $base, 'computed' => $computed, 'amount' => $amount, 'reason' => $amount !== $computed ? $reason : null];
-        }
-
-        return $lines;
-    }
-
-    private function saveDeductions(array $lines, Branch $branch, int $supplierId, string $sourceType, int $sourceId, string $date): void
-    {
-        foreach ($lines as $l) {
-            if ($l['amount'] > 0) {
-                WithholdingDeduction::create([
-                    'branch_id' => $branch->id, 'supplier_id' => $supplierId, 'withholding_tax_id' => $l['tax']->id, 'source_type' => $sourceType, 'source_id' => $sourceId,
-                    'deduction_date' => $date, 'filer' => $l['filer'], 'rate' => $l['rate'], 'section' => $l['section'], 'tax_code' => $l['tax_code'], 'base' => $l['base'], 'amount' => $l['amount'], 'reason' => $l['reason'],
-                ]);
-            }
-        }
-    }
-
     /** Before a payment or advance is voided: its tax mustn't be deposited yet. Marks its deductions voided. */
     private function voidDeductions(string $sourceType, int $sourceId): void
     {
@@ -283,17 +221,27 @@ class SupplierPayables
             }
         }
         $accountId = PaymentAccounts::account($data['account_id'] ?? null, $data['method'], $date, true);
-        $taxes = $this->withholding($supplier, $date, (int) $data['amount'], 0, $data['taxes'] ?? []);
-        $tax = array_sum(array_column($taxes, 'amount'));
+        foreach ($data['adjustments'] ?? [] as $r) {
+            if (($r['type'] ?? null) !== 'withholding') {
+                throw new BusinessRuleException('An advance takes tax withheld only.');
+            }
+        }
+        $adj = PaymentAdjustments::build(['advance' => ['label' => 'advance', 'paid' => (int) $data['amount'], 'sales_tax' => 0]], $data['adjustments'] ?? [], [
+            'entity_type' => $supplier->entity_type, 'income_tax_filer' => $supplier->income_tax_filer, 'sales_tax_filer' => $supplier->sales_tax_filer,
+        ], $date);
+        $tax = $adj['withheld'];
 
-        return DB::transaction(function () use ($branch, $data, $supplier, $date, $accountId, $taxes, $tax) {
+        return DB::transaction(function () use ($branch, $data, $supplier, $date, $accountId, $adj, $tax) {
             $advance = SupplierAdvance::create([
                 'branch_id' => $branch->id, 'supplier_id' => $supplier->id, 'purchase_order_id' => $data['purchase_order_id'] ?? null,
                 'number' => Sequence::document('ADV', $branch), 'advance_date' => $date, 'amount' => (int) $data['amount'],
                 'paid' => (int) $data['amount'] - $tax, 'tax_withheld' => $tax, 'method' => $data['method'], 'account_id' => $accountId,
                 'reference' => $data['reference'] ?? null, 'notes' => $data['notes'] ?? null, 'created_by' => auth()->id(),
             ]);
-            $this->saveDeductions($taxes, $branch, $supplier->id, 'SupplierAdvance', $advance->id, $date);
+            foreach ($adj['deductions'] as $d) {
+                WithholdingDeduction::create([...$d, 'branch_id' => $branch->id, 'supplier_id' => $supplier->id, 'source_type' => 'SupplierAdvance',
+                    'source_id' => $advance->id, 'deduction_date' => $date]);
+            }
             $this->books->supplierAdvance($advance);
             Activity::log('supplier.advance', "Advance {$advance->number} to {$supplier->name}: Rs ".number_format($advance->amount / 100, 2)
                 .($tax ? ' (tax withheld Rs '.number_format($tax / 100, 2).')' : ''), $advance);
@@ -324,88 +272,153 @@ class SupplierPayables
     // ── Payments against invoices ──────────────────────────────────────────────────────
 
     /**
-     * `{ supplier_id, payment_date, method, account_id?, reference?, notes?, invoices: [{ id, amount }],
-     * on_account?, advances?: [{ id, amount }], taxes?: [{ withholding_tax_id, amount, reason? }] }`.
-     * Settles the invoices (and on-account part); the advances and tax withheld cover part, the rest is paid out.
+     * The payment as it would post, nothing saved: `{ supplier, date, settled, advance_adjusted, adjustments (PaymentAdjustments),
+     * amount (paid out), invoices, advances, lines }`. `$data`: `{ supplier_id, payment_date, method, account_id?, reference?,
+     * invoices: [{ id, amount }], on_account?, advances?: [{ id, amount }], adjustments?: [rows] }`.
      */
-    public function pay(Branch $branch, array $data): SupplierPayment
+    public function build(Branch $branch, array $data, bool $lock = false): array
     {
         $supplier = Supplier::findOrFail($data['supplier_id']);
         $date = $data['payment_date'];
+        $invoiceRows = collect($data['invoices'] ?? [])->filter(fn ($r) => (int) $r['amount'] !== 0)->values();
+        $q = SupplierInvoice::with('grn:id,number')->whereIn('id', $invoiceRows->pluck('id'));
+        $invoices = ($lock ? $q->lockForUpdate() : $q)->get()->keyBy('id');
+        $paid = $this->paidOn($invoices->keys()->all());
+        $items = [];
+        $picked = [];
+        foreach ($invoiceRows as $r) {
+            $inv = $invoices->get($r['id']);
+            if (! $inv || $inv->branch_id !== $branch->id || $inv->supplier_id !== $supplier->id || $inv->voided_at) {
+                throw new BusinessRuleException('An invoice isn’t this supplier’s at this branch, or it was voided.');
+            }
+            $due = $inv->amount - ($paid[$inv->id] ?? 0);
+            $amount = (int) $r['amount'];
+            if ($amount < 0 || $amount > $due) {
+                throw new BusinessRuleException("Invoice {$inv->invoice_no}: pay up to Rs ".number_format($due / 100, 2).'.');
+            }
+            $picked[] = ['invoice' => $inv, 'amount' => $amount];
+            $items[(string) $inv->id] = ['label' => "invoice {$inv->invoice_no}", 'paid' => $amount,
+                'sales_tax' => $inv->amount ? (int) round($inv->sales_tax * $amount / $inv->amount) : 0];
+        }
+        $onAccount = (int) ($data['on_account'] ?? 0);
+        if ($onAccount > 0) {
+            $items['account'] = ['label' => 'on account', 'paid' => $onAccount, 'sales_tax' => 0];
+        }
+        $settled = array_sum(array_column($items, 'paid'));
+        if ($settled <= 0) {
+            throw new BusinessRuleException('Pick the invoices to pay (or an amount on account).');
+        }
 
-        return DB::transaction(function () use ($branch, $data, $supplier, $date) {
-            $invoiceRows = collect($data['invoices'] ?? [])->filter(fn ($r) => (int) $r['amount'] !== 0);
-            $invoices = SupplierInvoice::with('grn:id,number')->whereIn('id', $invoiceRows->pluck('id'))->lockForUpdate()->get()->keyBy('id');
-            $paid = $this->paidOn($invoices->keys()->all());
-            $salesBase = 0;
-            $settled = 0;
-            foreach ($invoiceRows as $r) {
-                $inv = $invoices->get($r['id']);
-                if (! $inv || $inv->branch_id !== $branch->id || $inv->supplier_id !== $supplier->id || $inv->voided_at) {
-                    throw new BusinessRuleException('An invoice isn’t this supplier’s at this branch, or it was voided.');
-                }
-                $due = $inv->amount - ($paid[$inv->id] ?? 0);
-                $amount = (int) $r['amount'];
-                if ($amount < 0 || $amount > $due) {
-                    throw new BusinessRuleException("Invoice {$inv->invoice_no}: pay up to Rs ".number_format($due / 100, 2).'.');
-                }
-                $settled += $amount;
-                $salesBase += $inv->amount ? (int) round($inv->sales_tax * $amount / $inv->amount) : 0;
+        $advanceRows = collect($data['advances'] ?? [])->filter(fn ($r) => (int) $r['amount'] > 0)->values();
+        $q = SupplierAdvance::whereIn('id', $advanceRows->pluck('id'));
+        $advances = ($lock ? $q->lockForUpdate() : $q)->get()->keyBy('id');
+        $used = $this->usedOf($advances->keys()->all());
+        $usedRows = [];
+        foreach ($advanceRows as $r) {
+            $adv = $advances->get($r['id']);
+            if (! $adv || $adv->branch_id !== $branch->id || $adv->supplier_id !== $supplier->id || $adv->voided_at) {
+                throw new BusinessRuleException('An advance isn’t this supplier’s at this branch, or it was voided.');
             }
-            $onAccount = (int) ($data['on_account'] ?? 0);
-            $settled += $onAccount;
-            if ($settled <= 0) {
-                throw new BusinessRuleException('Pick the invoices to pay (or an amount on account).');
+            $left = $adv->amount - ($used[$adv->id] ?? 0);
+            if ((int) $r['amount'] > $left) {
+                throw new BusinessRuleException("Advance {$adv->number}: only Rs ".number_format($left / 100, 2).' is left.');
             }
+            $usedRows[] = ['advance' => $adv, 'amount' => (int) $r['amount']];
+        }
+        $adjusted = array_sum(array_column($usedRows, 'amount'));
+        if ($adjusted > $settled) {
+            throw new BusinessRuleException('More advance than the amount being settled.');
+        }
 
-            $advanceRows = collect($data['advances'] ?? [])->filter(fn ($r) => (int) $r['amount'] > 0);
-            $advances = SupplierAdvance::whereIn('id', $advanceRows->pluck('id'))->lockForUpdate()->get()->keyBy('id');
-            $used = $this->usedOf($advances->keys()->all());
-            $adjusted = 0;
-            foreach ($advanceRows as $r) {
-                $adv = $advances->get($r['id']);
-                if (! $adv || $adv->branch_id !== $branch->id || $adv->supplier_id !== $supplier->id || $adv->voided_at) {
-                    throw new BusinessRuleException('An advance isn’t this supplier’s at this branch, or it was voided.');
-                }
-                $left = $adv->amount - ($used[$adv->id] ?? 0);
-                if ((int) $r['amount'] > $left) {
-                    throw new BusinessRuleException("Advance {$adv->number}: only Rs ".number_format($left / 100, 2).' is left.');
-                }
-                $adjusted += (int) $r['amount'];
-            }
-            if ($adjusted > $settled) {
-                throw new BusinessRuleException('More advance than the amount being settled.');
-            }
+        $adj = PaymentAdjustments::build($items, $data['adjustments'] ?? [], [
+            'entity_type' => $supplier->entity_type, 'income_tax_filer' => $supplier->income_tax_filer, 'sales_tax_filer' => $supplier->sales_tax_filer,
+        ], $date);
+        $cash = $settled - $adjusted - $adj['reduce'] + $adj['add'];
 
-            // Income tax on what is paid now; the advance part was taxed when the advance was paid.
-            $taxes = $this->withholding($supplier, $date, $settled - $adjusted, $salesBase, $data['taxes'] ?? []);
-            $tax = array_sum(array_column($taxes, 'amount'));
-            $cash = $settled - $adjusted - $tax;
-            if ($cash < 0) {
-                throw new BusinessRuleException('The advance and tax withheld come to more than the amount being settled.');
+        $payables = ChartOfAccounts::system('payables');
+        $lines = [];
+        foreach ($picked as $p) {
+            $lines[] = ['account' => $payables, 'debit' => $p['amount'], 'credit' => 0, 'memo' => "Invoice {$p['invoice']->invoice_no} ({$p['invoice']->grn->number})"];
+        }
+        if ($onAccount > 0) {
+            $lines[] = ['account' => $payables, 'debit' => $onAccount, 'credit' => 0, 'memo' => 'On account'];
+        }
+        foreach ($usedRows as $u) {
+            $lines[] = ['account' => ChartOfAccounts::system('supplier_advances'), 'debit' => 0, 'credit' => $u['amount'], 'memo' => "Advance {$u['advance']->number}"];
+        }
+        array_push($lines, ...$adj['lines']);
+        if ($cash > 0) {
+            $from = $data['method'] === 'cash' ? ChartOfAccounts::cashFor($branch) : (! empty($data['account_id']) ? Account::find($data['account_id']) : null);
+            $lines[] = ['account' => $from, 'debit' => 0, 'credit' => $cash, 'memo' => $data['reference'] ?? null];
+        }
+
+        return ['supplier' => $supplier, 'date' => $date, 'settled' => $settled, 'advance_adjusted' => $adjusted, 'adjustments' => $adj, 'amount' => $cash,
+            'invoices' => $picked, 'on_account' => $onAccount, 'advances' => $usedRows, 'lines' => $lines];
+    }
+
+    /** The preview as JSON (live voucher in the Pay window). */
+    public function preview(Branch $branch, array $data): array
+    {
+        $v = $this->build($branch, $data);
+
+        return [
+            'settled' => $v['settled'], 'advance_adjusted' => $v['advance_adjusted'], 'tax_withheld' => $v['adjustments']['withheld'],
+            'reduce' => $v['adjustments']['reduce'], 'add' => $v['adjustments']['add'], 'amount' => $v['amount'],
+            'adjustments' => PaymentAdjustments::record($v['adjustments']['rows']),
+            'lines' => self::linesJson($v['lines']),
+        ];
+    }
+
+    public static function linesJson(array $lines): array
+    {
+        return array_map(fn ($l) => ['account_id' => $l['account']?->id, 'account' => $l['account']?->label() ?? 'Pick the account it is paid from',
+            'memo' => $l['memo'] ?? null, 'debit' => $l['debit'], 'credit' => $l['credit']], $lines);
+    }
+
+    /** Saves and posts exactly what `build()` shows. */
+    public function pay(Branch $branch, array $data): SupplierPayment
+    {
+        return DB::transaction(function () use ($branch, $data) {
+            $v = $this->build($branch, $data, true);
+            if ($v['amount'] < 0) {
+                throw new BusinessRuleException('The advances and adjustments come to more than is being paid.');
             }
-            $accountId = $cash > 0 ? PaymentAccounts::account($data['account_id'] ?? null, $data['method'], $date, true) : null;
-            $drawerId = $cash > 0 ? PaymentAccounts::drawer($data['drawer_user_id'] ?? null, $data['method'], $branch) : null;
+            $date = $v['date'];
+            $supplier = $v['supplier'];
+            $accountId = $v['amount'] > 0 ? PaymentAccounts::account($data['account_id'] ?? null, $data['method'], $date, true) : null;
+            $drawerId = $v['amount'] > 0 ? PaymentAccounts::drawer($data['drawer_user_id'] ?? null, $data['method'], $branch) : null;
 
             $payment = SupplierPayment::create([
                 'branch_id' => $branch->id, 'supplier_id' => $supplier->id, 'number' => Sequence::document('PAY', $branch), 'payment_date' => $date,
-                'amount' => $cash, 'settled' => $settled, 'advance_adjusted' => $adjusted, 'tax_withheld' => $tax,
+                'amount' => $v['amount'], 'settled' => $v['settled'], 'advance_adjusted' => $v['advance_adjusted'], 'tax_withheld' => $v['adjustments']['withheld'],
+                'adjustments' => PaymentAdjustments::record($v['adjustments']['rows']),
                 'method' => $data['method'], 'account_id' => $accountId, 'drawer_user_id' => $drawerId, 'reference' => $data['reference'] ?? null, 'notes' => $data['notes'] ?? null, 'created_by' => auth()->id(),
             ]);
-            foreach ($invoiceRows as $r) {
-                $payment->invoices()->create(['supplier_invoice_id' => $r['id'], 'amount' => (int) $r['amount']]);
+            foreach ($v['invoices'] as $p) {
+                $payment->invoices()->create(['supplier_invoice_id' => $p['invoice']->id, 'amount' => $p['amount']]);
             }
-            foreach ($advanceRows as $r) {
-                $payment->adjustments()->create(['supplier_advance_id' => $r['id'], 'amount' => (int) $r['amount']]);
+            foreach ($v['advances'] as $u) {
+                $payment->adjustments()->create(['supplier_advance_id' => $u['advance']->id, 'amount' => $u['amount']]);
             }
-            $this->saveDeductions($taxes, $branch, $supplier->id, 'SupplierPayment', $payment->id, $date);
+            foreach ($v['adjustments']['deductions'] as $d) {
+                WithholdingDeduction::create([...$d, 'branch_id' => $branch->id, 'supplier_id' => $supplier->id, 'source_type' => 'SupplierPayment',
+                    'source_id' => $payment->id, 'deduction_date' => $date]);
+            }
 
             $refs = self::invoiceRefs($payment);
-            SupplierLedger::post($branch, $supplier->id, 'payment', -$settled, $payment->number.($refs ? " — {$refs}" : ' on account'), $payment, $date);
-            $this->books->supplierPayment($payment);
-            Activity::log('supplier.payment', "Paid {$supplier->name} {$payment->number}: settled Rs ".number_format($settled / 100, 2)
-                .($adjusted ? ', advance Rs '.number_format($adjusted / 100, 2) : '').($tax ? ', tax withheld Rs '.number_format($tax / 100, 2) : '')
-                .', paid Rs '.number_format($cash / 100, 2), $payment);
+            SupplierLedger::post($branch, $supplier->id, 'payment', -$v['settled'], $payment->number.($refs ? " — {$refs}" : ' on account'), $payment, $date);
+            if (JournalService::books($date)) {
+                $from = $accountId ? Account::findOrFail($accountId) : ChartOfAccounts::cashFor($branch);
+                app(JournalService::class)->post([
+                    'branch' => $branch, 'date' => $date, 'type' => 'supplier-payment', 'memo' => "Paid {$payment->number}".($refs ? " — {$refs}" : ''),
+                    'payee' => $supplier->name, 'reference' => $payment->reference, 'source' => $payment, 'drawer_user_id' => $drawerId,
+                ], array_map(fn ($l) => $l['account'] ? $l : [...$l, 'account' => $from], $v['lines']));
+            }
+            Activity::log('supplier.payment', "Paid {$supplier->name} {$payment->number}: settled Rs ".number_format($v['settled'] / 100, 2)
+                .($v['advance_adjusted'] ? ', advance Rs '.number_format($v['advance_adjusted'] / 100, 2) : '')
+                .($v['adjustments']['reduce'] ? ', adjustments −Rs '.number_format($v['adjustments']['reduce'] / 100, 2) : '')
+                .($v['adjustments']['add'] ? ', +Rs '.number_format($v['adjustments']['add'] / 100, 2) : '')
+                .', paid Rs '.number_format($v['amount'] / 100, 2), $payment);
 
             return $payment;
         });

@@ -3,21 +3,26 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A withholding tax's rate (% for filers and non-filers) from `effective_from` until the next one for the
- * same entity types: its law `section`, `tax_code`, `description`, and the supplier `entities` it applies
- * to (aop, sole_proprietor, company; null = all).
+ * A withholding tax's rate (% for filers and non-filers): its law `section`, `tax_code`, `description`, and
+ * the party `entities` it applies to (aop, sole_proprietor, company; null = all). Switched off when it changes.
  */
 class WithholdingTaxRate extends Model
 {
     public const ENTITIES = ['aop', 'sole_proprietor', 'company'];
 
-    protected $fillable = ['withholding_tax_id', 'effective_from', 'section', 'tax_code', 'description', 'entities', 'filer_rate', 'non_filer_rate', 'created_by'];
+    protected $fillable = ['withholding_tax_id', 'section', 'tax_code', 'description', 'entities', 'filer_rate', 'non_filer_rate', 'is_active', 'created_by'];
 
     protected function casts(): array
     {
-        return ['effective_from' => 'date:Y-m-d', 'entities' => 'array', 'filer_rate' => 'float', 'non_filer_rate' => 'float'];
+        return ['entities' => 'array', 'filer_rate' => 'float', 'non_filer_rate' => 'float', 'is_active' => 'boolean'];
+    }
+
+    public function withholdingTax(): BelongsTo
+    {
+        return $this->belongsTo(WithholdingTax::class);
     }
 
     /** Applies to suppliers of this entity type (a rate for every type applies to all, and to suppliers with none). */

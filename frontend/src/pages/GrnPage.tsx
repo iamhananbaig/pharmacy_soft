@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { AssetGrnLines } from '@/components/purchasing/AssetGrnLines';
+import { DateInput } from '@/components/DateInput';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
@@ -190,6 +191,7 @@ export function GrnPage() {
         {grn.branch && <StatusBadge status={grn.branch.code} variant="outline" />}
         {draft ? (
           <>
+            <FormField label="GRN date"><DateInput value={grn.grn_date ?? ''} max={new Date().toLocaleDateString('en-CA')} required onChange={(e) => e.target.value && updateHeader({ grn_date: e.target.value })} className="w-40" /></FormField>
             {branch?.has_back_store && (
               <label className="flex items-center gap-2 text-sm h-9" title="Unticked: the goods go to the back store">
                 <input type="checkbox" className="size-4" checked={grn.to_shelf} onChange={(e) => updateHeader({ to_shelf: e.target.checked })} />
@@ -212,7 +214,7 @@ export function GrnPage() {
                 {grn.notes && ` · ${grn.notes}`}
               </span>
             ) : (
-              <span className="text-sm text-muted-foreground">{grn.supplier_invoice_no && `Invoice ${grn.supplier_invoice_no}`}{grn.notes && ` · ${grn.notes}`}</span>
+              <span className="text-sm text-muted-foreground">{grn.grn_date && `Received ${formatDate(grn.grn_date)}`}{grn.notes && ` · ${grn.notes}`}</span>
             )}
           </>
         )}
@@ -358,8 +360,7 @@ export function GrnPage() {
         <div className="w-full max-w-sm space-y-2 rounded-xl border bg-card p-3 text-sm">
           <Row label={`Items (${grn.kind === 'asset' ? grn.asset_items?.length ?? 0 : grn.lines.length})`} value={formatPKR(grn.subtotal)} />
           {grn.kind !== 'asset' && <Row label="Invoice discount" value={draft ? <MoneyInput value={grn.discount} onSave={(v) => updateHeader({ discount: v })} /> : `${formatPKR(-(grn.discount))}`} />}
-          {grn.other_charges > 0 && <Row label="Advance tax (entered on this GRN before invoices)" value={formatPKR(grn.other_charges)} />}
-          <div className="border-t pt-2"><Row label={<b>{grn.other_charges > 0 ? 'Total payable' : 'Goods total'}</b>} value={<b className="text-base">{formatPKR(grn.total)}</b>} /></div>
+          <div className="border-t pt-2"><Row label={<b>Goods total</b>} value={<b className="text-base">{formatPKR(grn.total)}</b>} /></div>
           {draft && (
             <div className="flex gap-2 pt-2">
               <Button variant="outline" onClick={() => act('delete')} disabled={busy}><Trash className="size-4 mr-1" />Delete</Button>

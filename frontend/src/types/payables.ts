@@ -9,7 +9,7 @@ export interface SupplierInvoice {
   voided_at: string | null; void_reason: string | null;
 }
 
-export interface UninvoicedGrn { id: number; number: string; supplier: { id: number; name: string }; total: number; advance_tax_on_grn: number; date: string | null; old_invoice_no: string | null }
+export interface UninvoicedGrn { id: number; number: string; supplier: { id: number; name: string }; total: number; date: string | null }
 
 export interface Payables {
   balance: number;
@@ -34,7 +34,7 @@ export interface TaxOverride { withholding_tax_id: number; amount: number; reaso
 export interface WithholdingTax {
   id: number; name: string; kind: 'income' | 'sales'; is_active: boolean;
   account: { id: number; label: string };
-  rates: { id: number; effective_from: string; section: string | null; tax_code: string | null; description: string | null; entities: EntityType[]; filer_rate: number; non_filer_rate: number }[];
+  rates: { id: number; section: string | null; tax_code: string | null; description: string | null; entities: EntityType[]; filer_rate: number; non_filer_rate: number; is_active: boolean }[];
 }
 
 export interface Deduction {
@@ -55,7 +55,7 @@ export const ENTITY_LABEL: Record<EntityType, string> = { aop: 'AOP', sole_propr
 
 /** Advance income tax (236H) on supplier invoices, party-wise (GET /withholding/advance-tax). */
 export interface AdvanceTaxReport {
-  rows: { date: string; branch: string | null; supplier: { id: number; name: string; ntn: string | null; strn: string | null }; invoice_no: string | null; grn: { id: number; number: string }; amount: number; advance_tax: number; source: 'invoice' | 'grn' }[];
+  rows: { date: string; branch: string | null; supplier: { id: number; name: string; ntn: string | null; strn: string | null }; invoice_no: string | null; grn: { id: number; number: string }; amount: number; advance_tax: number }[];
   suppliers: { id: number; name: string; ntn: string | null; strn: string | null; count: number; advance_tax: number }[];
   total: number;
 }
