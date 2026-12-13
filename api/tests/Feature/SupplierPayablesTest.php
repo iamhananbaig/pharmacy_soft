@@ -180,4 +180,24 @@ class SupplierPayablesTest extends TestCase
         $this->putJson("/api/v1/suppliers/{$this->supplierId}", ['entity_type' => 'sole_proprietor'], $this->admin())->assertOk();
         $this->assertSame(5.5, (float) $preview()->json('0.rate'));
     }
+
+    public function test_advance_tax_is_entered_on_the_invoice(): void
+    {
+        $grn = $this->receive(10, 100000); // Rs 10,000 of goods
+        $base = ['grn_id' => $grn, 'invoice_no' => 'AT-1', 'invoice_date' => today()->toDateString(), 'advance_tax' => 5000];
+        $this->postJson('/api/v1/supplier-invoices', [...$base, 'amount' => 1000000], $this->br1())->assertStatus(422); // Rs 10,000 + Rs 50 expected
+        $this->postJson('/api/v1/supplier-invoices', [...$base, 'amount' => 1005000], $this->br1())->assertCreated()->assertJsonPath('difference', 0);
+
+        // Owed the goods and the tax; the tax is in Advance income tax.
+        $this->assertSame(1005000, $this->getJson("/api/v1/suppliers/{$this->supplierId}/payables", $this->br1())->json('balance'));
+        $this->assertSame(5000, $this->balance('advance_tax'));
+        $check = collect($this->getJson('/api/v1/accounts/books-check', $this->admin())->json('rows'))->keyBy('key');
+        $this->assertSame(0, $check['payables']['difference']);
+
+        // Party-wise.
+        $report = $this->getJson('/api/v1/withholding/advance-tax', $this->admin())->assertOk()->json();
+        $this->assertSame(5000, $report['total']);
+        $this->assertSame([['Muller & Phipps', 1, 5000]], array_map(fn ($s) => [$s['name'], $s['count'], $s['advance_tax']], $report['suppliers']));
+        $this->assertSame('AT-1', $report['rows'][0]['invoice_no']);
+    }
 }

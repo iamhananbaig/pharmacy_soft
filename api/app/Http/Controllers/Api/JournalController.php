@@ -61,7 +61,8 @@ class JournalController extends Controller
 
     /**
      * `{ type, entry_date, branch_id, memo?, payee?, reference?, … }` then by type:
-     * - expense: `account_id` (an expense), `paid_from_id` (cash / bank / wallet), `amount`
+     * - expense (a payment): `account_id` (an expense, or a liability the accountant made — Salaries payable,
+     *   Rent payable…: paying off what was booked as owed), `paid_from_id` (cash / bank / wallet), `amount`
      * - transfer: `from_id`, `to_id` (money accounts), `amount`
      * - capital / drawings: `account_id` (the money account it goes into / comes out of), `amount`
      * - journal / opening: `lines: [{ account_id, debit, credit, memo? }]`
@@ -102,8 +103,10 @@ class JournalController extends Controller
         [$memo, $lines] = match ($type) {
             'expense' => (function () use ($data, $money, $amount) {
                 $expense = Account::findOrFail($data['account_id']);
-                if ($expense->type !== 'expense') {
-                    throw new BusinessRuleException("{$expense->label()} is not an expense account.");
+                // A liability the app keeps itself (supplier payables, taxes, …) is settled by its own documents.
+                $owed = $expense->type === 'liability' && ! $expense->system_key;
+                if ($expense->type !== 'expense' && ! $owed) {
+                    throw new BusinessRuleException("{$expense->label()} can’t be paid here — pick an expense, or an amount owed such as Salaries payable.");
                 }
                 $from = $money($data['paid_from_id'], 'Paid from');
 

@@ -3,7 +3,7 @@ import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
 import { formatDate, formatPKR } from '@/lib/format';
-import { ENTITY_LABEL, TAX_KIND, type Deduction, type Deposit, type EntityType, type WithholdingTax } from '@/types/payables';
+import { ENTITY_LABEL, TAX_KIND, type AdvanceTaxReport, type Deduction, type Deposit, type EntityType, type WithholdingTax } from '@/types/payables';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -36,15 +36,17 @@ export function WithholdingPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 p-3 sm:p-6">
-      <PageHeader title="Withholding tax" description="Income tax and sales tax withheld from supplier payments and advances, their deposits with FBR, and the rates." />
+      <PageHeader title="Withholding tax" description="Income tax and sales tax withheld from supplier payments and advances, their deposits with FBR, advance tax paid on supplier invoices, and the rates." />
       <Tabs defaultValue="withheld">
         <TabsList>
           <TabsTrigger value="withheld">Tax withheld</TabsTrigger>
           <TabsTrigger value="deposits">Deposits</TabsTrigger>
+          <TabsTrigger value="advance">Advance tax (236H)</TabsTrigger>
           <TabsTrigger value="rates">Taxes & rates</TabsTrigger>
         </TabsList>
         <TabsContent value="withheld" className="mt-4"><Withheld taxes={taxes} canPost={hasPermission('accounts:post')} /></TabsContent>
         <TabsContent value="deposits" className="mt-4"><Deposits canPost={hasPermission('accounts:post')} /></TabsContent>
+        <TabsContent value="advance" className="mt-4"><AdvanceTax /></TabsContent>
         <TabsContent value="rates" className="mt-4"><Rates taxes={taxes} canManage={hasPermission('accounts:manage')} reload={loadTaxes} /></TabsContent>
       </Tabs>
     </div>
@@ -147,6 +149,86 @@ function Withheld({ taxes, canPost }: { taxes: WithholdingTax[]; canPost: boolea
         </div>
       )}
       <DepositDialog open={depositing} rows={pickedRows} onClose={() => setDepositing(false)} onSaved={() => { setDepositing(false); void load(); }} />
+    </div>
+  );
+}
+
+/** Advance income tax (236H) charged by suppliers on their invoices — party-wise, for the period. */
+function AdvanceTax() {
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(today());
+  const [branchId, setBranchId] = useState<number | null>(null);
+  const [detail, setDetail] = useState(false);
+  const [data, setData] = useState<AdvanceTaxReport | null>(null);
+  useEffect(() => {
+    api.get<AdvanceTaxReport>('/withholding/advance-tax', { params: { from, to, branch_id: branchId ?? undefined } })
+      .then((r) => setData(r.data)).catch((e) => showErrorToast(e, 'Failed to load the advance tax'));
+  }, [from, to, branchId]);
+  type Row = AdvanceTaxReport['rows'][number];
+  type Party = AdvanceTaxReport['suppliers'][number];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-2">
+        <DateInput required value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label="From" />
+        <DateInput required value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label="To" />
+        <BranchSelect value={branchId} onChange={setBranchId} className="w-44" />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={detail} onChange={(e) => setDetail(e.target.checked)} />Each invoice</label>
+        <div className="flex-1" />
+        <ExportMenu disabled={!data?.rows.length} build={() => data && ({
+          filename: `advance-tax-${from}-to-${to}`, heading: `Advance income tax (236H) ${formatDate(from)} – ${formatDate(to)}`,
+          tables: [
+            { title: 'By supplier', columns: [
+              { header: 'Supplier', value: (r: Party) => r.name, width: 30 },
+              { header: 'NTN', value: (r: Party) => r.ntn ?? '' },
+              { header: 'STRN', value: (r: Party) => r.strn ?? '' },
+              { header: 'Invoices', value: (r: Party) => r.count },
+              { header: 'Advance tax', value: (r: Party) => r.advance_tax / 100, type: 'money' },
+            ], rows: data.suppliers },
+            { title: 'Invoices', columns: [
+              { header: 'Date', value: (r: Row) => formatDate(r.date), width: 11 },
+              { header: 'Supplier', value: (r: Row) => r.supplier.name, width: 28 },
+              { header: 'NTN', value: (r: Row) => r.supplier.ntn ?? '' },
+              { header: 'Invoice', value: (r: Row) => r.invoice_no ?? '' },
+              { header: 'GRN', value: (r: Row) => r.grn.number },
+              { header: 'Invoice amount', value: (r: Row) => r.amount / 100, type: 'money' },
+              { header: 'Advance tax', value: (r: Row) => r.advance_tax / 100, type: 'money' },
+            ], rows: data.rows },
+          ],
+        })} />
+      </div>
+      {data === null ? <TableSkeleton columns={5} /> : data.rows.length === 0 ? <EmptyState title="No advance tax" description="No supplier invoice carried advance tax in this period" /> : detail ? (
+        <Table>
+          <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Supplier</TableHead><TableHead>Invoice</TableHead><TableHead>GRN</TableHead><TableHead className="text-right">Invoice amount</TableHead><TableHead className="text-right">Advance tax</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {data.rows.map((r) => (
+              <TableRow key={`${r.source}-${r.grn.id}`}>
+                <TableCell className="whitespace-nowrap">{formatDate(r.date)}{r.branch && <StatusBadge status={r.branch} variant="outline" className="ml-1.5" />}</TableCell>
+                <TableCell>{r.supplier.name}{r.supplier.ntn && <div className="text-xs text-muted-foreground">NTN {r.supplier.ntn}</div>}</TableCell>
+                <TableCell>{r.invoice_no ?? '—'}{r.source === 'grn' && <div className="text-xs text-muted-foreground">entered on the GRN</div>}</TableCell>
+                <TableCell>{r.grn.number}</TableCell>
+                <TableCell className="money text-right tabular-nums">{formatPKR(r.amount)}</TableCell>
+                <TableCell className="money text-right font-medium tabular-nums">{formatPKR(r.advance_tax)}</TableCell>
+              </TableRow>
+            ))}
+            <TableRow className="font-medium hover:bg-transparent"><TableCell colSpan={5}>Total</TableCell><TableCell className="money text-right tabular-nums">{formatPKR(data.total)}</TableCell></TableRow>
+          </TableBody>
+        </Table>
+      ) : (
+        <Table>
+          <TableHeader><TableRow><TableHead>Supplier</TableHead><TableHead>NTN</TableHead><TableHead>STRN</TableHead><TableHead className="text-right">Invoices</TableHead><TableHead className="text-right">Advance tax</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {data.suppliers.map((p) => (
+              <TableRow key={p.id}>
+                <TableCell>{p.name}</TableCell><TableCell>{p.ntn ?? '—'}</TableCell><TableCell>{p.strn ?? '—'}</TableCell>
+                <TableCell className="text-right tabular-nums">{p.count}</TableCell>
+                <TableCell className="money text-right font-medium tabular-nums">{formatPKR(p.advance_tax)}</TableCell>
+              </TableRow>
+            ))}
+            <TableRow className="font-medium hover:bg-transparent"><TableCell colSpan={4}>Total</TableCell><TableCell className="money text-right tabular-nums">{formatPKR(data.total)}</TableCell></TableRow>
+          </TableBody>
+        </Table>
+      )}
     </div>
   );
 }

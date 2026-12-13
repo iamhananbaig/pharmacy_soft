@@ -48,8 +48,8 @@ class JournalEntry extends Model
         'returns-day' => 'Day’s refunds',
         'supplier-advance' => 'Supplier advance',
         'supplier-advance-void' => 'Supplier advance voided',
-        'invoice-difference' => 'Supplier invoice difference',
-        'invoice-difference-void' => 'Supplier invoice difference voided',
+        'supplier-invoice' => 'Supplier invoice (advance tax / difference)',
+        'supplier-invoice-void' => 'Supplier invoice voided',
         'withholding-deposit' => 'Withheld tax deposited',
         'withholding-deposit-void' => 'Withheld tax deposit voided',
     ];

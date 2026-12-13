@@ -108,7 +108,7 @@ export function VouchersPage() {
 
       {canPost && (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setCreating('expense')} disabled={!accounts || !!notStarted} className="bg-accent hover:bg-accent/90 text-accent-foreground"><Receipt className="size-4 mr-1" />Expense</Button>
+          <Button variant="outline" onClick={() => setCreating('expense')} disabled={!accounts || !!notStarted}><Receipt className="size-4 mr-1" />Payment</Button>
           <Button variant="outline" onClick={() => setCreating('transfer')} disabled={!accounts || !!notStarted}><ArrowsLeftRight className="size-4 mr-1" />Transfer</Button>
           <Button variant="outline" onClick={() => setCreating('capital')} disabled={!accounts || !!notStarted}><UserCircle className="size-4 mr-1" />Owner capital</Button>
           <Button variant="outline" onClick={() => setCreating('drawings')} disabled={!accounts || !!notStarted}><UserCircle className="size-4 mr-1" />Owner drawings</Button>

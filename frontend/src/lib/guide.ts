@@ -255,7 +255,7 @@ export const GUIDE: GuideSection[] = [
         title: 'Invoices, advances and tax withheld (the accountant)',
         blocks: [
           { steps: [
-            'The store posts the GRN without the invoice. Then Accounts → Supplier invoices → Post an invoice: pick the GRN, type the invoice number, date, amount and the sales tax on it from the paper. It must match the GRN — if it doesn’t, check the GRN, or give the reason and the difference goes to the supplier’s balance.',
+            'The store posts the GRN without the invoice. Then Accounts → Supplier invoices → Post an invoice: pick the GRN, type the invoice number, date, amount, the sales tax on it and the advance tax (236H) from the paper. The invoice must equal the GRN’s goods plus the advance tax — if it doesn’t, check the GRN, or give the reason and the difference goes to the supplier’s balance. The advance tax is added to what you owe and booked to Advance income tax; Withholding tax → Advance tax (236H) shows it supplier by supplier.',
             'Advance before the goods: on the supplier’s page press Advance — general, or against one of their purchase orders. Income tax is withheld from it now.',
             'Paying: on the supplier’s page press Pay invoices. Tick the invoices (or type part of one), use any advance, and check the tax withheld — worked out from the rate on the payment date for a filer or non-filer. Change an amount only with a reason. The rest is paid from the bank or cash.',
             'Accounts → Withholding tax: what was withheld, by supplier with NTN / STRN (export for the challan). Tick what one challan pays and Record deposit with the CPR number. Rates live under Taxes & rates — add a new rate with the date it starts; older payments keep the old rate.',
@@ -566,11 +566,11 @@ export const GUIDE: GuideSection[] = [
         ],
       },
       {
-        title: 'Record an expense',
+        title: 'Record an expense or a payment',
         blocks: [
-          shot('expense', 'Vouchers → Expense'),
+          shot('expense', 'Vouchers → Payment'),
           { steps: [
-            'Accounts → Vouchers → Expense.',
+            'Accounts → Vouchers → Payment.',
             'Date, branch, the expense (Rent, Electricity… — type to search), amount.',
             'Paid from: the branch cash or a bank account. Paid to: e.g. K-Electric.',
             'Cash from a cashier’s drawer? Pick the drawer — their cash closing counts it.',
@@ -581,6 +581,7 @@ export const GUIDE: GuideSection[] = [
             'Owner capital / drawings: money the owner puts in or takes out.',
             'Journal voucher: anything else. Debits must equal credits.',
           ] },
+          { tip: 'Salaries owed at month end, paid later: make a liability account once (Chart of accounts → e.g. 2400 Salaries payable). At month end, a Journal voucher: debit Salaries & wages, credit Salaries payable. When paid, a Payment from that account: pick Salaries payable as the amount owed, paid from the bank — in parts if need be.' },
         ],
       },
       {

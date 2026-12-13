@@ -92,14 +92,15 @@ class PurchasingTest extends TestCase
 
         $this->postJson("/api/v1/grns/{$grn['id']}/post", [], $this->br1())->assertStatus(422);
 
-        // 10 boxes at Rs 280 less 2%, 1 box free; Rs 100 invoice discount; Rs 14 advance tax.
+        // 10 boxes at Rs 280 less 2%, 1 box free; Rs 100 invoice discount. (Advance tax goes on the supplier invoice, not the GRN.)
         $detail = $this->putJson("/api/v1/grns/{$grn['id']}/items/{$lineId}", ['quantity' => 10, 'bonus_qty' => 1, 'unit_cost' => 28000, 'discount_percent' => 2, 'mrp' => 33000], $this->br1())->assertOk();
         $this->assertSame([], $detail->json('lines.0.errors'));
         $this->assertSame(274400, $detail->json('subtotal'));
-        $this->putJson("/api/v1/grns/{$grn['id']}", ['discount' => 10000, 'other_charges' => 1400], $this->br1())->assertOk()->assertJsonPath('total', 265800);
+        $this->putJson("/api/v1/grns/{$grn['id']}", ['other_charges' => 1400], $this->br1())->assertStatus(422);
+        $this->putJson("/api/v1/grns/{$grn['id']}", ['discount' => 10000, 'other_charges' => 0], $this->br1())->assertOk()->assertJsonPath('total', 264400);
 
-        $posted = $this->postJson("/api/v1/grns/{$grn['id']}/post", [], $this->br1())->assertOk()->assertJsonPath('status', 'posted')->assertJsonPath('total', 265800);
-        // Stock cost = (274400 − 10000) / 1100 tablets; the advance tax is not stock cost.
+        $posted = $this->postJson("/api/v1/grns/{$grn['id']}/post", [], $this->br1())->assertOk()->assertJsonPath('status', 'posted')->assertJsonPath('total', 264400);
+        // Stock cost = (274400 − 10000) / 1100 tablets.
         $this->assertEqualsWithDelta(240.3636, $posted->json('lines.0.base_cost'), 0.0001);
 
         $batch = Batch::where('product_id', $this->productId)->sole();
@@ -110,7 +111,7 @@ class PurchasingTest extends TestCase
         $this->assertSame([280.0, 2.0, true], [(float) $sp->last_cost, (float) $sp->last_discount_percent, $sp->is_preferred]);
 
         $balances = $this->getJson('/api/v1/supplier-balances', $this->br1())->assertOk();
-        $this->assertSame(265800, $balances->json('total'));
+        $this->assertSame(264400, $balances->json('total'));
         $this->assertSame(0, $balances->json('overdue')); // within the 30-day terms
         $this->assertSame(0, $this->getJson('/api/v1/supplier-balances', $this->admin($this->branches['BR2']))->json('total'));
 

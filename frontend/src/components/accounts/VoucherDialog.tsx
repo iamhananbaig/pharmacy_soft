@@ -27,7 +27,7 @@ interface OpeningRef {
 }
 
 const DESCRIPTION: Record<ManualType, string> = {
-  expense: 'Money spent on running the shop: rent, salaries, bills…',
+  expense: 'Money paid out: an expense (rent, salaries, bills…), or paying off an amount booked as owed (Salaries payable, Rent payable…).',
   transfer: 'Money moved between cash, bank and wallet accounts — e.g. the day’s cash deposited in the bank.',
   capital: 'Money the owner puts into the business.',
   drawings: 'Money the owner takes out of the business for personal use.',
@@ -152,7 +152,8 @@ export function VoucherDialog({ type, accounts, startDate, onClose, onSaved }: {
 
           {type === 'expense' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Expense" required><AccountPicker accounts={accounts} value={accountId} onChange={setAccountId} filter={(a) => a.type === 'expense' && !COST_OF_SALES.includes(a.system_key ?? '')} required /></FormField>
+              <FormField label="Expense or amount owed" required><AccountPicker accounts={accounts} value={accountId} onChange={setAccountId}
+                filter={(a) => (a.type === 'expense' && !COST_OF_SALES.includes(a.system_key ?? '')) || (a.type === 'liability' && !a.system_key)} required /></FormField>
               <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></FormField>
               <FormField label="Paid from" required><AccountPicker accounts={accounts} value={otherId} onChange={setOtherId} filter={money} required /></FormField>
               <FormField label="Paid to"><Input value={payee} onChange={(e) => setPayee(e.target.value)} maxLength={120} placeholder="e.g. K-Electric, landlord" /></FormField>

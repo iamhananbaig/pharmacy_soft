@@ -357,17 +357,28 @@ class Bookkeeper
         return [[ChartOfAccounts::system('supplier_advances'), $a->amount, 0], [$from, 0, $a->paid], ...$this->taxLines('SupplierAdvance', $a->id)];
     }
 
-    /** An invoice for more (+) or less (−) than its GRN: the difference against what is owed to the supplier. */
-    public function invoiceDifference(SupplierInvoice $i): ?JournalEntry
+    /**
+     * A supplier invoice's own entry: its advance income tax (236H) and any difference from its GRN, both
+     * added to what is owed to the supplier.
+     */
+    public function supplierInvoice(SupplierInvoice $i): ?JournalEntry
     {
-        return $this->post($i->branch_id, $i->invoice_date->toDateString(), 'invoice-difference', "Invoice {$i->invoice_no}: {$i->difference_reason}", $i,
-            self::signed(ChartOfAccounts::system('invoice_differences'), ChartOfAccounts::system('payables'), $i->difference));
+        return $this->post($i->branch_id, $i->invoice_date->toDateString(), 'supplier-invoice', "Invoice {$i->invoice_no}".($i->advance_tax ? ' — advance tax' : '').($i->difference ? " — {$i->difference_reason}" : ''),
+            $i, $this->supplierInvoiceLines($i));
     }
 
-    public function invoiceDifferenceVoid(SupplierInvoice $i): ?JournalEntry
+    public function supplierInvoiceVoid(SupplierInvoice $i): ?JournalEntry
     {
-        return $this->post($i->branch_id, today()->toDateString(), 'invoice-difference-void', "Invoice {$i->invoice_no} voided", $i,
-            self::signed(ChartOfAccounts::system('payables'), ChartOfAccounts::system('invoice_differences'), $i->difference));
+        return $this->post($i->branch_id, today()->toDateString(), 'supplier-invoice-void', "Invoice {$i->invoice_no} voided", $i, self::swap($this->supplierInvoiceLines($i)));
+    }
+
+    private function supplierInvoiceLines(SupplierInvoice $i): array
+    {
+        return [
+            [ChartOfAccounts::system('advance_tax'), $i->advance_tax, 0],
+            ...self::signed(ChartOfAccounts::system('invoice_differences'), ChartOfAccounts::system('payables'), $i->difference),
+            [ChartOfAccounts::system('payables'), 0, $i->advance_tax],
+        ];
     }
 
     /** Withheld tax paid to FBR: the tax account (each branch its share) against the bank. */

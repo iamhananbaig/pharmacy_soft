@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Account;
 use App\Models\Batch;
+use App\Models\Grn;
 use App\Models\JournalEntry;
 use App\Models\PriceList;
 use App\Models\Sale;
@@ -68,7 +69,8 @@ class AccountsAutoPostTest extends TestCase
     {
         $grn = $this->postJson('/api/v1/grns', ['supplier_id' => $this->supplierId, 'supplier_invoice_no' => Str::random(6)], $this->br1())->json('id');
         if ($charges) {
-            $this->putJson("/api/v1/grns/{$grn}", ['other_charges' => $charges], $this->br1())->assertOk();
+            // A GRN from before advance tax moved to the supplier invoice.
+            Grn::whereKey($grn)->update(['other_charges' => $charges]);
         }
         $this->postJson("/api/v1/grns/{$grn}/items", ['product_id' => Account::query()->getConnection()->table('products')->value('id'), 'product_unit_id' => $this->units['Box'],
             'quantity' => $boxes, 'unit_cost' => $cost, 'batch_no' => $batch, 'expiry' => today()->addYear()->format('m/Y')], $this->br1())->assertCreated();

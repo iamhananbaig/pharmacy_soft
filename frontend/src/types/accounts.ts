@@ -71,7 +71,7 @@ export const TYPE_LABEL: Record<AccountType, string> = {
 export type ManualType = 'expense' | 'transfer' | 'capital' | 'drawings' | 'journal' | 'opening';
 
 export const MANUAL_LABEL: Record<ManualType, string> = {
-  expense: 'Expense', transfer: 'Transfer', capital: 'Owner capital', drawings: 'Owner drawings', journal: 'Journal voucher', opening: 'Opening entry',
+  expense: 'Payment', transfer: 'Transfer', capital: 'Owner capital', drawings: 'Owner drawings', journal: 'Journal voucher', opening: 'Opening entry',
 };
 
 /** Vouchers the app posts by itself. */
@@ -83,7 +83,7 @@ export const AUTO_LABEL: Record<string, string> = {
   'stock-adjustment': 'Stock adjustment', 'stock-opening': 'Opening stock', 'stock-opening-reversal': 'Opening stock reversed',
   'cash-closing': 'Cash closing difference', settlement: 'Card / wallet payout',
   'supplier-advance': 'Supplier advance', 'supplier-advance-void': 'Supplier advance voided',
-  'invoice-difference': 'Supplier invoice difference', 'invoice-difference-void': 'Supplier invoice difference voided',
+  'supplier-invoice': 'Supplier invoice (advance tax / difference)', 'supplier-invoice-void': 'Supplier invoice voided',
   'withholding-deposit': 'Withheld tax deposited', 'withholding-deposit-void': 'Withheld tax deposit voided',
 };
 

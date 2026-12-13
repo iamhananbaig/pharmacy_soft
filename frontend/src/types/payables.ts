@@ -4,12 +4,12 @@ export interface SupplierInvoice {
   id: number; invoice_no: string; invoice_date: string;
   supplier: { id: number; name: string };
   grn: { id: number; number: string; date: string | null };
-  amount: number; grn_total: number; difference: number; difference_reason: string | null;
+  amount: number; advance_tax: number; grn_total: number; difference: number; difference_reason: string | null;
   sales_tax: number; paid: number; due: number; notes: string | null;
   voided_at: string | null; void_reason: string | null;
 }
 
-export interface UninvoicedGrn { id: number; number: string; supplier: { id: number; name: string }; total: number; date: string | null; old_invoice_no: string | null }
+export interface UninvoicedGrn { id: number; number: string; supplier: { id: number; name: string }; total: number; advance_tax_on_grn: number; date: string | null; old_invoice_no: string | null }
 
 export interface Payables {
   balance: number;
@@ -52,3 +52,10 @@ export const TAX_KIND: Record<string, string> = { income: 'Income tax', sales: '
 /** Kinds of taxpayer a supplier can be (rates can differ by them). */
 export type EntityType = 'aop' | 'sole_proprietor' | 'company';
 export const ENTITY_LABEL: Record<EntityType, string> = { aop: 'AOP', sole_proprietor: 'Sole proprietor', company: 'Company' };
+
+/** Advance income tax (236H) on supplier invoices, party-wise (GET /withholding/advance-tax). */
+export interface AdvanceTaxReport {
+  rows: { date: string; branch: string | null; supplier: { id: number; name: string; ntn: string | null; strn: string | null }; invoice_no: string | null; grn: { id: number; number: string }; amount: number; advance_tax: number; source: 'invoice' | 'grn' }[];
+  suppliers: { id: number; name: string; ntn: string | null; strn: string | null; count: number; advance_tax: number }[];
+  total: number;
+}

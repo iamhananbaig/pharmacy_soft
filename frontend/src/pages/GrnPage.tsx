@@ -357,8 +357,8 @@ export function GrnPage() {
         <div className="w-full max-w-sm space-y-2 rounded-xl border bg-card p-3 text-sm">
           <Row label={`Items (${grn.lines.length})`} value={formatPKR(grn.subtotal)} />
           <Row label="Invoice discount" value={draft ? <MoneyInput value={grn.discount} onSave={(v) => updateHeader({ discount: v })} /> : `${formatPKR(-(grn.discount))}`} />
-          <Row label="Advance tax / other" hint="Owed to the supplier, not part of stock cost" value={draft ? <MoneyInput value={grn.other_charges} onSave={(v) => updateHeader({ other_charges: v })} /> : formatPKR(grn.other_charges)} />
-          <div className="border-t pt-2"><Row label={<b>Total payable</b>} value={<b className="text-base">{formatPKR(grn.total)}</b>} /></div>
+          {grn.other_charges > 0 && <Row label="Advance tax (entered on this GRN before invoices)" value={formatPKR(grn.other_charges)} />}
+          <div className="border-t pt-2"><Row label={<b>{grn.other_charges > 0 ? 'Total payable' : 'Goods total'}</b>} value={<b className="text-base">{formatPKR(grn.total)}</b>} /></div>
           {draft && (
             <div className="flex gap-2 pt-2">
               <Button variant="outline" onClick={() => act('delete')} disabled={busy}><Trash className="size-4 mr-1" />Delete</Button>

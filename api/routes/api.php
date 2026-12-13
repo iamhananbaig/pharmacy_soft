@@ -333,6 +333,7 @@ Route::middleware('auth:api')->group(function () {
     Route::post('/withholding-taxes/{tax}/rates', [SupplierPayablesController::class, 'storeRate'])->middleware('permission:accounts:manage');
     Route::delete('/withholding-taxes/{tax}/rates/{rate}', [SupplierPayablesController::class, 'destroyRate'])->middleware('permission:accounts:manage');
     Route::get('/withholding/deductions', [SupplierPayablesController::class, 'deductions'])->middleware('permission:accounts:view');
+    Route::get('/withholding/advance-tax', [SupplierPayablesController::class, 'advanceTax'])->middleware('permission:accounts:view');
     Route::get('/withholding/deposits', [SupplierPayablesController::class, 'deposits'])->middleware('permission:accounts:view');
     Route::post('/withholding/deposits', [SupplierPayablesController::class, 'storeDeposit'])->middleware('permission:accounts:post');
     Route::post('/withholding/deposits/{deposit}/void', [SupplierPayablesController::class, 'voidDeposit'])->middleware('permission:accounts:post');

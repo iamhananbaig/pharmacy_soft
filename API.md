@@ -418,8 +418,10 @@ What each branch owes each supplier. Ledger `amount` is signed paisa: + = owed m
 
 **Supplier invoices, advances and tax withheld** (`SupplierPayablesController`, `App\Services\SupplierPayables`). The
 accountant posts each supplier invoice against **one** posted GRN (a GRN has at most one invoice); the
-amount must equal the GRN total or carry `difference_reason` — the difference goes to the supplier ledger
-(`invoice-difference`) and the books (Supplier invoice differences). Payments are made against invoices.
+amount must equal the GRN total + the invoice's `advance_tax` (236H) or carry `difference_reason`. Posting
+adds the advance tax (`invoice-advance-tax`, Dr Advance income tax) and any difference (`invoice-difference`,
+Supplier invoice differences) to the supplier ledger and the books (voucher `supplier-invoice`). GRNs no
+longer take advance tax (`other_charges` > 0 → 422); older GRNs that carry it keep it in their total. Payments are made against invoices.
 A payment's `amount` is paid out; `settled` = what it takes off the balance = amount + `advance_adjusted` +
 `tax_withheld`. Income tax is withheld on `settled − advance_adjusted` (the advance part was taxed when
 the advance was paid); sales tax withheld on the invoices' `sales_tax` in proportion to what is paid of
@@ -433,7 +435,7 @@ payments can't be voided.
 |---|---|---|---|
 | GET | `/supplier-invoices` | `accounts:view\|purchases:view` | 🏬 `?supplier_id&status=open\|paid\|voided&search` (invoice / GRN no.) → paginated `[{ id, invoice_no, invoice_date, supplier, grn: { id, number, date }, amount, grn_total, difference, difference_reason, sales_tax, paid, due, notes, voided_at, void_reason }]` |
 | GET | `/supplier-invoices/uninvoiced` | `accounts:view\|purchases:view` | 🏬 `?supplier_id` → posted GRNs with no invoice `[{ id, number, supplier, total, date, old_invoice_no }]` |
-| POST | `/supplier-invoices` | `accounts:post` | 🏬 `{ grn_id, invoice_no, invoice_date, amount, sales_tax?, difference_reason?, notes? }` → 201. Invoice no. unique per supplier (not voided). |
+| POST | `/supplier-invoices` | `accounts:post` | 🏬 `{ grn_id, invoice_no, invoice_date, amount, sales_tax?, advance_tax?, difference_reason?, notes? }` → 201. Invoice no. unique per supplier (not voided). |
 | POST | `/supplier-invoices/{id}/void` | `accounts:post` | 🏬 `{ reason }` |
 | GET | `/suppliers/{id}/payables` | `accounts:view` | 🏬 `{ balance, invoices: [{ id, invoice_no, invoice_date, amount, sales_tax, paid, due, grn }], advances: [{ id, number, advance_date, amount, left, purchase_order }], not_invoiced: [GRNs], other (balance outside open invoices), supplier: { ntn, strn, income_tax_filer, sales_tax_filer, exempt_tax_ids } }` |
 | POST | `/supplier-payments/preview-tax` | `accounts:post` | `{ supplier_id, date, income_base, sales_base? }` → `[{ withholding_tax_id, name, kind, filer, section, tax_code, description, rate, base, amount }]` (422 when a tax has rates but none on that date) |
@@ -446,6 +448,7 @@ payments can't be voided.
 | POST | `/withholding-taxes/{id}/rates` | `accounts:manage` | `{ effective_from, section, tax_code, description?, entities?: [aop\|sole_proprietor\|company] (none / all three = all), filer_rate, non_filer_rate }` (%) — refused when a rate for an overlapping entity type starts the same day, or on or before a date tax was already withheld under the tax. A payment takes the latest rate on or before its date that applies to the supplier's `entity_type` (a supplier without one takes an all-types rate); deductions keep `section` and `tax_code`. |
 | DELETE | `/withholding-taxes/{id}/rates/{rate}` | `accounts:manage` | only if no tax was withheld at it |
 | GET | `/withholding/deductions` | `accounts:view` | `?from&to&withholding_tax_id&supplier_id&branch_id&deposited=0\|1` → `{ rows: [{ id, date, branch, supplier: { name, ntn, strn }, tax, filer, rate, base, amount, reason, source: { type, id, number }, deposit }], total }` |
+| GET | `/withholding/advance-tax` | `accounts:view` | Advance income tax party-wise: `?from&to&supplier_id&branch_id` → `{ rows: [{ date, branch, supplier: { id, name, ntn, strn }, invoice_no, grn, amount, advance_tax, source: invoice\|grn }], suppliers: [{ id, name, ntn, strn, count, advance_tax }], total }` (older GRNs that carried it are included) |
 | GET | `/withholding/deposits` | `accounts:view` | `[{ id, number, tax, deposit_date, cpr_no, amount, account, count, voided_at }]` |
 | POST | `/withholding/deposits` | `accounts:post` | `{ withholding_tax_id, deposit_date, cpr_no, account_id, deduction_ids, notes? }` → 201. Dr the tax account (per branch) / Cr bank. |
 | POST | `/withholding/deposits/{id}/void` | `accounts:post` | `{ reason }` — its deductions are not deposited again |
@@ -527,7 +530,7 @@ before the start is right too. Automatic entries can't be reversed by hand.
 | GET | `/journal` | `accounts:view` | Day book, paginated, newest first. `?from&to&branch_id&type&account_id&search` (number, narration, payee, reference). Entry: `{ id, number (JV-2612-7), entry_date, type, type_label, is_manual, branch, memo, payee, reference, source_type, source_id, total, reversal_of, reversed_by, drawer_user, created_by, created_at, lines: [{ account, branch_id, debit, credit, memo }] }` |
 | GET | `/journal/{id}` | `accounts:view` | One entry with its lines. |
 | GET | `/journal/{id}/documents` | `accounts:view` | What a daily voucher holds: `{ kind: sales\|voids\|returns\|null, rows: [{ id, number, time, customer?, methods? \| method?, sale_number?, total }], total }` |
-| POST | `/journal` | `accounts:post` | `{ type, entry_date (≤ today), branch_id, memo?, payee?, reference? }` plus — `expense`: `account_id` (expense), `paid_from_id` (cash / bank / wallet), `amount`; `drawer_user_id?` on expense / drawings / transfer out of this branch's cash = out of that cashier's drawer; `transfer`: `from_id`, `to_id`, `amount`; `capital` / `drawings`: `account_id` (money account), `amount`; `journal` / `opening`: `lines: [{ account_id, debit, credit, memo? }]` (debits = credits). Groups and inactive accounts are refused; Inventory, Accounts receivable and Accounts payable only in the opening entry. A branch's cash account always books to that branch. → 201 |
+| POST | `/journal` | `accounts:post` | `{ type, entry_date (≤ today), branch_id, memo?, payee?, reference? }` plus — `expense` (shown as Payment): `account_id` (an expense, or a liability the accountant made such as Salaries payable — not one the app keeps), `paid_from_id` (cash / bank / wallet), `amount`; `drawer_user_id?` on expense / drawings / transfer out of this branch's cash = out of that cashier's drawer; `transfer`: `from_id`, `to_id`, `amount`; `capital` / `drawings`: `account_id` (money account), `amount`; `journal` / `opening`: `lines: [{ account_id, debit, credit, memo? }]` (debits = credits). Groups and inactive accounts are refused; Inventory, Accounts receivable and Accounts payable only in the opening entry. A branch's cash account always books to that branch. → 201 |
 | POST | `/journal/{id}/reverse` | `accounts:post` | `{ reason, date? }` → 201 the reversing entry. Only manual entries, once; a reversal can't be reversed. |
 
 ## Activity log

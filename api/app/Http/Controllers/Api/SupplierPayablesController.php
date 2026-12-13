@@ -63,7 +63,7 @@ class SupplierPayablesController extends Controller
             ->whereNotExists(fn ($q) => $q->from('supplier_invoices')->whereColumn('supplier_invoices.grn_id', 'grns.id')->whereNull('supplier_invoices.voided_at'))
             ->orderBy('posted_at')->limit(500)->get()
             ->map(fn (Grn $g) => ['id' => $g->id, 'number' => $g->number, 'supplier' => ['id' => $g->supplier_id, 'name' => $g->supplier?->name],
-                'total' => (int) $g->total, 'date' => $g->posted_at?->toDateString(), 'old_invoice_no' => $g->supplier_invoice_no])->all();
+                'total' => (int) $g->total, 'advance_tax_on_grn' => (int) $g->other_charges, 'date' => $g->posted_at?->toDateString(), 'old_invoice_no' => $g->supplier_invoice_no])->all();
     }
 
     /** `{ grn_id, invoice_no, invoice_date, amount, sales_tax?, difference_reason?, notes? }` → 201 */
@@ -75,6 +75,7 @@ class SupplierPayablesController extends Controller
             'invoice_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'amount' => ['required', 'integer', 'min:1'],
             'sales_tax' => ['nullable', 'integer', 'min:0'],
+            'advance_tax' => ['nullable', 'integer', 'min:0'],
             'difference_reason' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -98,7 +99,7 @@ class SupplierPayablesController extends Controller
             'id' => $i->id, 'invoice_no' => $i->invoice_no, 'invoice_date' => $i->invoice_date->toDateString(),
             'supplier' => ['id' => $i->supplier_id, 'name' => $i->supplier?->name],
             'grn' => ['id' => $i->grn_id, 'number' => $i->grn?->number, 'date' => $i->grn?->posted_at?->toDateString()],
-            'amount' => $i->amount, 'grn_total' => (int) $i->grn?->total, 'difference' => $i->difference, 'difference_reason' => $i->difference_reason,
+            'amount' => $i->amount, 'advance_tax' => $i->advance_tax, 'grn_total' => (int) $i->grn?->total, 'difference' => $i->difference, 'difference_reason' => $i->difference_reason,
             'sales_tax' => $i->sales_tax, 'paid' => $paid, 'due' => $i->voided_at ? 0 : $i->amount - $paid, 'notes' => $i->notes,
             'voided_at' => $i->voided_at, 'void_reason' => $i->void_reason,
         ];
@@ -358,6 +359,39 @@ class SupplierPayablesController extends Controller
                 'deposit' => $d->deposit ? ['id' => $d->deposit->id, 'number' => $d->deposit->number, 'cpr_no' => $d->deposit->cpr_no, 'date' => $d->deposit->deposit_date->toDateString()] : null,
             ])->values()->all(),
             'total' => (int) $rows->sum('amount'),
+        ];
+    }
+
+    /**
+     * Advance income tax (236H) paid to suppliers, party-wise: `?from&to&supplier_id&branch_id` →
+     * `{ rows: [{ date, branch, supplier: { id, name, ntn, strn }, invoice_no, grn: { id, number }, amount, advance_tax, source: invoice|grn }],
+     * suppliers: [{ id, name, ntn, count, advance_tax }], total }`. From supplier invoices; older GRNs that carried it as well.
+     */
+    public function advanceTax(Request $request): array
+    {
+        $request->validate(['from' => ['nullable', 'date_format:Y-m-d'], 'to' => ['nullable', 'date_format:Y-m-d'], 'supplier_id' => ['nullable', 'integer']]);
+        $ids = AccountsAccess::branchIds($request);
+        $scope = fn ($q, string $col) => $q->when($ids !== null, fn ($w) => $w->whereIn('branch_id', $ids))
+            ->when($request->filled('from'), fn ($w) => $w->whereDate($col, '>=', $request->from))
+            ->when($request->filled('to'), fn ($w) => $w->whereDate($col, '<=', $request->to))
+            ->when($request->filled('supplier_id'), fn ($w) => $w->where('supplier_id', $request->integer('supplier_id')));
+        $invoices = $scope(SupplierInvoice::with(['supplier:id,name,ntn,strn', 'grn:id,number'])->whereNull('voided_at')->where('advance_tax', '>', 0), 'invoice_date')->get();
+        $grns = $scope(Grn::with('supplier:id,name,ntn,strn')->where('status', 'posted')->where('other_charges', '>', 0), 'posted_at')->get();
+        $branches = Branch::pluck('code', 'id');
+        $rows = collect([
+            ...$invoices->map(fn (SupplierInvoice $i) => ['date' => $i->invoice_date->toDateString(), 'branch' => $branches[$i->branch_id] ?? null,
+                'supplier' => $i->supplier->only(['id', 'name', 'ntn', 'strn']), 'invoice_no' => $i->invoice_no, 'grn' => ['id' => $i->grn_id, 'number' => $i->grn?->number],
+                'amount' => $i->amount, 'advance_tax' => $i->advance_tax, 'source' => 'invoice']),
+            ...$grns->map(fn (Grn $g) => ['date' => ($g->invoice_date ?? $g->posted_at)->toDateString(), 'branch' => $branches[$g->branch_id] ?? null,
+                'supplier' => $g->supplier->only(['id', 'name', 'ntn', 'strn']), 'invoice_no' => $g->supplier_invoice_no, 'grn' => ['id' => $g->id, 'number' => $g->number],
+                'amount' => (int) $g->total, 'advance_tax' => (int) $g->other_charges, 'source' => 'grn']),
+        ])->sortBy('date')->values();
+
+        return [
+            'rows' => $rows->all(),
+            'suppliers' => $rows->groupBy('supplier.id')->map(fn ($g) => [...$g->first()['supplier'], 'count' => $g->count(), 'advance_tax' => (int) $g->sum('advance_tax')])
+                ->sortByDesc('advance_tax')->values()->all(),
+            'total' => (int) $rows->sum('advance_tax'),
         ];
     }
 

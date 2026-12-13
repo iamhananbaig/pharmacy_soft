@@ -89,6 +89,10 @@ class GrnController extends Controller
             'to_shelf' => ['sometimes', 'boolean'], // straight onto the shelf, not the back store
             'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
+        // Advance tax is entered on the supplier invoice now (the accountant); 0 is still accepted.
+        if (($data['other_charges'] ?? 0) > 0) {
+            throw new BusinessRuleException('Advance tax goes on the supplier’s invoice now — the accountant enters it in Supplier invoices.', ['other_charges' => ['Enter it on the invoice.']]);
+        }
         if (array_key_exists('supplier_invoice_no', $data)) {
             $data['supplier_invoice_no'] = trim((string) $data['supplier_invoice_no']) ?: null;
         }

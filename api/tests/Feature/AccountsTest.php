@@ -66,6 +66,28 @@ class AccountsTest extends TestCase
         $this->putJson('/api/v1/accounts/settings', ['start_date' => today()->addDay()->toDateString()], $this->admin())->assertStatus(422);
     }
 
+    public function test_salaries_booked_as_owed_then_paid_with_a_payment_voucher(): void
+    {
+        $this->start();
+        $bank = $this->postJson('/api/v1/accounts', ['code' => '1201', 'name' => 'Meezan Bank', 'parent_id' => $this->acct('1200'), 'kind' => 'bank'], $this->admin())->json('id');
+        $this->entry(['type' => 'capital', 'account_id' => $bank, 'amount' => 50000000])->assertCreated();
+        $owed = $this->postJson('/api/v1/accounts', ['code' => '2400', 'name' => 'Salaries payable', 'parent_id' => $this->acct('2000')], $this->admin())
+            ->assertCreated()->assertJsonPath('type', 'liability')->json('id');
+        $this->entry(['type' => 'journal', 'memo' => 'November salaries', 'lines' => [
+            ['account_id' => $this->acct('6110'), 'debit' => 15000000, 'credit' => 0], ['account_id' => $owed, 'debit' => 0, 'credit' => 15000000],
+        ]])->assertCreated();
+
+        // Paid in two parts from the bank; what's left shows on the account.
+        $this->entry(['type' => 'expense', 'account_id' => $owed, 'paid_from_id' => $bank, 'amount' => 10000000, 'reference' => 'CHQ 55'])->assertCreated();
+        $this->entry(['type' => 'expense', 'account_id' => $owed, 'paid_from_id' => $bank, 'amount' => 3000000])->assertCreated();
+        $balance = collect($this->getJson('/api/v1/accounts', $this->admin())->json())->firstWhere('id', $owed)['balance'];
+        $this->assertSame(2000000, $balance);
+
+        // What the app keeps itself (supplier payables, taxes) can't be paid this way.
+        $this->entry(['type' => 'expense', 'account_id' => $this->acct('2100'), 'paid_from_id' => $bank, 'amount' => 1])->assertStatus(422);
+        $this->entry(['type' => 'expense', 'account_id' => $this->acct('2300'), 'paid_from_id' => $bank, 'amount' => 1])->assertStatus(422);
+    }
+
     public function test_expense_transfer_owner_and_trial_balance(): void
     {
         $this->start();

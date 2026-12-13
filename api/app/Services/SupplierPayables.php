@@ -40,9 +40,9 @@ class SupplierPayables
     // ── Invoices ───────────────────────────────────────────────────────────────────────
 
     /**
-     * `{ grn_id, invoice_no, invoice_date, amount, sales_tax?, difference_reason?, notes? }`: the
-     * supplier's invoice for one posted GRN. An amount other than the GRN's total needs a reason; the
-     * difference goes to the supplier's balance (and the books).
+     * `{ grn_id, invoice_no, invoice_date, amount, sales_tax?, advance_tax?, difference_reason?, notes? }`: the
+     * supplier's invoice for one posted GRN. It must equal the GRN total + advance tax, or carry a reason; the
+     * advance tax (Dr Advance income tax) and any difference go to the supplier's balance and the books.
      */
     public function postInvoice(Branch $branch, array $data): SupplierInvoice
     {
@@ -61,27 +61,36 @@ class SupplierPayables
             if (SupplierInvoice::where('supplier_id', $grn->supplier_id)->where('invoice_no', $no)->whereNull('voided_at')->exists()) {
                 throw new BusinessRuleException("Invoice {$no} from this supplier is already posted.", ['invoice_no' => ['Already posted.']]);
             }
-            $difference = (int) $data['amount'] - (int) $grn->total;
+            $advanceTax = (int) ($data['advance_tax'] ?? 0);
+            $expected = (int) $grn->total + $advanceTax;
+            $difference = (int) $data['amount'] - $expected;
             $reason = trim((string) ($data['difference_reason'] ?? ''));
             if ($difference !== 0 && mb_strlen($reason) < 3) {
-                throw new BusinessRuleException('The invoice is Rs '.number_format($difference / 100, 2).' '.($difference > 0 ? 'more' : 'less').' than '.$grn->number.' (Rs '
-                    .number_format($grn->total / 100, 2).'). Check the GRN, or give the reason to post it with the difference.', ['difference_reason' => ['Why do they differ?']]);
+                throw new BusinessRuleException('The invoice is Rs '.number_format(abs($difference) / 100, 2).' '.($difference > 0 ? 'more' : 'less').' than '.$grn->number
+                    .' (Rs '.number_format($grn->total / 100, 2).($advanceTax ? ' + advance tax Rs '.number_format($advanceTax / 100, 2) : '')
+                    .'). Check the GRN, or give the reason to post it with the difference.', ['difference_reason' => ['Why do they differ?']]);
             }
-            if ((int) ($data['sales_tax'] ?? 0) > (int) $data['amount']) {
-                throw new BusinessRuleException('The sales tax can’t be more than the invoice amount.', ['sales_tax' => ['Too much.']]);
+            if ((int) ($data['sales_tax'] ?? 0) + $advanceTax > (int) $data['amount']) {
+                throw new BusinessRuleException('The taxes can’t be more than the invoice amount.', ['sales_tax' => ['Too much.']]);
             }
 
             $invoice = SupplierInvoice::create([
                 'branch_id' => $branch->id, 'supplier_id' => $grn->supplier_id, 'grn_id' => $grn->id, 'invoice_no' => $no,
-                'invoice_date' => $data['invoice_date'], 'amount' => (int) $data['amount'], 'sales_tax' => (int) ($data['sales_tax'] ?? 0),
+                'invoice_date' => $data['invoice_date'], 'amount' => (int) $data['amount'], 'sales_tax' => (int) ($data['sales_tax'] ?? 0), 'advance_tax' => $advanceTax,
                 'difference' => $difference, 'difference_reason' => $difference ? $reason : null, 'notes' => $data['notes'] ?? null, 'created_by' => auth()->id(),
             ]);
+            $date = $invoice->invoice_date->toDateString();
+            if ($advanceTax) {
+                SupplierLedger::post($branch, $grn->supplier_id, 'invoice-advance-tax', $advanceTax, "Advance tax on invoice {$no} ({$grn->number})", $invoice, $date);
+            }
             if ($difference) {
-                SupplierLedger::post($branch, $grn->supplier_id, 'invoice-difference', $difference,
-                    "Invoice {$no} vs {$grn->number}: {$reason}", $invoice, $invoice->invoice_date->toDateString());
-                $this->books->invoiceDifference($invoice);
+                SupplierLedger::post($branch, $grn->supplier_id, 'invoice-difference', $difference, "Invoice {$no} vs {$grn->number}: {$reason}", $invoice, $date);
+            }
+            if ($advanceTax || $difference) {
+                $this->books->supplierInvoice($invoice);
             }
             Activity::log('supplier.invoice', "Posted invoice {$no} for {$grn->number} (Rs ".number_format($invoice->amount / 100, 2).')'
+                .($advanceTax ? ', advance tax Rs '.number_format($advanceTax / 100, 2) : '')
                 .($difference ? ', difference Rs '.number_format($difference / 100, 2).": {$reason}" : ''), $invoice);
 
             return $invoice;
@@ -100,10 +109,15 @@ class SupplierPayables
                 throw new BusinessRuleException('Payments were made against this invoice — void them first.');
             }
             $invoice->update(['voided_at' => now(), 'voided_by' => auth()->id(), 'void_reason' => $reason]);
+            $branch = Branch::findOrFail($invoice->branch_id);
+            if ($invoice->advance_tax) {
+                SupplierLedger::post($branch, $invoice->supplier_id, 'invoice-advance-tax-void', -$invoice->advance_tax, "Invoice {$invoice->invoice_no} voided: {$reason}", $invoice);
+            }
             if ($invoice->difference) {
-                SupplierLedger::post(Branch::findOrFail($invoice->branch_id), $invoice->supplier_id, 'invoice-difference-void', -$invoice->difference,
-                    "Invoice {$invoice->invoice_no} voided: {$reason}", $invoice);
-                $this->books->invoiceDifferenceVoid($invoice);
+                SupplierLedger::post($branch, $invoice->supplier_id, 'invoice-difference-void', -$invoice->difference, "Invoice {$invoice->invoice_no} voided: {$reason}", $invoice);
+            }
+            if ($invoice->advance_tax || $invoice->difference) {
+                $this->books->supplierInvoiceVoid($invoice);
             }
             Activity::log('supplier.invoice-voided', "Voided invoice {$invoice->invoice_no}: {$reason}", $invoice);
 
