@@ -67,7 +67,7 @@ final class Permissions
             'suppliers:view' => 'See suppliers',
             'suppliers:manage' => 'Add and edit suppliers',
             'suppliers:ledger' => 'See what is owed to suppliers (balances and ledgers)',
-            'suppliers:payments' => 'Record supplier payments, opening balances and adjustments',
+            'suppliers:payments' => 'Record supplier opening balances and adjustments (payments are made by the accountant)',
         ],
         'Reports' => [
             'reports:view' => 'See the dashboard and reports of your branch (costs and profit also need “See cost prices”)',

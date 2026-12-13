@@ -244,11 +244,23 @@ export const GUIDE: GuideSection[] = [
           shot('supplier-balances', 'Supplier balances: what this branch owes each supplier'),
           { steps: [
             'Purchasing → Supplier balances. Click a supplier to see every bill, return and payment.',
-            'Record payment: the amount, date and method.',
+            'Only the accountant pays suppliers: on the supplier’s page, Pay invoices (see “Invoices, advances and tax withheld” below).',
             'Cash: if it came out of a cashier’s drawer, pick the drawer — that cashier’s cash closing counts it.',
-            'Bank, cheque or other: pick the bank account it was paid from. Save.',
+            'Bank, cheque or other: pick the bank account it was paid from.',
           ] },
-          { tip: 'A payment entered by mistake: press Void next to it (with a reason). It stays on record and the amount is owed again.' },
+          { tip: 'A payment entered by mistake: the accountant presses Void next to it (with a reason). It stays on record, the invoices are due again and any advance comes back.' },
+        ],
+      },
+      {
+        title: 'Invoices, advances and tax withheld (the accountant)',
+        blocks: [
+          { steps: [
+            'The store posts the GRN without the invoice. Then Accounts → Supplier invoices → Post an invoice: pick the GRN, type the invoice number, date, amount and the sales tax on it from the paper. It must match the GRN — if it doesn’t, check the GRN, or give the reason and the difference goes to the supplier’s balance.',
+            'Advance before the goods: on the supplier’s page press Advance — general, or against one of their purchase orders. Income tax is withheld from it now.',
+            'Paying: on the supplier’s page press Pay invoices. Tick the invoices (or type part of one), use any advance, and check the tax withheld — worked out from the rate on the payment date for a filer or non-filer. Change an amount only with a reason. The rest is paid from the bank or cash.',
+            'Accounts → Withholding tax: what was withheld, by supplier with NTN / STRN (export for the challan). Tick what one challan pays and Record deposit with the CPR number. Rates live under Taxes & rates — add a new rate with the date it starts; older payments keep the old rate.',
+          ] },
+          { tip: 'On the supplier’s form under Tax: entity type (AOP, sole proprietor or company), filer status for income tax and sales tax separately, and any exemption. Each rate has its section, tax code and description and says which entity types it applies to — the payment takes the rate for the supplier’s type on the payment date.' },
         ],
       },
       {

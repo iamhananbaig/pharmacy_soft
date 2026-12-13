@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** Goods received note (a supplier's invoice / delivery): draft → posted → (reversed). */
 class Grn extends Model
@@ -52,5 +53,11 @@ class Grn extends Model
     public function poster(): BelongsTo
     {
         return $this->belongsTo(User::class, 'posted_by');
+    }
+
+    /** The supplier's invoice posted against it (not voided). */
+    public function invoice(): HasOne
+    {
+        return $this->hasOne(SupplierInvoice::class)->whereNull('voided_at');
     }
 }

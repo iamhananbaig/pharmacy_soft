@@ -40,8 +40,11 @@ export interface GrnSummary {
   branch: { id: number; code: string; name: string } | null;
   supplier: { id: number; name: string };
   purchase_order: { id: number; number: string } | null;
+  /** Typed on the GRN before invoices were posted separately (kept for reference). */
   supplier_invoice_no: string | null; invoice_date: string | null;
-  /** Posted without the supplier's invoice no. (the invoice comes later). */
+  /** The supplier's invoice the accountant posted against it. */
+  invoice?: { id: number; invoice_no: string; invoice_date: string; amount: number } | null;
+  /** Posted, no invoice posted against it yet. */
   invoice_pending?: boolean;
   items: number; total: number;
   created_by: string | null; created_at: string; posted_at: string | null; reversed_at: string | null;
@@ -100,10 +103,11 @@ export interface SupplierBalance {
   balance: number; overdue: number; last_grn_at: string | null; last_payment_at: string | null;
 }
 
-export type LedgerType = 'opening' | 'grn' | 'grn-reversal' | 'payment' | 'payment-void' | 'return' | 'adjustment';
+export type LedgerType = 'opening' | 'grn' | 'grn-reversal' | 'payment' | 'payment-void' | 'return' | 'adjustment' | 'invoice-difference' | 'invoice-difference-void';
 export const LEDGER_TYPE: Record<LedgerType, string> = {
   opening: 'Opening balance', grn: 'Goods received', 'grn-reversal': 'GRN reversed', payment: 'Payment',
   'payment-void': 'Payment voided', return: 'Return', adjustment: 'Adjustment',
+  'invoice-difference': 'Invoice difference', 'invoice-difference-void': 'Invoice difference voided',
 };
 export interface LedgerEntry {
   id: number; entry_date: string; type: LedgerType; amount: number; balance_after: number;

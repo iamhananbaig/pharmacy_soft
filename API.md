@@ -359,11 +359,11 @@ per branch: `PO-BR1-00001`, `GRN-…`, `PR-…`, `PAY-…`.
 | PUT | `/purchase-orders/{id}` | `purchases:order` | Same fields (`items` replaces the list). Only `draft` / `sent` with nothing received. |
 | POST | `/purchase-orders/{id}/send` | `purchases:order` | draft → sent |
 | POST | `/purchase-orders/{id}/close` | `purchases:order` | Nothing received → `cancelled`; part received → `closed` (rest no longer on order). 422 while a GRN draft is open for it. |
-| GET | `/grns` | `purchases:view` | Paginated. `?status=draft\|posted\|reversed&supplier_id&search` (GRN or invoice no.). Summary `{ id, number, status, supplier, purchase_order, supplier_invoice_no, invoice_date, items, total, created_by, created_at, posted_at, reversed_at }` |
+| GET | `/grns` | `purchases:view` | Paginated. `?status=draft\|posted\|reversed\|not_invoiced&supplier_id&search` (GRN or invoice no.). Summary `{ id, number, status, supplier, purchase_order, supplier_invoice_no, invoice_date, invoice: { id, invoice_no, invoice_date, amount } \| null, invoice_pending, items, total, created_by, created_at, posted_at, reversed_at }` — `invoice` = the supplier invoice posted against it; `not_invoiced` / `invoice_pending` = posted without one. A GRN with an invoice can't be reversed (422). |
 | GET | `/grns/{id}` | `purchases:view` | Detail (below). |
 | POST | `/grns` | `purchases:receive` | `{ supplier_id \| purchase_order_id, supplier_invoice_no?, invoice_date? (default today), notes? }` → 201 detail. From a PO, its outstanding lines are copied in (qty, bonus if nothing received yet, rate). |
 | PUT | `/grns/{id}` | `purchases:receive` | Draft header: `{ supplier_id? (not on a PO GRN), supplier_invoice_no?, invoice_date?, discount?, other_charges?, notes? }` → detail |
-| PUT | `/grns/{id}/invoice` | `purchases:receive` | The invoice came after the goods: `{ supplier_invoice_no, invoice_date? }` on a **posted** GRN (drafts use the header) → detail + `notice` (same invoice no. on another GRN). Stock, costs and the amount owed don't change. Audited. List filter `?status=invoice_pending` = posted without an invoice no.; summaries carry `invoice_pending`. |
+| PUT | `/grns/{id}/invoice` | `purchases:receive` | Old way (the web app no longer asks; supplier invoices are posted separately — see below), kept for the phone app. The invoice came after the goods: `{ supplier_invoice_no, invoice_date? }` on a **posted** GRN (drafts use the header) → detail + `notice` (same invoice no. on another GRN). Stock, costs and the amount owed don't change. Audited. List filter `?status=invoice_pending` = posted without an invoice no.; summaries carry `invoice_pending`. |
 | POST | `/grns/{id}/items/{item}/split` | `purchases:receive` | `{ quantity }` → another batch of the line: `quantity` packs move to a new line (same product, unit, rates, PO line; no batch yet). 0 = an empty line. |
 | POST | `/grns/{id}/items` | `purchases:receive` | `{ code? \| product_id?, product_unit_id?, quantity?, bonus_qty?, batch_no?, expiry? (text), unit_cost?, discount_percent?, mrp? }` → `{ grn: detail, item_id, merged }` (201 new line, 200 merged). Without `quantity` it is a **scan**: the same pack + batch + expiry adds 1; a GS1 scan of a line that has no batch yet (e.g. copied from the PO) fills its batch and expiry. Defaults: unit = scanned pack, else purchase pack; rate and discount = PO line, else the supplier's last; MRP = newest batch's. Unknown code → 404 `{ message, barcode (EAN-13 when it can be), gs1 }` (for quick-add). |
 | PUT | `/grns/{id}/items/{item}` | `purchases:receive` | `{ product_unit_id?, batch_no?, expiry? ('' clears), quantity?, bonus_qty?, unit_cost?, discount_percent?, mrp? }` → detail. Unreadable expiry → 422. |
@@ -412,9 +412,43 @@ What each branch owes each supplier. Ledger `amount` is signed paisa: + = owed m
 |---|---|---|---|
 | GET | `/supplier-balances` | `suppliers:ledger` | `?search&only_due=1` → `{ items: [{ id, name, phone, is_active, payment_terms_days, balance, overdue, last_grn_at, last_payment_at }], total, overdue }`. Overdue = balance minus bills dated within the payment terms (payments settle the oldest bills first). |
 | GET | `/suppliers/{id}/ledger` | `suppliers:ledger` | `?from&to&per_page` → `{ supplier, balance, entries: paginated, newest first [{ id, entry_date, type: opening\|grn\|grn-reversal\|payment\|payment-void\|return\|adjustment, amount, balance_after, description, reference_type, reference_id, voided, created_by, created_at }] }` |
-| POST | `/supplier-payments` | `suppliers:payments` | `{ supplier_id, amount (> 0), method: cash\|cheque\|bank\|other, account_id? (the bank / wallet paid from — required for non-cash once the books run), drawer_user_id? (cash out of that cashier's drawer: counts at their cash closing), payment_date? (≤ today), reference?, notes? }` → 201 `{ id, number, … }` |
-| POST | `/supplier-payments/{id}/void` | `suppliers:payments` | `{ reason }` — the payment stays, a `payment-void` entry adds it back. 422 if already void. |
+| POST | `/supplier-payments` | `accounts:post` (only the accountant pays suppliers) | `{ supplier_id, amount (> 0), method: cash\|cheque\|bank\|other, account_id? (the bank / wallet paid from — required for non-cash once the books run), drawer_user_id? (cash out of that cashier's drawer: counts at their cash closing), payment_date? (≤ today), reference?, notes? }` → 201 `{ id, number, … }` |
+| POST | `/supplier-payments/{id}/void` | `accounts:post` | `{ reason }` — the payment stays, a `payment-void` entry adds it back. 422 if already void. |
 | POST | `/supplier-ledger` | `suppliers:payments` | `{ supplier_id, type: opening\|adjustment, amount (signed, ≠ 0), entry_date?, description }` → 201 `{ id, balance }`. One opening balance per supplier and branch. |
+
+**Supplier invoices, advances and tax withheld** (`SupplierPayablesController`, `App\Services\SupplierPayables`). The
+accountant posts each supplier invoice against **one** posted GRN (a GRN has at most one invoice); the
+amount must equal the GRN total or carry `difference_reason` — the difference goes to the supplier ledger
+(`invoice-difference`) and the books (Supplier invoice differences). Payments are made against invoices.
+A payment's `amount` is paid out; `settled` = what it takes off the balance = amount + `advance_adjusted` +
+`tax_withheld`. Income tax is withheld on `settled − advance_adjusted` (the advance part was taxed when
+the advance was paid); sales tax withheld on the invoices' `sales_tax` in proportion to what is paid of
+each. Rates: the one in force on the payment date (`withholding_tax_rates.effective_from`), filer or
+non-filer per supplier (`income_tax_filer`, `sales_tax_filer`); a tax with no rates at all is skipped;
+`supplier_tax_exemptions` skip a tax for a supplier. A changed tax amount needs a reason. Voiding a
+payment / advance needs its tax not deposited; an advance with uses can't be voided; an invoice with
+payments can't be voided.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/supplier-invoices` | `accounts:view\|purchases:view` | 🏬 `?supplier_id&status=open\|paid\|voided&search` (invoice / GRN no.) → paginated `[{ id, invoice_no, invoice_date, supplier, grn: { id, number, date }, amount, grn_total, difference, difference_reason, sales_tax, paid, due, notes, voided_at, void_reason }]` |
+| GET | `/supplier-invoices/uninvoiced` | `accounts:view\|purchases:view` | 🏬 `?supplier_id` → posted GRNs with no invoice `[{ id, number, supplier, total, date, old_invoice_no }]` |
+| POST | `/supplier-invoices` | `accounts:post` | 🏬 `{ grn_id, invoice_no, invoice_date, amount, sales_tax?, difference_reason?, notes? }` → 201. Invoice no. unique per supplier (not voided). |
+| POST | `/supplier-invoices/{id}/void` | `accounts:post` | 🏬 `{ reason }` |
+| GET | `/suppliers/{id}/payables` | `accounts:view` | 🏬 `{ balance, invoices: [{ id, invoice_no, invoice_date, amount, sales_tax, paid, due, grn }], advances: [{ id, number, advance_date, amount, left, purchase_order }], not_invoiced: [GRNs], other (balance outside open invoices), supplier: { ntn, strn, income_tax_filer, sales_tax_filer, exempt_tax_ids } }` |
+| POST | `/supplier-payments/preview-tax` | `accounts:post` | `{ supplier_id, date, income_base, sales_base? }` → `[{ withholding_tax_id, name, kind, filer, section, tax_code, description, rate, base, amount }]` (422 when a tax has rates but none on that date) |
+| POST | `/supplier-payments/invoices` | `accounts:post` | 🏬 `{ supplier_id, payment_date, method, account_id?, drawer_user_id? (cash out of that cashier's drawer), reference?, notes?, invoices: [{ id, amount }], on_account?, advances?: [{ id, amount }], taxes?: [{ withholding_tax_id, amount, reason? }] }` → 201 `{ id, number, settled, advance_adjusted, tax_withheld, amount }`. Voucher memo names each invoice and its GRN. Void with `/supplier-payments/{id}/void` (accountant only for these). |
+| GET | `/supplier-advances` | `accounts:view` | 🏬 `?supplier_id` → `[{ id, number, advance_date, supplier, purchase_order, amount (gross), paid, tax_withheld, used, left, method, reference, voided_at }]` |
+| POST | `/supplier-advances` | `accounts:post` | 🏬 `{ supplier_id, purchase_order_id?, advance_date, amount (gross), method, account_id?, reference?, notes?, taxes? }` → 201. Dr Advances to suppliers / Cr bank + tax withheld. |
+| POST | `/supplier-advances/{id}/void` | `accounts:post` | 🏬 `{ reason }` |
+| GET | `/withholding-taxes` | `accounts:view` | `[{ id, name, kind: income\|sales, account, is_active, rates: [{ id, effective_from, section, tax_code, description, entities, filer_rate, non_filer_rate }] }]` (two made by the migration: Income tax withheld → 2300, Sales tax withheld → 2310) |
+| POST / PUT | `/withholding-taxes(/{id})` | `accounts:manage` | `{ name, kind, account_id (active liability), is_active? }` |
+| POST | `/withholding-taxes/{id}/rates` | `accounts:manage` | `{ effective_from, section, tax_code, description?, entities?: [aop\|sole_proprietor\|company] (none / all three = all), filer_rate, non_filer_rate }` (%) — refused when a rate for an overlapping entity type starts the same day, or on or before a date tax was already withheld under the tax. A payment takes the latest rate on or before its date that applies to the supplier's `entity_type` (a supplier without one takes an all-types rate); deductions keep `section` and `tax_code`. |
+| DELETE | `/withholding-taxes/{id}/rates/{rate}` | `accounts:manage` | only if no tax was withheld at it |
+| GET | `/withholding/deductions` | `accounts:view` | `?from&to&withholding_tax_id&supplier_id&branch_id&deposited=0\|1` → `{ rows: [{ id, date, branch, supplier: { name, ntn, strn }, tax, filer, rate, base, amount, reason, source: { type, id, number }, deposit }], total }` |
+| GET | `/withholding/deposits` | `accounts:view` | `[{ id, number, tax, deposit_date, cpr_no, amount, account, count, voided_at }]` |
+| POST | `/withholding/deposits` | `accounts:post` | `{ withholding_tax_id, deposit_date, cpr_no, account_id, deduction_ids, notes? }` → 201. Dr the tax account (per branch) / Cr bank. |
+| POST | `/withholding/deposits/{id}/void` | `accounts:post` | `{ reason }` — its deductions are not deposited again |
 
 ## Settings
 

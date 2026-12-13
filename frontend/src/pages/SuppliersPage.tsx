@@ -16,15 +16,19 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { FilterSelect } from '@/components/ReportFilters';
 import { Pager } from '@/components/Pager';
 import { PencilSimple, Plus } from '@phosphor-icons/react';
+import { ENTITY_LABEL, type WithholdingTax } from '@/types/payables';
 
-const FIELDS = ['name', 'contact_person', 'phone', 'email', 'address', 'ntn', 'notes'] as const;
-type FormState = Record<(typeof FIELDS)[number], string> & { payment_terms_days: string; is_active: boolean };
-const EMPTY: FormState = { name: '', contact_person: '', phone: '', email: '', address: '', ntn: '', notes: '', payment_terms_days: '0', is_active: true };
+const FIELDS = ['name', 'contact_person', 'phone', 'email', 'address', 'ntn', 'strn', 'notes'] as const;
+type FormState = Record<(typeof FIELDS)[number], string> & { payment_terms_days: string; is_active: boolean; income_tax_filer: boolean; sales_tax_filer: boolean; exempt_tax_ids: number[]; entity_type: string };
+const EMPTY: FormState = { name: '', contact_person: '', phone: '', email: '', address: '', ntn: '', strn: '', notes: '', payment_terms_days: '0', is_active: true, income_tax_filer: true, sales_tax_filer: true, exempt_tax_ids: [], entity_type: '' };
 
 /** Distributors you buy from. Ledger, payments and orders come with purchasing. */
 export function SuppliersPage() {
   const { hasPermission } = useAuth();
   const canManage = hasPermission('suppliers:manage');
+  const isAccountant = hasPermission('accounts:post') || hasPermission('accounts:manage');
+  const [taxes, setTaxes] = useState<WithholdingTax[]>([]);
+  useEffect(() => { if (hasPermission('accounts:view')) api.get<WithholdingTax[]>('/withholding-taxes').then((r) => setTaxes(r.data)).catch(() => {}); }, [hasPermission]);
   const [data, setData] = useState<Paginated<Supplier> | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -51,6 +55,7 @@ export function SuppliersPage() {
     setF(s === 'new' ? EMPTY : {
       ...Object.fromEntries(FIELDS.map((k) => [k, s[k] ?? ''])) as Record<(typeof FIELDS)[number], string>,
       payment_terms_days: String(s.payment_terms_days), is_active: s.is_active,
+      income_tax_filer: s.income_tax_filer ?? true, sales_tax_filer: s.sales_tax_filer ?? true, exempt_tax_ids: s.exempt_tax_ids ?? [], entity_type: s.entity_type ?? '',
     });
     setEditing(s);
   };
@@ -61,6 +66,8 @@ export function SuppliersPage() {
     const body = {
       ...Object.fromEntries(FIELDS.map((k) => [k, f[k].trim() || null])),
       payment_terms_days: Number(f.payment_terms_days) || 0, is_active: f.is_active,
+      income_tax_filer: f.income_tax_filer, sales_tax_filer: f.sales_tax_filer, entity_type: f.entity_type || null,
+      ...(isAccountant ? { exempt_tax_ids: f.exempt_tax_ids } : {}),
     };
     try {
       if (editing === 'new') await api.post('/suppliers', body);
@@ -126,6 +133,32 @@ export function SuppliersPage() {
               <FormField label="NTN">{input('ntn')}</FormField>
             </div>
             <FormField label="Address">{input('address')}</FormField>
+            <div className="space-y-2 rounded-lg border p-3">
+              <div className="text-sm font-medium">Tax</div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.income_tax_filer} onChange={(e) => setF({ ...f, income_tax_filer: e.target.checked })} />Income tax filer (on the ATL)</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.sales_tax_filer} onChange={(e) => setF({ ...f, sales_tax_filer: e.target.checked })} />Sales tax active (STRN)</label>
+                <FormField label="Entity type">
+                  <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.entity_type} onChange={(e) => setF({ ...f, entity_type: e.target.value })}>
+                    <option value="">Not set</option>
+                    {Object.entries(ENTITY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </FormField>
+                <FormField label="STRN">{input('strn')}</FormField>
+              </div>
+              {isAccountant && taxes.length > 0 && (
+                <div className="space-y-1 text-sm">
+                  <div className="text-muted-foreground">Withhold from this supplier’s payments</div>
+                  {taxes.map((t) => (
+                    <label key={t.id} className="flex items-center gap-2">
+                      <input type="checkbox" className="size-4" checked={!f.exempt_tax_ids.includes(t.id)}
+                        onChange={(e) => setF({ ...f, exempt_tax_ids: e.target.checked ? f.exempt_tax_ids.filter((x) => x !== t.id) : [...f.exempt_tax_ids, t.id] })} />
+                      {t.name}{f.exempt_tax_ids.includes(t.id) && <span className="text-xs text-amber-700 dark:text-amber-300">exempt</span>}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <FormField label="Payment terms (days)">
                 <Input type="number" min={0} max={365} value={f.payment_terms_days} onChange={(e) => setF({ ...f, payment_terms_days: e.target.value })} />

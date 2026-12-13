@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SupplierResource;
 use App\Models\Supplier;
+use App\Models\WithholdingTaxRate;
 use App\Support\Activity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,7 +43,12 @@ class SupplierController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate($this->rules());
+        $exempt = $data['exempt_tax_ids'] ?? null;
+        unset($data['exempt_tax_ids']);
         $supplier = Supplier::create([...$data, 'name' => trim($data['name'])]);
+        if ($exempt !== null) {
+            $supplier->taxExemptions()->sync($exempt);
+        }
         Activity::log('supplier.created', "Added supplier {$supplier->name}", $supplier);
 
         return (new SupplierResource($supplier))->response()->setStatusCode(201);
@@ -51,6 +57,17 @@ class SupplierController extends Controller
     public function update(Request $request, Supplier $supplier): SupplierResource
     {
         $data = $request->validate($this->rules($supplier));
+        if (array_key_exists('exempt_tax_ids', $data)) {
+            // Tax exemptions are the accountant's call.
+            abort_unless($request->user()->can('accounts:manage') || $request->user()->can('accounts:post'), 403, 'Only the accountant sets tax exemptions.');
+            $old = $supplier->taxExemptions()->pluck('withholding_taxes.id')->sort()->values()->all();
+            $supplier->taxExemptions()->sync($data['exempt_tax_ids']);
+            $new = collect($data['exempt_tax_ids'])->map(fn ($v) => (int) $v)->sort()->values()->all();
+            if ($old !== $new) {
+                Activity::log('supplier.tax-exemptions', "Tax exemptions of {$supplier->name} changed", $supplier, ['before' => $old, 'after' => $new]);
+            }
+            unset($data['exempt_tax_ids']);
+        }
         $before = $supplier->only(array_keys($data));
         $supplier->update($data);
         if ($changes = Activity::diff($before, $supplier->only(array_keys($data)))) {
@@ -69,6 +86,12 @@ class SupplierController extends Controller
             'email' => ['sometimes', 'nullable', 'email', 'max:191'],
             'address' => ['sometimes', 'nullable', 'string', 'max:255'],
             'ntn' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'strn' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'entity_type' => ['sometimes', 'nullable', Rule::in(WithholdingTaxRate::ENTITIES)],
+            'income_tax_filer' => ['sometimes', 'boolean'],
+            'sales_tax_filer' => ['sometimes', 'boolean'],
+            'exempt_tax_ids' => ['sometimes', 'array'],
+            'exempt_tax_ids.*' => ['integer', 'exists:withholding_taxes,id'],
             'payment_terms_days' => ['sometimes', 'integer', 'min:0', 'max:365'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],

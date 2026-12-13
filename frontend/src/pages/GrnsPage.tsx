@@ -7,7 +7,6 @@ import { formatDate, formatPKR } from '@/lib/format';
 import type { Paginated } from '@/types/auth';
 import { GRN_STATUS_VARIANT, PO_STATUS, type GrnSummary, type PurchaseOrderSummary } from '@/types/purchasing';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -23,7 +22,6 @@ import { SupplierSelect } from '@/components/purchasing/SupplierSelect';
 import { cn } from '@/lib/utils';
 import { Plus, PencilSimpleLine, Receipt, CheckCircle, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { StatTiles } from '@/components/StatTiles';
-import { DateInput } from '@/components/DateInput';
 
 /** Goods received notes of this branch. Drafts stay here until posted, so a delivery can be entered over time. */
 export function GrnsPage() {
@@ -39,7 +37,7 @@ export function GrnsPage() {
   // How many GRNs in each state (the totals of one-row pages), for the tiles.
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   useEffect(() => {
-    const keys = ['draft', 'invoice_pending', 'posted', 'reversed'];
+    const keys = ['draft', 'not_invoiced', 'posted', 'reversed'];
     Promise.all(keys.map((k) => api.get<Paginated<GrnSummary>>('/grns', { params: { status: k, per_page: 1 } }).then((r) => r.data.total)))
       .then((n) => setCounts(Object.fromEntries(keys.map((k, i) => [k, n[i]])))).catch(() => setCounts(null));
   }, [branch?.id, data]);
@@ -62,8 +60,8 @@ export function GrnsPage() {
         <StatTiles tiles={[
           { key: 'draft', icon: PencilSimpleLine, tone: 'warn', quiet: !counts.draft, label: 'Drafts', value: String(counts.draft), sub: 'not posted into stock yet',
             onClick: () => setStatus(status === 'draft' ? '' : 'draft'), active: status === 'draft' },
-          { key: 'inv', icon: Receipt, tone: 'warn', quiet: !counts.invoice_pending, label: 'Invoice pending', value: String(counts.invoice_pending), sub: 'posted without the supplier’s invoice no.',
-            onClick: () => setStatus(status === 'invoice_pending' ? '' : 'invoice_pending'), active: status === 'invoice_pending' },
+          { key: 'inv', icon: Receipt, tone: 'warn', quiet: !counts.not_invoiced, label: 'Not invoiced', value: String(counts.not_invoiced), sub: 'the supplier’s invoice not posted yet',
+            onClick: () => setStatus(status === 'not_invoiced' ? '' : 'not_invoiced'), active: status === 'not_invoiced' },
           { key: 'posted', icon: CheckCircle, tone: 'good', label: 'Posted', value: String(counts.posted), sub: 'in stock',
             onClick: () => setStatus(status === 'posted' ? '' : 'posted'), active: status === 'posted' },
           { key: 'rev', icon: ArrowCounterClockwise, quiet: true, label: 'Reversed', value: String(counts.reversed), sub: 'taken back out of stock',
@@ -72,7 +70,7 @@ export function GrnsPage() {
       )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-48"><SearchInput value={search} onChange={setSearch} placeholder="GRN or invoice number…" /></div>
-        <FilterSelect label="Statuses" value={status} onChange={setStatus} options={[{ value: 'draft', label: 'Draft' }, { value: 'posted', label: 'Posted' }, { value: 'invoice_pending', label: 'Invoice pending' }, { value: 'reversed', label: 'Reversed' }]} />
+        <FilterSelect label="Statuses" value={status} onChange={setStatus} options={[{ value: 'draft', label: 'Draft' }, { value: 'posted', label: 'Posted' }, { value: 'not_invoiced', label: 'Not invoiced' }, { value: 'reversed', label: 'Reversed' }]} />
       </div>
 
       {!data ? <TableSkeleton columns={6} /> : data.data.length === 0 ? <EmptyState title="Nothing received yet" description={canReceive ? 'Start with “Receive goods” when a delivery arrives' : undefined} /> : (
@@ -87,7 +85,7 @@ export function GrnsPage() {
                   <TableRow key={g.id} className={cn('cursor-pointer', g.status === 'reversed' && 'opacity-60')} onClick={() => navigate(`/grns/${g.id}`)}>
                     <TableCell className="font-mono text-xs">{g.number}{g.branch && <StatusBadge status={g.branch.code} variant="outline" className="ml-1.5 font-sans" />}{g.purchase_order && <div className="text-muted-foreground">{g.purchase_order.number}</div>}</TableCell>
                     <TableCell>{g.supplier.name}</TableCell>
-                    <TableCell className="text-sm">{g.invoice_pending ? <StatusBadge status="Invoice pending" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400" /> : g.supplier_invoice_no ?? '—'}{!g.invoice_pending && g.invoice_date && <div className="text-xs text-muted-foreground">{formatDate(g.invoice_date)}</div>}</TableCell>
+                    <TableCell className="text-sm">{g.invoice ? <>{g.invoice.invoice_no}<div className="text-xs text-muted-foreground">{formatDate(g.invoice.invoice_date)}</div></> : g.invoice_pending ? <StatusBadge status="Not invoiced" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400" /> : '—'}</TableCell>
                     <TableCell>{g.items}</TableCell>
                     <TableCell className="text-right tabular-nums money">{formatPKR(g.total)}</TableCell>
                     <TableCell><StatusBadge status={g.status} variant={GRN_STATUS_VARIANT[g.status]} /></TableCell>
@@ -111,13 +109,11 @@ function NewGrnDialog({ open, presetOrder, onClose, onCreated }: { open: boolean
   const [orders, setOrders] = useState<PurchaseOrderSummary[]>([]);
   const [orderId, setOrderId] = useState('');
   const [supplierId, setSupplierId] = useState('');
-  const [invoice, setInvoice] = useState('');
-  const [date, setDate] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setOrderId(presetOrder ?? ''); setSupplierId(''); setInvoice(''); setDate(new Date().toLocaleDateString('en-CA'));
+    setOrderId(presetOrder ?? ''); setSupplierId('');
     api.get<Paginated<PurchaseOrderSummary>>('/purchase-orders', { params: { status: 'open', per_page: 100 } }).then((r) => setOrders(r.data.data.filter((o) => o.status !== 'draft' || o.items > 0))).catch(() => setOrders([]));
   }, [open, presetOrder]);
 
@@ -127,7 +123,6 @@ function NewGrnDialog({ open, presetOrder, onClose, onCreated }: { open: boolean
     try {
       const r = await api.post<{ id: number }>('/grns', {
         ...(orderId ? { purchase_order_id: Number(orderId) } : { supplier_id: Number(supplierId) }),
-        supplier_invoice_no: invoice.trim() || null, invoice_date: date || null,
       });
       onCreated(r.data.id);
     } catch (err) {
@@ -154,10 +149,6 @@ function NewGrnDialog({ open, presetOrder, onClose, onCreated }: { open: boolean
             </FormField>
           )}
           {!orderId && <FormField label="Supplier" required><SupplierSelect value={supplierId} onChange={setSupplierId} required /></FormField>}
-          <div className="grid grid-cols-2 gap-3">
-            <FormField label="Supplier invoice no."><Input value={invoice} onChange={(e) => setInvoice(e.target.value)} maxLength={50} /></FormField>
-            <FormField label="Invoice date"><DateInput value={date} onChange={(e) => setDate(e.target.value)} max={new Date().toLocaleDateString('en-CA')} /></FormField>
-          </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={busy || (!orderId && !supplierId)} className="bg-accent hover:bg-accent/90 text-accent-foreground">Start</Button>

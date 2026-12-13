@@ -14,6 +14,7 @@ use App\Models\PurchaseOrderItem;
 use App\Models\Setting;
 use App\Models\StockMovement;
 use App\Models\Supplier;
+use App\Models\SupplierInvoice;
 use App\Models\SupplierProduct;
 use App\Support\Activity;
 use App\Support\Barcode;
@@ -442,6 +443,9 @@ class GrnService
             $grn = Grn::whereKey($grn->id)->lockForUpdate()->firstOrFail();
             if ($grn->status !== 'posted') {
                 throw new BusinessRuleException('Only a posted GRN can be reversed.');
+            }
+            if ($invoice = SupplierInvoice::where('grn_id', $grn->id)->whereNull('voided_at')->first()) {
+                throw new BusinessRuleException("Invoice {$invoice->invoice_no} is posted against this GRN — the accountant must void it first.");
             }
             $order = $grn->purchase_order_id ? PurchaseOrder::whereKey($grn->purchase_order_id)->lockForUpdate()->first() : null;
             $movements = StockMovement::where('reference_type', 'Grn')->where('reference_id', $grn->id)->orderBy('id')->get();

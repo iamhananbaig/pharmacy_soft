@@ -65,7 +65,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Vouchers, ChartOfAccounts + AccountLedger,
-                                   TrialBalance (+ books check), VouchersToPost (stock vouchers waiting for the accountant), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
+                                   TrialBalance (+ books check), VouchersToPost (stock vouchers waiting for the accountant), SupplierInvoices, Withholding (tax withheld, deposits, rates), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
                                    (start date, closed months, till method accounts; components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Backup, Guide + GuideSlides (staff user guide and a training slideshow made from it; text in lib/guide.ts, slides + PDF download in lib/guideSlides.ts,
                                    screenshots in public/guide/*.webp, short videos in public/guide/videos/*.mp4 recorded by
@@ -81,6 +81,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
   src/components/DateInput.tsx     the app's date field (drop-in for <Input type="date">; expiry entry stays a typed date)
   src/components/StatusBadge.tsx   colours statuses by word (green fine / amber look / red problem); ui/table.tsx is a card on its own
   src/lib/tones.ts                 one colour per menu section (menu icons, PageHeader icon chip) + fixed tile hues; theme tokens in index.css are tinted toward the brand hue
+  src/components/payables/         PayInvoicesDialog, AdvanceDialog, TaxLines (accountant's supplier payments)
   src/components/purchasing/       SupplierSelect, EditCell (save-on-blur table cells), PoBadge, PurchaseHistory
   src/components/sales/            CustomerPicker (F12), ItemHistorySheet (Ctrl+H), ReceiptDialog
   src/components/AppDownloadDialog.tsx  "Get the phone app" (user menu, sign-in page): APK link from GET /app/android + QR code
@@ -159,6 +160,10 @@ OpenAPI docs: http://localhost:8000/api/docs.
   `deal_discount`, sales `sale_deals`. A line's own discount over the branch limit
   (`Branch::discountLimit()`) needs a manager's `DiscountRequest` for that bill (`client_ref`);
   the till polls it, managers get `ApprovalAlert` on every page.
+- **Supplier invoices & payments**: GRNs post without an invoice; the accountant posts each supplier invoice
+  against one GRN (`SupplierPayables::postInvoice`, matched or with a reason), then pays invoices with advances
+  (general or per PO) and withholding tax (income + sales, dated filer / non-filer rates, deposits with CPR).
+  `supplier_payments.settled` is what a payment takes off the balance (`amount` is paid out).
 - **Accounts**: double-entry books. Every entry goes through `JournalService::post()` (balanced,
   no groups / inactive accounts, not before `AccountsConfig` start date or in a closed month)
   and is never edited — `reverse()` posts the opposite. Inventory / receivables / payables

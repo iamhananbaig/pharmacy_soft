@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
 import { formatDate, formatPKR, toPaisa } from '@/lib/format';
 import type { Paginated } from '@/types/auth';
-import { LEDGER_TYPE, PAYMENT_METHODS, type LedgerEntry } from '@/types/purchasing';
+import { LEDGER_TYPE, type LedgerEntry } from '@/types/purchasing';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -16,9 +16,11 @@ import { FormField } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
 import { PageSpinner } from '@/components/PageSpinner';
 import { Pager } from '@/components/Pager';
-import { PaymentAccountFields } from '@/components/accounts/PaymentAccountFields';
 import { cn } from '@/lib/utils';
-import { ArrowLeft, Money, Scales } from '@phosphor-icons/react';
+import { ArrowLeft, HandCoins, Receipt, Scales } from '@phosphor-icons/react';
+import { PayInvoicesDialog } from '@/components/payables/PayInvoicesDialog';
+import { AdvanceDialog } from '@/components/payables/AdvanceDialog';
+import type { SupplierAdvance } from '@/types/payables';
 import { promptDialog } from '@/components/ConfirmHost';
 import { DateInput } from '@/components/DateInput';
 
@@ -36,16 +38,31 @@ export function SupplierLedgerPage() {
   const canPay = hasPermission('suppliers:payments');
   const [data, setData] = useState<LedgerResponse | null>(null);
   const [page, setPage] = useState(1);
-  const [dialog, setDialog] = useState<'payment' | 'entry' | null>(null);
+  const [dialog, setDialog] = useState<'entry' | 'invoices' | 'advance' | null>(null);
+  const isAccountant = hasPermission('accounts:post');
+  const [advances, setAdvances] = useState<SupplierAdvance[]>([]);
 
   const load = useCallback(async () => {
     try { setData((await api.get<LedgerResponse>(`/suppliers/${id}/ledger`, { params: { page } })).data); } catch (err) { showErrorToast(err, 'Failed to load the ledger'); }
-  }, [id, page]);
+    if (hasPermission('accounts:view')) api.get<SupplierAdvance[]>('/supplier-advances', { params: { supplier_id: id } }).then((r) => setAdvances(r.data)).catch(() => setAdvances([]));
+  }, [id, page, hasPermission]);
   useEffect(() => { load(); }, [load, branch?.id]);
   const firstBranch = useRef(branch?.id);
   useEffect(() => { if (branch?.id !== firstBranch.current) navigate('/supplier-balances'); }, [branch?.id, navigate]);
 
   if (!data) return <PageSpinner />;
+
+  const voidAdvance = async (a: SupplierAdvance) => {
+    const reason = (await promptDialog(`Void advance ${a.number} of ${formatPKR(a.amount)}? Its voucher is reversed.\n\nReason:`))?.trim();
+    if (!reason || reason.length < 3) return;
+    try {
+      await api.post(`/supplier-advances/${a.id}/void`, { reason });
+      showToast('Advance voided', 'success');
+      load();
+    } catch (err) {
+      showErrorToast(err, 'Could not void the advance');
+    }
+  };
 
   const voidPayment = async (e: LedgerEntry) => {
     const reason = (await promptDialog(`Void this payment of ${formatPKR(-e.amount)}? It stays on record and the amount is owed again.\n\nReason:`))?.trim();
@@ -70,8 +87,32 @@ export function SupplierLedgerPage() {
         </div>
         <div className="flex-1" />
         {canPay && <Button variant="outline" onClick={() => setDialog('entry')}><Scales className="size-4 mr-1" />Opening / adjustment</Button>}
-        {canPay && <Button onClick={() => setDialog('payment')} className="bg-accent hover:bg-accent/90 text-accent-foreground"><Money className="size-4 mr-1" />Record payment</Button>}
+        {isAccountant && <Button variant="outline" onClick={() => setDialog('advance')}><HandCoins className="size-4 mr-1" />Advance</Button>}
+        {isAccountant && <Button onClick={() => setDialog('invoices')}><Receipt className="size-4 mr-1" />Pay invoices</Button>}
+
       </div>
+
+      {advances.some((a) => !a.voided_at) && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Advances</h3>
+          <Table>
+            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Advance</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Tax withheld</TableHead><TableHead className="text-right">Used</TableHead><TableHead className="text-right">Left</TableHead>{isAccountant && <TableHead className="w-16" />}</TableRow></TableHeader>
+            <TableBody>
+              {advances.filter((a) => !a.voided_at).map((a) => (
+                <TableRow key={a.id}>
+                  <TableCell className="whitespace-nowrap text-sm">{formatDate(a.advance_date)}</TableCell>
+                  <TableCell className="text-sm"><div className="font-medium">{a.number}</div><div className="text-xs text-muted-foreground">{a.purchase_order ? `against ${a.purchase_order.number}` : 'general'}{a.reference ? ` · ${a.reference}` : ''}</div></TableCell>
+                  <TableCell className="money text-right tabular-nums">{formatPKR(a.amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{a.tax_withheld ? formatPKR(a.tax_withheld) : '—'}</TableCell>
+                  <TableCell className="text-right tabular-nums">{a.used ? formatPKR(a.used) : '—'}</TableCell>
+                  <TableCell className="money text-right font-medium tabular-nums">{formatPKR(a.left)}</TableCell>
+                  {isAccountant && <TableCell>{a.used === 0 && <Button variant="ghost" size="sm" onClick={() => void voidAdvance(a)}>Void</Button>}</TableCell>}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      )}
 
       {data.entries.data.length === 0 ? <EmptyState title="No entries yet" description="Posted GRNs, returns and payments appear here" /> : (
         <>
@@ -92,7 +133,7 @@ export function SupplierLedgerPage() {
                     <TableCell className="text-right tabular-nums text-sm money">{e.amount > 0 ? formatPKR(e.amount) : ''}</TableCell>
                     <TableCell className="text-right tabular-nums text-sm money">{e.amount < 0 ? formatPKR(-e.amount) : ''}</TableCell>
                     <TableCell className="text-right tabular-nums text-sm font-medium money">{formatPKR(e.balance_after)}</TableCell>
-                    {canPay && <TableCell>{e.type === 'payment' && !e.voided && <Button variant="ghost" size="sm" onClick={() => voidPayment(e)}>Void</Button>}</TableCell>}
+                    {canPay && <TableCell>{isAccountant && e.type === 'payment' && !e.voided && <Button variant="ghost" size="sm" onClick={() => voidPayment(e)}>Void</Button>}</TableCell>}
                   </TableRow>
                 ))}
               </TableBody>
@@ -102,65 +143,14 @@ export function SupplierLedgerPage() {
         </>
       )}
 
-      <PaymentDialog open={dialog === 'payment'} supplierId={data.supplier.id} balance={data.balance} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />
+      {isAccountant && <PayInvoicesDialog open={dialog === 'invoices'} supplierId={data.supplier.id} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
+      {isAccountant && <AdvanceDialog open={dialog === 'advance'} supplierId={data.supplier.id} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       <EntryDialog open={dialog === 'entry'} supplierId={data.supplier.id} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />
     </div>
   );
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
-
-function PaymentDialog({ open, supplierId, balance, onClose, onSaved }: { open: boolean; supplierId: number; balance: number; onClose: () => void; onSaved: () => void }) {
-  const { branch } = useAuth();
-  const [f, setF] = useState({ amount: '', method: 'cash', date: today(), reference: '', notes: '', account_id: null as number | null, drawer_user_id: null as number | null });
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) setF({ amount: balance > 0 ? String(balance / 100) : '', method: 'cash', date: today(), reference: '', notes: '', account_id: null, drawer_user_id: null }); }, [open, balance]);
-  const setDrawer = useCallback((id: number | null) => setF((x) => ({ ...x, drawer_user_id: id })), []);
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const r = await api.post<{ number: string }>('/supplier-payments', {
-        supplier_id: supplierId, amount: toPaisa(f.amount), method: f.method, payment_date: f.date, reference: f.reference.trim() || null, notes: f.notes.trim() || null,
-        account_id: f.method === 'cash' ? null : f.account_id, drawer_user_id: f.method === 'cash' ? f.drawer_user_id : null,
-      });
-      showToast(`Payment ${r.data.number} recorded`, 'success');
-      onSaved();
-    } catch (err) {
-      showErrorToast(err, 'Failed to record the payment');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Record payment</DialogTitle><DialogDescription>Money paid to the supplier by this branch.</DialogDescription></DialogHeader>
-        <form onSubmit={save} className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <FormField label="Amount (Rs)" required><Input type="number" min={0.01} step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required autoFocus /></FormField>
-            <FormField label="Date" required><DateInput value={f.date} max={today()} onChange={(e) => setF({ ...f, date: e.target.value })} required /></FormField>
-            <FormField label="Method">
-              <NativeSelect className="w-full" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
-                {Object.entries(PAYMENT_METHODS).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}
-              </NativeSelect>
-            </FormField>
-            <FormField label={f.method === 'cheque' ? 'Cheque no.' : 'Reference'}><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} maxLength={100} /></FormField>
-          </div>
-          <PaymentAccountFields method={f.method} branchId={branch?.id ?? null} direction="out" accountId={f.account_id} drawerId={f.drawer_user_id}
-            onAccount={(id) => setF({ ...f, account_id: id })} onDrawer={setDrawer} />
-          <FormField label="Notes"><Input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={500} /></FormField>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || !(Number(f.amount) > 0)} className="bg-accent hover:bg-accent/90 text-accent-foreground">Save</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 function EntryDialog({ open, supplierId, onClose, onSaved }: { open: boolean; supplierId: number; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ type: 'opening', direction: 'owe', amount: '', date: today(), description: '' });

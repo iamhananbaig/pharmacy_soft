@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 final class ChartOfAccounts
 {
     /** Control accounts: their detail lives elsewhere (customer / supplier ledgers, batches), so only automatic entries and the opening entry post to them. */
-    public const CONTROL = ['receivables', 'payables', 'inventory'];
+    public const CONTROL = ['receivables', 'payables', 'inventory', 'supplier_advances'];
 
     /**
      * [code, name, type, parent code, is_group, system_key, kind]. Groups first, so parents
@@ -33,9 +33,12 @@ final class ChartOfAccounts
         ['1400', 'Accounts receivable (customers)', 'asset', '1000', false, 'receivables', 'general'],
         ['1500', 'Inventory', 'asset', '1000', false, 'inventory', 'general'],
         ['1600', 'Advance income tax', 'asset', '1000', false, 'advance_tax', 'general'],
+        ['1650', 'Advances to suppliers', 'asset', '1000', false, 'supplier_advances', 'general'],
         ['2000', 'Liabilities', 'liability', null, true, null, 'general'],
         ['2100', 'Accounts payable (suppliers)', 'liability', '2000', false, 'payables', 'general'],
         ['2200', 'Sales tax payable', 'liability', '2000', false, 'sales_tax', 'general'],
+        ['2300', 'Income tax withheld (to deposit)', 'liability', '2000', false, 'wht_income', 'general'],
+        ['2310', 'Sales tax withheld (to deposit)', 'liability', '2000', false, 'wht_sales', 'general'],
         ['3000', 'Equity', 'equity', null, true, null, 'general'],
         ['3100', "Owner's capital", 'equity', '3000', false, 'capital', 'general'],
         ['3200', "Owner's drawings", 'equity', '3000', false, 'drawings', 'general'],
@@ -52,6 +55,7 @@ final class ChartOfAccounts
         ['5200', 'Stock loss & damage', 'expense', '5000', false, 'stock_loss', 'general'],
         ['5300', 'Expired stock written off', 'expense', '5000', false, 'expired_stock', 'general'],
         ['5400', 'Purchase return differences', 'expense', '5000', false, 'purchase_return_diff', 'general'],
+        ['5410', 'Supplier invoice differences', 'expense', '5000', false, 'invoice_differences', 'general'],
         ['6000', 'Expenses', 'expense', null, true, 'expense_group', 'general'],
         ['6100', 'Rent', 'expense', '6000', false, null, 'general'],
         ['6110', 'Salaries & wages', 'expense', '6000', false, null, 'general'],

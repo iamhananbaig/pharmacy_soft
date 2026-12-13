@@ -10,14 +10,20 @@ use App\Models\CustomerLedgerEntry;
 use App\Models\CustomerPayment;
 use App\Models\Grn;
 use App\Models\JournalEntry;
+use App\Models\PurchaseOrder;
 use App\Models\PurchaseReturn;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\StockAdjustment;
 use App\Models\StockImport;
 use App\Models\StockMovement;
+use App\Models\SupplierAdvance;
+use App\Models\SupplierInvoice;
 use App\Models\SupplierLedgerEntry;
 use App\Models\SupplierPayment;
+use App\Models\WithholdingDeduction;
+use App\Models\WithholdingDeposit;
+use App\Models\WithholdingTax;
 use App\Support\AccountsConfig;
 use App\Support\Activity;
 use App\Support\ChartOfAccounts;
@@ -301,7 +307,9 @@ class Bookkeeper
 
     public function supplierPayment(SupplierPayment $p): ?JournalEntry
     {
-        return $this->post($p->branch_id, $p->payment_date->toDateString(), 'supplier-payment', "Paid {$p->number}", $p, $this->supplierPaymentLines($p), $p->drawer_user_id);
+        $refs = SupplierPayables::invoiceRefs($p);
+
+        return $this->post($p->branch_id, $p->payment_date->toDateString(), 'supplier-payment', "Paid {$p->number}".($refs ? " — {$refs}" : ''), $p, $this->supplierPaymentLines($p), $p->drawer_user_id);
     }
 
     public function supplierPaymentVoid(SupplierPayment $p): ?JournalEntry
@@ -309,11 +317,80 @@ class Bookkeeper
         return $this->post($p->branch_id, today()->toDateString(), 'supplier-payment-void', "{$p->number} voided", $p, self::swap($this->supplierPaymentLines($p)), $p->drawer_user_id);
     }
 
+    /** What it settled off the payable; paid out of the bank / cash, the advances it used and the tax withheld. */
     private function supplierPaymentLines(SupplierPayment $p): array
     {
         $from = $p->account_id ? Account::findOrFail($p->account_id) : ChartOfAccounts::cashFor(Branch::findOrFail($p->branch_id));
+        $settled = $p->settled ?: $p->amount; // payments from before advances and tax settle what they paid
 
-        return [[ChartOfAccounts::system('payables'), $p->amount, 0], [$from, 0, $p->amount]];
+        return [
+            [ChartOfAccounts::system('payables'), $settled, 0],
+            [$from, 0, $p->amount],
+            [ChartOfAccounts::system('supplier_advances'), 0, $p->advance_adjusted],
+            ...$this->taxLines('SupplierPayment', $p->id),
+        ];
+    }
+
+    /** Credit lines for the tax withheld from a payment or advance, one per tax account. */
+    private function taxLines(string $type, int $id): array
+    {
+        return WithholdingDeduction::with('tax.account')->where('source_type', $type)->where('source_id', $id)->get()
+            ->map(fn (WithholdingDeduction $d) => [$d->tax->account, 0, $d->amount])->all();
+    }
+
+    /** Paid ahead of the bills: Advances to suppliers (the gross) against the bank / cash and the tax withheld. */
+    public function supplierAdvance(SupplierAdvance $a): ?JournalEntry
+    {
+        return $this->post($a->branch_id, $a->advance_date->toDateString(), 'supplier-advance', "Advance {$a->number}".($a->purchase_order_id ? ' against '.PurchaseOrder::whereKey($a->purchase_order_id)->value('number') : ''),
+            $a, $this->supplierAdvanceLines($a));
+    }
+
+    public function supplierAdvanceVoid(SupplierAdvance $a): ?JournalEntry
+    {
+        return $this->post($a->branch_id, today()->toDateString(), 'supplier-advance-void', "{$a->number} voided", $a, self::swap($this->supplierAdvanceLines($a)));
+    }
+
+    private function supplierAdvanceLines(SupplierAdvance $a): array
+    {
+        $from = $a->account_id ? Account::findOrFail($a->account_id) : ChartOfAccounts::cashFor(Branch::findOrFail($a->branch_id));
+
+        return [[ChartOfAccounts::system('supplier_advances'), $a->amount, 0], [$from, 0, $a->paid], ...$this->taxLines('SupplierAdvance', $a->id)];
+    }
+
+    /** An invoice for more (+) or less (−) than its GRN: the difference against what is owed to the supplier. */
+    public function invoiceDifference(SupplierInvoice $i): ?JournalEntry
+    {
+        return $this->post($i->branch_id, $i->invoice_date->toDateString(), 'invoice-difference', "Invoice {$i->invoice_no}: {$i->difference_reason}", $i,
+            self::signed(ChartOfAccounts::system('invoice_differences'), ChartOfAccounts::system('payables'), $i->difference));
+    }
+
+    public function invoiceDifferenceVoid(SupplierInvoice $i): ?JournalEntry
+    {
+        return $this->post($i->branch_id, today()->toDateString(), 'invoice-difference-void', "Invoice {$i->invoice_no} voided", $i,
+            self::signed(ChartOfAccounts::system('payables'), ChartOfAccounts::system('invoice_differences'), $i->difference));
+    }
+
+    /** Withheld tax paid to FBR: the tax account (each branch its share) against the bank. */
+    public function withholdingDeposit(WithholdingDeposit $d, bool $undo = false): ?JournalEntry
+    {
+        $date = $undo ? today()->toDateString() : $d->deposit_date->toDateString();
+        if (! JournalService::books($date)) {
+            return null;
+        }
+        $tax = WithholdingTax::with('account')->findOrFail($d->withholding_tax_id);
+        $byBranch = SupplierPayables::depositByBranch($d);
+        $lines = $byBranch->map(fn ($amount, $branchId) => ['account' => $tax->account, 'branch_id' => $branchId, 'debit' => $undo ? 0 : $amount, 'credit' => $undo ? $amount : 0])->values()->all();
+        $lines[] = ['account' => Account::findOrFail($d->account_id), 'debit' => $undo ? $d->amount : 0, 'credit' => $undo ? 0 : $d->amount];
+
+        return $this->journal->post([
+            'branch' => Branch::findOrFail($byBranch->keys()->first()), 'date' => $date, 'type' => $undo ? 'withholding-deposit-void' : 'withholding-deposit',
+            'memo' => ($undo ? 'Voided: ' : '')."{$tax->name} deposited — CPR {$d->cpr_no}", 'reference' => $d->cpr_no, 'source' => $d,
+        ], $lines);
+    }
+
+    public function withholdingDepositVoid(WithholdingDeposit $d): ?JournalEntry
+    {
+        return $this->withholdingDeposit($d, true);
     }
 
     /** Opening balance or adjustment on what a branch owes a supplier; + = owed more. */

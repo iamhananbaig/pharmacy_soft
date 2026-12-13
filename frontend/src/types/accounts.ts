@@ -82,6 +82,9 @@ export const AUTO_LABEL: Record<string, string> = {
   'supplier-payment': 'Supplier payment', 'supplier-payment-void': 'Supplier payment voided', 'supplier-opening': 'Supplier opening balance', 'supplier-adjustment': 'Supplier adjustment',
   'stock-adjustment': 'Stock adjustment', 'stock-opening': 'Opening stock', 'stock-opening-reversal': 'Opening stock reversed',
   'cash-closing': 'Cash closing difference', settlement: 'Card / wallet payout',
+  'supplier-advance': 'Supplier advance', 'supplier-advance-void': 'Supplier advance voided',
+  'invoice-difference': 'Supplier invoice difference', 'invoice-difference-void': 'Supplier invoice difference voided',
+  'withholding-deposit': 'Withheld tax deposited', 'withholding-deposit-void': 'Withheld tax deposit voided',
 };
 
 export const isMoney = (a: Account) => a.kind === 'cash' || a.kind === 'bank' || a.kind === 'wallet';

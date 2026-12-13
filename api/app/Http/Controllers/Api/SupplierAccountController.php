@@ -11,6 +11,7 @@ use App\Models\SupplierLedgerEntry;
 use App\Models\SupplierPayment;
 use App\Models\SupplierProduct;
 use App\Services\Bookkeeper;
+use App\Services\SupplierPayables;
 use App\Support\Activity;
 use App\Support\PaymentAccounts;
 use App\Support\Sequence;
@@ -139,6 +140,7 @@ class SupplierAccountController extends Controller
                 'branch_id' => $branch->id,
                 'number' => Sequence::document('PAY', $branch),
                 'payment_date' => $data['payment_date'] ?? today()->toDateString(),
+                'settled' => $data['amount'],
                 'created_by' => auth()->id(),
             ]);
             $label = $payment->number.' '.$payment->method.($payment->reference ? " {$payment->reference}" : '');
@@ -164,8 +166,9 @@ class SupplierAccountController extends Controller
             if ($payment->voided_at) {
                 throw new BusinessRuleException('This payment is already voided.');
             }
+            app(SupplierPayables::class)->beforeVoidPayment($payment);
             $payment->update(['voided_at' => now(), 'voided_by' => auth()->id(), 'void_reason' => $reason]);
-            SupplierLedger::post($branch, $payment->supplier_id, 'payment-void', $payment->amount, "{$payment->number} voided: {$reason}", $payment);
+            SupplierLedger::post($branch, $payment->supplier_id, 'payment-void', $payment->settled ?: $payment->amount, "{$payment->number} voided: {$reason}", $payment);
             app(Bookkeeper::class)->supplierPaymentVoid($payment);
             Activity::log('supplier.payment-voided', "Voided {$payment->number}: {$reason}", $payment);
         });
@@ -255,6 +258,9 @@ class SupplierAccountController extends Controller
             'supplier_id' => $p->supplier_id,
             'payment_date' => $p->payment_date->toDateString(),
             'amount' => $p->amount,
+            'settled' => $p->settled ?: $p->amount,
+            'advance_adjusted' => $p->advance_adjusted,
+            'tax_withheld' => $p->tax_withheld,
             'method' => $p->method,
             'reference' => $p->reference,
             'notes' => $p->notes,

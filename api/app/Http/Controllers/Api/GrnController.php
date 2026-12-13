@@ -27,25 +27,28 @@ class GrnController extends Controller
     public function __construct(private readonly GrnService $grns) {}
 
     /**
-     * Paginated, newest first. `?status=draft|posted|reversed|invoice_pending&supplier_id&search`
-     * (GRN or invoice no.). `invoice_pending` = posted, still without the supplier's invoice no.
+     * Paginated, newest first. `?status=draft|posted|reversed|not_invoiced&supplier_id&search`
+     * (GRN or invoice no.). `not_invoiced` (alias `invoice_pending`) = posted, no supplier invoice posted against it yet.
      */
     public function index(Request $request)
     {
         $request->validate([
-            'status' => ['nullable', Rule::in(['draft', 'posted', 'reversed', 'invoice_pending'])],
+            'status' => ['nullable', Rule::in(['draft', 'posted', 'reversed', 'not_invoiced', 'invoice_pending'])],
             'supplier_id' => ['nullable', 'integer'],
             'search' => ['nullable', 'string', 'max:50'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
-        return Grn::with(['supplier:id,name', 'creator:id,name', 'purchaseOrder:id,number', 'items.unit', 'branch:id,code,name'])
+        $notInvoiced = in_array($request->status, ['not_invoiced', 'invoice_pending'], true);
+
+        return Grn::with(['supplier:id,name', 'creator:id,name', 'purchaseOrder:id,number', 'items.unit', 'branch:id,code,name', 'invoice'])
             ->where('branch_id', $this->branch($request)->id)
-            ->when($request->status === 'invoice_pending', fn ($q) => $q->where('status', 'posted')->whereNull('supplier_invoice_no'))
-            ->when($request->filled('status') && $request->status !== 'invoice_pending', fn ($q) => $q->where('status', $request->status))
+            ->when($notInvoiced, fn ($q) => $q->where('status', 'posted')->whereDoesntHave('invoice'))
+            ->when($request->filled('status') && ! $notInvoiced, fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->supplier_id))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q
-                ->where('number', 'like', '%'.$request->search.'%')->orWhere('supplier_invoice_no', 'like', '%'.$request->search.'%')))
+                ->where('number', 'like', '%'.$request->search.'%')->orWhere('supplier_invoice_no', 'like', '%'.$request->search.'%')
+                ->orWhereHas('invoice', fn ($i) => $i->where('invoice_no', 'like', '%'.$request->search.'%'))))
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 25))
             ->through(fn (Grn $g) => $this->summary($g));
@@ -284,10 +287,13 @@ class GrnController extends Controller
             'to_shelf' => (bool) $g->to_shelf,
             'supplier' => ['id' => $g->supplier->id, 'name' => $g->supplier->name],
             'purchase_order' => $g->purchaseOrder ? ['id' => $g->purchaseOrder->id, 'number' => $g->purchaseOrder->number] : null,
+            // Typed on the GRN before invoices were posted separately (kept for reference).
             'supplier_invoice_no' => $g->supplier_invoice_no,
             'invoice_date' => $g->invoice_date?->toDateString(),
-            // Goods received, the supplier's invoice not yet.
-            'invoice_pending' => $g->status === 'posted' && ! $g->supplier_invoice_no,
+            // The supplier's invoice the accountant posted against it.
+            'invoice' => $g->invoice ? ['id' => $g->invoice->id, 'invoice_no' => $g->invoice->invoice_no, 'invoice_date' => $g->invoice->invoice_date->toDateString(), 'amount' => $g->invoice->amount] : null,
+            // Goods received, no invoice posted against it yet.
+            'invoice_pending' => $g->status === 'posted' && ! $g->invoice,
             'items' => $g->items->count(),
             'total' => $totals['total'] ?? $g->total,
             'created_by' => $g->creator?->name,

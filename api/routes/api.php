@@ -36,6 +36,7 @@ use App\Http\Controllers\Api\StockImportController;
 use App\Http\Controllers\Api\StockMoveController;
 use App\Http\Controllers\Api\SupplierAccountController;
 use App\Http\Controllers\Api\SupplierController;
+use App\Http\Controllers\Api\SupplierPayablesController;
 use App\Http\Controllers\Api\TodoController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VoidRequestController;
@@ -265,9 +266,22 @@ Route::middleware('auth:api')->group(function () {
         // Supplier accounts (per branch)
         Route::get('/supplier-balances', [SupplierAccountController::class, 'balances'])->middleware('permission:suppliers:ledger');
         Route::get('/suppliers/{supplier}/ledger', [SupplierAccountController::class, 'ledger'])->middleware('permission:suppliers:ledger');
-        Route::post('/supplier-payments', [SupplierAccountController::class, 'storePayment'])->middleware('permission:suppliers:payments');
-        Route::post('/supplier-payments/{payment}/void', [SupplierAccountController::class, 'voidPayment'])->middleware('permission:suppliers:payments');
+        // Only the accountant pays suppliers (on account here; against invoices below).
+        Route::post('/supplier-payments', [SupplierAccountController::class, 'storePayment'])->middleware('permission:accounts:post');
+        Route::post('/supplier-payments/{payment}/void', [SupplierAccountController::class, 'voidPayment'])->middleware('permission:accounts:post');
         Route::post('/supplier-ledger', [SupplierAccountController::class, 'storeEntry'])->middleware('permission:suppliers:payments');
+
+        // The accountant's side: supplier invoices (one per GRN), advances, payments against invoices with tax withheld
+        Route::get('/supplier-invoices', [SupplierPayablesController::class, 'invoices'])->middleware('permission:accounts:view|purchases:view');
+        Route::get('/supplier-invoices/uninvoiced', [SupplierPayablesController::class, 'uninvoiced'])->middleware('permission:accounts:view|purchases:view');
+        Route::post('/supplier-invoices', [SupplierPayablesController::class, 'storeInvoice'])->middleware('permission:accounts:post');
+        Route::post('/supplier-invoices/{invoice}/void', [SupplierPayablesController::class, 'voidInvoice'])->middleware('permission:accounts:post');
+        Route::get('/suppliers/{supplier}/payables', [SupplierPayablesController::class, 'payables'])->middleware('permission:accounts:view');
+        Route::post('/supplier-payments/preview-tax', [SupplierPayablesController::class, 'previewTax'])->middleware('permission:accounts:post');
+        Route::post('/supplier-payments/invoices', [SupplierPayablesController::class, 'pay'])->middleware('permission:accounts:post');
+        Route::get('/supplier-advances', [SupplierPayablesController::class, 'advances'])->middleware('permission:accounts:view');
+        Route::post('/supplier-advances', [SupplierPayablesController::class, 'storeAdvance'])->middleware('permission:accounts:post');
+        Route::post('/supplier-advances/{advance}/void', [SupplierPayablesController::class, 'voidAdvance'])->middleware('permission:accounts:post');
     });
 
     // Customers (global accounts)
@@ -313,6 +327,15 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/accounts/drawers', [AccountController::class, 'drawers'])->middleware('permission:accounts:post|suppliers:payments');
     Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts:manage');
     Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts:view');
+    Route::get('/withholding-taxes', [SupplierPayablesController::class, 'taxes'])->middleware('permission:accounts:view');
+    Route::post('/withholding-taxes', [SupplierPayablesController::class, 'storeTax'])->middleware('permission:accounts:manage');
+    Route::put('/withholding-taxes/{tax}', [SupplierPayablesController::class, 'updateTax'])->middleware('permission:accounts:manage');
+    Route::post('/withholding-taxes/{tax}/rates', [SupplierPayablesController::class, 'storeRate'])->middleware('permission:accounts:manage');
+    Route::delete('/withholding-taxes/{tax}/rates/{rate}', [SupplierPayablesController::class, 'destroyRate'])->middleware('permission:accounts:manage');
+    Route::get('/withholding/deductions', [SupplierPayablesController::class, 'deductions'])->middleware('permission:accounts:view');
+    Route::get('/withholding/deposits', [SupplierPayablesController::class, 'deposits'])->middleware('permission:accounts:view');
+    Route::post('/withholding/deposits', [SupplierPayablesController::class, 'storeDeposit'])->middleware('permission:accounts:post');
+    Route::post('/withholding/deposits/{deposit}/void', [SupplierPayablesController::class, 'voidDeposit'])->middleware('permission:accounts:post');
     Route::get('/settlements/open', [SettlementController::class, 'open'])->middleware('permission:accounts:view');
     Route::get('/settlements', [SettlementController::class, 'index'])->middleware('permission:accounts:view');
     Route::post('/settlements', [SettlementController::class, 'store'])->middleware('permission:accounts:post');

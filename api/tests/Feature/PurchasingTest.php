@@ -144,8 +144,10 @@ class PurchasingTest extends TestCase
         $this->assertSame([$id], array_column($this->getJson('/api/v1/grns?status=invoice_pending', $this->br1())->json('data'), 'id'));
 
         $r = $this->putJson("/api/v1/grns/{$id}/invoice", ['supplier_invoice_no' => ' INV-77 ', 'invoice_date' => today()->toDateString()], $this->br1())->assertOk();
-        $this->assertSame(['INV-77', false, null], [$r->json('supplier_invoice_no'), $r->json('invoice_pending'), $r->json('notice')]);
-        $this->assertSame([], $this->getJson('/api/v1/grns?status=invoice_pending', $this->br1())->json('data'));
+        // The number typed on the GRN is kept for reference; it stays "not invoiced" until the accountant posts the invoice.
+        $this->assertSame(['INV-77', true, null], [$r->json('supplier_invoice_no'), $r->json('invoice_pending'), $r->json('notice')]);
+        $this->postJson('/api/v1/supplier-invoices', ['grn_id' => $id, 'invoice_no' => 'INV-77', 'invoice_date' => today()->toDateString(), 'amount' => 56000], $this->br1())->assertCreated();
+        $this->assertSame([], $this->getJson('/api/v1/grns?status=not_invoiced', $this->br1())->json('data'));
         $this->putJson("/api/v1/grns/{$id}/invoice", ['supplier_invoice_no' => 'INV-77', 'invoice_date' => today()->addDay()->toDateString()], $this->br1())->assertUnprocessable();
     }
 

@@ -46,6 +46,12 @@ class JournalEntry extends Model
         'sales-day' => 'Day’s sales',
         'voids-day' => 'Day’s voids',
         'returns-day' => 'Day’s refunds',
+        'supplier-advance' => 'Supplier advance',
+        'supplier-advance-void' => 'Supplier advance voided',
+        'invoice-difference' => 'Supplier invoice difference',
+        'invoice-difference-void' => 'Supplier invoice difference voided',
+        'withholding-deposit' => 'Withheld tax deposited',
+        'withholding-deposit-void' => 'Withheld tax deposit voided',
     ];
 
     protected $fillable = ['number', 'entry_date', 'branch_id', 'type', 'memo', 'payee', 'reference', 'source_type', 'source_id', 'reversal_of_id', 'drawer_user_id', 'total', 'created_by'];

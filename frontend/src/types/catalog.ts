@@ -42,6 +42,15 @@ export interface Supplier {
   email: string | null;
   address: string | null;
   ntn: string | null;
+  strn?: string | null;
+  /** AOP, sole proprietor or company — picks the withholding rate when rates differ by it. */
+  entity_type?: 'aop' | 'sole_proprietor' | 'company' | null;
+  /** Income tax active taxpayer (ATL) — the filer rate of income tax withheld applies. */
+  income_tax_filer?: boolean;
+  /** Sales tax active — the filer rate of sales tax withheld applies. */
+  sales_tax_filer?: boolean;
+  /** Withholding taxes not deducted from this supplier. */
+  exempt_tax_ids?: number[];
   payment_terms_days: number;
   notes: string | null;
   is_active: boolean;
