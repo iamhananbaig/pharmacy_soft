@@ -15,7 +15,7 @@ import { DateInput } from '@/components/DateInput';
 
 interface Row { account: Account; debit: number; credit: number }
 interface TB { to: string; rows: Row[]; total_debit: number; total_credit: number }
-interface Check { rows: { key: string; label: string; books: number; records: number; difference: number }[]; balanced: boolean; start_date: string | null; pending: { days: number; sales: number; voids: number; returns: number } }
+interface Check { rows: { key: string; label: string; books: number; records: number; difference: number }[]; balanced: boolean; start_date: string | null; pending: { days: number; sales: number; voids: number; returns: number; vouchers: number; review: boolean } }
 
 /** Every account's balance on its debit or credit side, as of a date: the two columns must agree. */
 export function TrialBalancePage() {
@@ -72,10 +72,15 @@ export function TrialBalancePage() {
               </div>
             ))}
           </div>
-          {check.pending.days > 0 && (
+          {check.pending.days > 0 && !check.pending.review && (
             <p className="mt-2 text-sm text-amber-600">
               {check.pending.sales} bill(s), {check.pending.voids} void(s) and {check.pending.returns} return(s) aren’t in the books yet — they post after midnight (or Vouchers → Post sales now).
               Until then customers, stock and cash differ by them.
+            </p>
+          )}
+          {check.pending.vouchers > 0 && (
+            <p className="mt-2 text-sm text-amber-600">
+              {check.pending.vouchers} voucher{check.pending.vouchers === 1 ? '' : 's'} for sales, goods received, returns or stock changes wait in <Link to="/vouchers-to-post" className="underline">Vouchers to post</Link> — stock and suppliers differ by them until they’re posted.
             </p>
           )}
           <p className="mt-2 text-xs text-muted-foreground">A difference usually means the opening entry didn’t match the customer, supplier or stock figures on the start date. Fix it with another opening entry.</p>

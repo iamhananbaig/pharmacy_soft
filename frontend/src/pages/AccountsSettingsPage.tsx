@@ -66,12 +66,31 @@ export function AccountsSettingsPage() {
         <h3 className="font-semibold">Books start date</h3>
         <p className="text-sm text-muted-foreground">
           Nothing is posted before this day. On it, post the <b>opening entry</b> (Vouchers → Opening entry): what each account held that morning.
-          From then on, sales, purchases, payments and stock changes post by themselves. The financial year runs July to June.
+          From then on, payments post by themselves; sales, goods received and stock changes as set below. The financial year runs July to June.
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <FormField label="Start date"><DateInput value={start} onChange={(e) => setStart(e.target.value)} disabled={!canManage} className="w-44" /></FormField>
           {canManage && <Button onClick={() => save({ start_date: start }, 'Start date')} disabled={busy || !start || start === s.start_date}>Save</Button>}
           {s.start_date && <span className="pb-2 text-sm text-muted-foreground">Books start {formatDate(s.start_date)}{s.has_entries && ' · entries already posted: the date can only move earlier'}</span>}
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-xl border bg-card p-4">
+        <h3 className="font-semibold">Who posts the automatic vouchers</h3>
+        <p className="text-sm text-muted-foreground">
+          Each branch’s day of sales, voids and refunds (one voucher each), GRNs, purchase returns, stock adjustments and opening stock. Stock changes
+          at once either way; the vouchers can wait for the accountant in <Link to="/vouchers-to-post" className="underline">Vouchers to post</Link> (dated
+          the document’s own date), or go into the books by themselves.
+        </p>
+        <div className="flex flex-col gap-2 text-sm">
+          {([['review', 'The accountant posts them', 'Each voucher waits until it is checked and posted. A month can’t close while any of its vouchers wait.'],
+            ['auto', 'Post them by themselves', 'Documents go into the books as they’re posted; each day’s sales after midnight.']] as const).map(([v, title, hint]) => (
+            <label key={v} className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 has-checked:border-primary has-checked:bg-primary/5">
+              <input type="radio" name="stock_vouchers" className="mt-1 accent-[var(--primary)]" checked={s.stock_vouchers === v} disabled={!canManage || busy}
+                onChange={() => void save({ stock_vouchers: v }, 'Who posts the automatic vouchers')} />
+              <span><span className="font-medium">{title}</span><span className="block text-muted-foreground">{hint}</span></span>
+            </label>
+          ))}
         </div>
       </section>
 

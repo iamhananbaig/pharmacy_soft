@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import api from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
 import { showErrorToast, showToast } from '@/lib/toast';
 import { encodeReceipt } from '@/lib/escpos';
 import { sampleReceipt } from '@/lib/sampleReceipt';
@@ -22,6 +23,7 @@ const STEPS = ['Your pharmacy', 'Taking money', 'The receipt'];
 /** Guide 1: the settings every shop needs before its first bill, in plain words. */
 export function SetupShopPage() {
   const navigate = useNavigate();
+  const { reload } = useAuth();
   const [step, setStep] = useState(0);
   const [general, setGeneral] = useState<General | null>(null);
   const [sales, setSales] = useState<Sales | null>(null);
@@ -55,8 +57,10 @@ export function SetupShopPage() {
   const onNext = async () => {
     if (step === 0) {
       if (!general.pharmacy_name.trim()) { showToast('Enter the pharmacy name', 'error'); return false; }
-      return (await save('general', { pharmacy_name: general.pharmacy_name, address: general.address, phone: general.phone }))
-        && save('receipt', { header_lines: receipt.header_lines });
+      const ok = (await save('general', { pharmacy_name: general.pharmacy_name, address: general.address, phone: general.phone }))
+        && await save('receipt', { header_lines: receipt.header_lines });
+      if (ok) void reload().catch(() => {}); // the menu shows the pharmacy name
+      return ok;
     }
     if (step === 1) return save('sales', { ...sales, max_discount_percent: Math.round(Number(sales.max_discount_percent) || 0) });
     const ok = (await save('receipt', { ...receipt, print_width_mm: Number(receipt.print_width_mm), tear_feed_lines: Number(receipt.tear_feed_lines) }))

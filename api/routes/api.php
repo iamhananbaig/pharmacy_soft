@@ -304,6 +304,8 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/accounts/books-check', [AccountController::class, 'booksCheck'])->middleware('permission:accounts:view');
     Route::get('/accounts/pending-sales', [AccountController::class, 'pendingSales'])->middleware('permission:accounts:view');
     Route::post('/accounts/post-sales', [AccountController::class, 'postSales'])->middleware('permission:accounts:post');
+    Route::get('/accounts/held-vouchers', [AccountController::class, 'heldVouchers'])->middleware('permission:accounts:view');
+    Route::post('/accounts/held-vouchers/post', [AccountController::class, 'postHeldVouchers'])->middleware('permission:accounts:post');
     Route::get('/accounts/profit-loss', [AccountController::class, 'profitLoss'])->middleware('permission:accounts:view');
     Route::get('/accounts/balance-sheet', [AccountController::class, 'balanceSheet'])->middleware('permission:accounts:view');
     Route::get('/accounts/cash-book', [AccountController::class, 'cashBook'])->middleware('permission:accounts:view');

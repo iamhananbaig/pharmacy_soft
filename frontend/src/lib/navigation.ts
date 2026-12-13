@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { CreditCard, Bank, Money, TrendUp, Files, Scales, TreeStructure, BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { Stamp, CreditCard, Bank, Money, TrendUp, Files, Scales, TreeStructure, BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -13,8 +13,6 @@ export interface NavItem {
   short?: string;
   /** Sidebar section. */
   group: NavGroup;
-  /** Used now and then (set-up, admin): tucked under the section's "More" until opened. */
-  rare?: boolean;
 }
 
 export type NavGroup = 'Home' | 'Sell' | 'Catalogue' | 'Stock' | 'Purchasing' | 'Accounts' | 'Insights' | 'Admin';
@@ -37,22 +35,23 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/price-lists', label: 'Price lists', permission: ['products:view'], icon: Tag, group: 'Catalogue' },
   { path: '/deals', label: 'Deals', permission: ['products:view', 'deals:manage'], icon: Gift, group: 'Catalogue' },
   { path: '/labels', label: 'Labels', permission: ['products:view'], icon: Barcode, group: 'Catalogue' },
-  { path: '/import', label: 'Import product list', permission: ['catalog:import'], icon: FileArrowUp, group: 'Catalogue', rare: true },
+  { path: '/import', label: 'Import product list', permission: ['catalog:import'], icon: FileArrowUp, group: 'Catalogue' },
   { path: '/suppliers', label: 'Suppliers', permission: ['suppliers:view', 'suppliers:manage'], icon: Truck, group: 'Catalogue' },
-  { path: '/catalogue-setup', label: 'Generics & makers', permission: ['products:view'], icon: ListBullets, group: 'Catalogue', rare: true },
+  { path: '/catalogue-setup', label: 'Generics & makers', permission: ['products:view'], icon: ListBullets, group: 'Catalogue' },
   { path: '/stock', label: 'Stock', permission: ['stock:view'], icon: Package, mobileTab: true, group: 'Stock' },
   { path: '/expiry', label: 'Expiry', permission: ['stock:view'], icon: CalendarX, group: 'Stock' },
   { path: '/shelf-count', label: 'Shelf count', permission: ['stock:adjust'], icon: CheckSquareOffset, group: 'Stock' },
   { path: '/back-store', label: 'Back store', permission: ['stock:adjust'], icon: Warehouse, group: 'Stock' },
-  { path: '/stock-levels', label: 'Stock levels', permission: ['stock:levels'], icon: ChartBar, group: 'Stock', rare: true },
+  { path: '/stock-levels', label: 'Stock levels', permission: ['stock:levels'], icon: ChartBar, group: 'Stock' },
   { path: '/adjustments', label: 'Adjustments', permission: ['stock:view'], icon: SlidersHorizontal, group: 'Stock' },
-  { path: '/opening-stock', label: 'Opening stock', permission: ['stock:opening-import'], icon: Stack, group: 'Stock', rare: true },
-  { path: '/stock-ledger', label: 'Stock ledger', permission: ['stock:view'], icon: Notebook, group: 'Stock', rare: true },
+  { path: '/opening-stock', label: 'Opening stock', permission: ['stock:opening-import'], icon: Stack, group: 'Stock' },
+  { path: '/stock-ledger', label: 'Stock ledger', permission: ['stock:view'], icon: Notebook, group: 'Stock' },
   { path: '/grns', label: 'Goods received', permission: ['purchases:view'], icon: TrayArrowDown, group: 'Purchasing' },
   { path: '/reorder', label: 'Short list', permission: ['purchases:view'], icon: ListChecks, group: 'Purchasing' },
   { path: '/purchase-orders', label: 'Purchase orders', permission: ['purchases:view'], icon: ClipboardText, group: 'Purchasing' },
   { path: '/purchase-returns', label: 'Purchase returns', permission: ['purchases:view'], icon: ArrowUUpLeft, group: 'Purchasing' },
   { path: '/supplier-balances', label: 'Supplier balances', permission: ['suppliers:ledger'], icon: Wallet, group: 'Purchasing' },
+  { path: '/vouchers-to-post', label: 'Vouchers to post', permission: ['accounts:view'], icon: Stamp, group: 'Accounts' },
   { path: '/vouchers', label: 'Vouchers', permission: ['accounts:view'], icon: Files, group: 'Accounts' },
   { path: '/accounts', label: 'Chart of accounts', permission: ['accounts:view'], icon: TreeStructure, group: 'Accounts' },
   { path: '/settlements', label: 'Card & wallet payouts', permission: ['accounts:view'], icon: CreditCard, group: 'Accounts' },
@@ -60,17 +59,17 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/balance-sheet', label: 'Balance sheet', permission: ['accounts:view'], icon: Bank, group: 'Accounts' },
   { path: '/cash-bank', label: 'Cash & bank', permission: ['accounts:view'], icon: Money, group: 'Accounts' },
   { path: '/trial-balance', label: 'Trial balance', permission: ['accounts:view'], icon: Scales, group: 'Accounts' },
-  { path: '/accounts-settings', label: 'Accounts settings', permission: ['accounts:view'], icon: SlidersHorizontal, group: 'Accounts', rare: true },
+  { path: '/accounts-settings', label: 'Accounts settings', permission: ['accounts:view'], icon: SlidersHorizontal, group: 'Accounts' },
   { path: '/reports', label: 'Reports', permission: ['reports:view'], icon: ChartLine, group: 'Insights' },
   { path: '/guide', label: 'User guide', permission: [], icon: BookOpen, group: 'Insights' },
-  { path: '/how-it-works', label: 'How it works', permission: [], icon: FlowArrow, group: 'Insights', rare: true },
-  { path: '/setup', label: 'Getting started', permission: ['settings:view', 'settings:edit'], icon: RocketLaunch, group: 'Admin', rare: true },
+  { path: '/how-it-works', label: 'How it works', permission: [], icon: FlowArrow, group: 'Insights' },
+  { path: '/setup', label: 'Getting started', permission: ['settings:view', 'settings:edit'], icon: RocketLaunch, group: 'Admin' },
   { path: '/staff', label: 'Staff', permission: ['users:view'], icon: Users, group: 'Admin' },
-  { path: '/roles', label: 'Roles & Permissions', permission: ['roles:manage'], icon: Shield, group: 'Admin', rare: true },
-  { path: '/branches', label: 'Branches', permission: ['branches:manage'], icon: Buildings, group: 'Admin', rare: true },
-  { path: '/devices', label: 'Devices', permission: ['devices:manage'], icon: DeviceMobile, group: 'Admin', rare: true },
-  { path: '/till-settings', label: 'Till & receipt', permission: ['settings:view', 'settings:edit'], icon: Receipt, group: 'Admin', rare: true },
-  { path: '/backups', label: 'Backup & restore', permission: ['backups:manage'], icon: Database, group: 'Admin', rare: true },
+  { path: '/roles', label: 'Roles & Permissions', permission: ['roles:manage'], icon: Shield, group: 'Admin' },
+  { path: '/branches', label: 'Branches', permission: ['branches:manage'], icon: Buildings, group: 'Admin' },
+  { path: '/devices', label: 'Devices', permission: ['devices:manage'], icon: DeviceMobile, group: 'Admin' },
+  { path: '/till-settings', label: 'Till & receipt', permission: ['settings:view', 'settings:edit'], icon: Receipt, group: 'Admin' },
+  { path: '/backups', label: 'Backup & restore', permission: ['backups:manage'], icon: Database, group: 'Admin' },
   { path: '/settings', label: 'Settings', permission: ['settings:view', 'settings:edit'], icon: GearSix, group: 'Admin' },
   { path: '/activity', label: 'Activity Log', permission: ['activity:view'], icon: ClockCounterClockwise, group: 'Admin' },
 ];

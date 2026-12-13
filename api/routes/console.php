@@ -15,7 +15,13 @@ Artisan::command('auth:prune-tokens', function () {
 })->purpose('Delete refresh tokens that expired or were revoked over a week ago');
 
 Artisan::command('accounts:post-sales {--until= : Last day to post (Y-m-d); default yesterday}', function (Bookkeeper $books) {
-    // Each branch's day: one voucher for its sales, one for its voids, one for its refunds.
+    // Each branch's day: one voucher for its sales, one for its voids, one for its refunds — unless the
+    // accountant posts them (Accounts settings): then they wait in Vouchers to post.
+    if (Bookkeeper::reviewed()) {
+        $this->info('The accountant posts the day vouchers (Vouchers to post) — nothing posted.');
+
+        return;
+    }
     $posted = $books->postPending($this->option('until') ?: null);
     $this->info('Posted '.count($posted).' daily sales / void / refund voucher(s).');
 })->purpose('Post the daily sales, void and refund vouchers of days not yet in the books');

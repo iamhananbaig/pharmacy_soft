@@ -12,7 +12,7 @@ import { PageSpinner } from '@/components/PageSpinner';
 interface General { pharmacy_name: string; address: string; phone: string; near_expiry_days: number[] }
 
 export function SettingsPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, reload } = useAuth();
   const canEdit = hasPermission('settings:edit');
   const [general, setGeneral] = useState<General | null>(null);
   const [expiryText, setExpiryText] = useState('');
@@ -34,6 +34,7 @@ export function SettingsPage() {
       const r = await api.put<General>('/settings/general', { ...general, near_expiry_days: days });
       setGeneral(r.data);
       setExpiryText(r.data.near_expiry_days.join(', '));
+      void reload().catch(() => {}); // the menu shows the pharmacy name
       showToast('Settings saved', 'success');
     } catch (err) {
       showErrorToast(err, 'Failed to save settings');

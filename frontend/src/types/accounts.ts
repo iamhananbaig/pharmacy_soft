@@ -57,6 +57,8 @@ export interface AccountsSettings {
   locked_through: string;
   method_accounts: Record<string, number>;
   method_fees: Record<string, number>;
+  /** review = stock vouchers wait in Vouchers to post; auto = they post themselves. */
+  stock_vouchers: 'review' | 'auto';
   methods: { method: string; label: string }[];
   has_entries: boolean;
 }

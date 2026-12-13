@@ -22,6 +22,8 @@ class AccountsAutoPostTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // These tests follow documents straight into the books (VouchersToPostTest covers holding them).
+        AccountsConfig::put(['stock_vouchers' => 'auto', 'stock_vouchers_since' => '']);
         $p = $this->postJson('/api/v1/products', [
             'name' => 'Panadol', 'strength' => '500mg', 'dosage_form' => 'tablet', 'tax_rate' => 0,
             'units' => [['name' => 'Tablet', 'multiplier' => 1], ['name' => 'Strip', 'multiplier' => 10], ['name' => 'Box', 'multiplier' => 100, 'is_purchase_unit' => true]],
@@ -182,7 +184,7 @@ class AccountsAutoPostTest extends TestCase
         // A till method with no account set goes to "to sort out" and shows on the books check.
         AccountsConfig::put(['method_accounts' => []]);
         $this->sell([['product_unit_id' => $this->units['Strip'], 'quantity' => 1]], ['payments' => [['method' => 'card', 'amount' => 3300]]])->assertCreated();
-        $this->assertSame(['days' => 1, 'sales' => 1, 'voids' => 0, 'returns' => 0], $this->getJson('/api/v1/accounts/books-check', $this->admin())->json('pending'));
+        $this->assertSame(['days' => 1, 'sales' => 1, 'voids' => 0, 'returns' => 0, 'vouchers' => 0, 'review' => false], $this->getJson('/api/v1/accounts/books-check', $this->admin())->json('pending'));
         $this->postJson('/api/v1/accounts/post-sales', [], $this->admin())->assertOk();
         $check = collect($this->getJson('/api/v1/accounts/books-check', $this->admin())->json('rows'))->keyBy('key');
         $this->assertSame(3300, $check['till_suspense']['books']);

@@ -545,8 +545,8 @@ export const GUIDE: GuideSection[] = [
         blocks: [
           shot('vouchers', 'Vouchers: every entry in the books'),
           { list: [
-            'Goods received, purchase returns, customer and supplier payments, stock adjustments and cash-closing differences post the moment they are saved.',
-            'Sales post once a day: after midnight each branch gets one Day’s sales, one Day’s voids and one Day’s refunds voucher. Vouchers → Post sales now posts what is waiting straight away.',
+            'Customer and supplier payments and cash-closing differences post the moment they are saved.',
+            'Each branch’s day makes one Day’s sales, one Day’s voids and one Day’s refunds voucher. Goods received, purchase returns, stock adjustments and opening stock change the stock at once. All these vouchers wait in Accounts → Vouchers to post. Open one with ▸ to see its debits and credits, tick the ones that are right and press Post — each is dated the document’s own date. A reversed GRN brings two vouchers, the GRN and its reversal; the reversal can only go in with or after the GRN — and a day’s voids or refunds only with or after the day the bills were sold. (Accounts settings can make them post by themselves instead.)',
             'The accountant only enters what the app can’t know: expenses, transfers, the owner’s money and corrections.',
             'Entries are never edited or deleted — Reverse posts the opposite. The financial year runs July to June.',
           ] },

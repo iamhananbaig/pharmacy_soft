@@ -26,7 +26,6 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
-import { Separator } from '@/components/ui/separator';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
 import { FirstAidKit } from '@phosphor-icons/react';
@@ -69,8 +68,8 @@ export function Layout() {
                   <FirstAidKit weight="duotone" className="size-5" />
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">Pharmacy</span>
-                  <span className="truncate text-xs text-muted-foreground">Management System</span>
+                  <span className="truncate font-semibold" title={user?.shop_name}>{user?.shop_name?.trim() || 'Pharmacy'}</span>
+                  <span className="truncate text-xs text-muted-foreground">Pharmacy management</span>
                 </div>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -89,8 +88,8 @@ export function Layout() {
       <SidebarInset className="h-dvh overflow-hidden print:h-auto print:overflow-visible">
         <header className="print:hidden sticky top-0 z-30 flex h-12 md:h-16 shrink-0 items-center gap-2 border-b md:border-b-0 bg-background transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:md:h-12">
           <div className="flex min-w-0 items-center gap-2 px-3 md:px-4">
-            <SidebarTrigger size="icon-lg" className="-ml-1" />
-            <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+            <SidebarTrigger size="icon" className="-ml-1.5 text-muted-foreground hover:text-foreground" />
+            <span aria-hidden className="mr-1.5 h-5 w-px shrink-0 bg-border" />
             <Breadcrumb>
               <BreadcrumbList>
                 {location.pathname !== '/' && (

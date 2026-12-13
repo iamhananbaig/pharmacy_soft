@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Bank, CaretRight, CashRegister, ChartLine, DotsThree, GearSix, House, Package, Pill, Truck, type Icon } from '@phosphor-icons/react';
+import { Bank, CaretRight, CashRegister, ChartLine, GearSix, House, Package, Pill, Truck, type Icon } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 import { GROUP_TONE } from '@/lib/tones';
 import {
@@ -15,8 +15,6 @@ import {
 } from '@/components/ui/sidebar';
 import { NAV_GROUPS, type NavGroup, type NavItem } from '@/lib/navigation';
 
-const MORE_KEY = 'nav-more';
-
 const GROUP_ICON: Record<NavGroup, Icon> = {
   Home: House, Sell: CashRegister, Catalogue: Pill, Stock: Package, Purchasing: Truck, Accounts: Bank, Insights: ChartLine, Admin: GearSix,
 };
@@ -27,7 +25,7 @@ const SUB_ROW = 'h-8 w-full cursor-pointer data-[size=md]:text-sm data-active:fo
 /**
  * Sidebar: one row per section (Sell, Catalogue, Stock…), and only one section open at a time —
  * the one holding the page you are on, until you open another. A section with a single page is
- * just that page. Pages used now and then (`rare`) sit under the section's "More".
+ * just that page.
  * With the sidebar shrunk to icons there are no titles to open, so every page shows.
  */
 export function NavMain({ items }: { items: NavItem[] }) {
@@ -40,15 +38,6 @@ export function NavMain({ items }: { items: NavItem[] }) {
   const [open, setOpen] = useState<NavGroup | null>(current);
   // Moving to a page opens its section (and closes the one opened by hand).
   useEffect(() => { if (current) setOpen(current); }, [current]);
-
-  const [more, setMore] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(MORE_KEY) ?? '[]') as string[]; } catch { return []; }
-  });
-  const toggleMore = (group: string) => setMore((m) => {
-    const next = m.includes(group) ? m.filter((g) => g !== group) : [...m, group];
-    localStorage.setItem(MORE_KEY, JSON.stringify(next));
-    return next;
-  });
 
   const go = (item: NavItem) => { navigate(item.path); setOpenMobile(false); };
 
@@ -98,9 +87,6 @@ export function NavMain({ items }: { items: NavItem[] }) {
 
           const isOpen = open === group;
           const GroupIcon = GROUP_ICON[group];
-          const tucked = groupItems.filter((i) => i.rare && !isActive(i));
-          const showMore = more.includes(group);
-          const shown = showMore ? groupItems : groupItems.filter((i) => !tucked.includes(i));
           return (
             <SidebarMenuItem key={group}>
               <SidebarMenuButton aria-expanded={isOpen} className={cn('h-9 text-sm', current === group && 'font-semibold')}
@@ -111,7 +97,7 @@ export function NavMain({ items }: { items: NavItem[] }) {
               </SidebarMenuButton>
               {isOpen && (
                 <SidebarMenuSub className="mt-0.5 mb-1.5 ml-5.5 mr-0">
-                  {shown.map((item) => {
+                  {groupItems.map((item) => {
                     const ItemIcon = item.icon;
                     const active = isActive(item);
                     return (
@@ -123,14 +109,6 @@ export function NavMain({ items }: { items: NavItem[] }) {
                       </SidebarMenuSubItem>
                     );
                   })}
-                  {tucked.length > 0 && (
-                    <SidebarMenuSubItem>
-                      <SidebarMenuSubButton render={<button type="button" />} className={cn(SUB_ROW, 'text-muted-foreground data-[size=md]:text-xs')} onClick={() => toggleMore(group)} aria-expanded={showMore}>
-                        <span className="flex shrink-0"><DotsThree className="size-4" weight="bold" /></span>
-                        <span>{showMore ? 'Less' : `More (${tucked.length})`}</span>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  )}
                 </SidebarMenuSub>
               )}
             </SidebarMenuItem>

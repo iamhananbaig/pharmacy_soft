@@ -9,6 +9,8 @@ export interface Me {
   permissions: string[];
   /** May work in every branch (`branches:all` or super-admin). */
   all_branches: boolean;
+  /** The pharmacy's name (Settings), shown at the top of the menu. */
+  shop_name?: string;
   /** Branches the user can switch to. */
   branches: BranchRef[];
 }

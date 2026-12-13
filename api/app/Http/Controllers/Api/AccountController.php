@@ -137,6 +137,7 @@ class AccountController extends Controller
             'method_accounts.*' => ['nullable', 'integer', 'exists:accounts,id'],
             'method_fees' => ['sometimes', 'array'],
             'method_fees.*' => ['nullable', 'numeric', 'min:0', 'max:20'],
+            'stock_vouchers' => ['sometimes', Rule::in(['review', 'auto'])],
         ]);
         $clean = [];
         if (isset($data['start_date'])) {
@@ -151,9 +152,16 @@ class AccountController extends Controller
             if ($lock !== null && ($lock !== date('Y-m-t', strtotime($lock)) || $lock >= today()->startOfMonth()->toDateString())) {
                 throw new BusinessRuleException('Close whole months that have ended: pick the last day of a past month.');
             }
-            // Sales, voids and refunds of those days go into the books before they close.
+            // Sales, voids and refunds of those days go into the books before they close; stock vouchers
+            // waiting for the accountant must be posted by them first.
             if ($lock !== null && $lock > (AccountsConfig::lockedThrough() ?? '')) {
-                app(Bookkeeper::class)->postPending($lock);
+                $waiting = app(Bookkeeper::class)->held(null, $lock);
+                if ($waiting) {
+                    throw new BusinessRuleException(count($waiting).' voucher'.(count($waiting) === 1 ? '' : 's').' dated up to '.$lock.' still waiting to be posted (Accounts → Vouchers to post). Post them before closing the month.');
+                }
+                if (! Bookkeeper::reviewed()) {
+                    app(Bookkeeper::class)->postPending($lock);
+                }
             }
             $clean['locked_through'] = $lock ?? '';
         }
@@ -185,6 +193,13 @@ class AccountController extends Controller
                 }
             }
             $clean['method_fees'] = $fees;
+        }
+        if (isset($data['stock_vouchers'])) {
+            $clean['stock_vouchers'] = $data['stock_vouchers'];
+            // Holding starts now: older documents were posted (or belong to the opening entry).
+            if ($data['stock_vouchers'] === 'review' && AccountsConfig::get()['stock_vouchers'] !== 'review') {
+                $clean['stock_vouchers_since'] = now()->toDateTimeString();
+            }
         }
         $before = AccountsConfig::get();
         AccountsConfig::put($clean);
@@ -301,11 +316,14 @@ class AccountController extends Controller
         $debit = $totals->sum('debit');
 
         $pending = Bookkeeper::pending($ids);
+        $held = app(Bookkeeper::class)->held($ids);
 
         return [
             'rows' => $rows, 'balanced' => $debit === $totals->sum('credit'), 'start_date' => AccountsConfig::startDate(),
             // Bills, voids and returns not yet in the books: customers, stock and cash differ by them until they post.
-            'pending' => ['days' => count($pending), 'sales' => array_sum(array_column($pending, 'sales')), 'voids' => array_sum(array_column($pending, 'voids')), 'returns' => array_sum(array_column($pending, 'returns'))],
+            'pending' => ['days' => count($pending), 'sales' => array_sum(array_column($pending, 'sales')), 'voids' => array_sum(array_column($pending, 'voids')), 'returns' => array_sum(array_column($pending, 'returns')),
+                // Vouchers waiting for the accountant (stock documents; daily sales too when `review`).
+                'vouchers' => count($held), 'review' => Bookkeeper::reviewed()],
         ];
     }
 
@@ -493,6 +511,25 @@ class AccountController extends Controller
     public function pendingSales(Request $request): array
     {
         return Bookkeeper::pending(AccountsAccess::branchIds($request));
+    }
+
+    /** Vouchers waiting for the accountant (GRNs, purchase returns, adjustments, opening stock; `?branch_id`) — see Bookkeeper::held. */
+    public function heldVouchers(Request $request, Bookkeeper $books): array
+    {
+        return $books->held(AccountsAccess::branchIds($request));
+    }
+
+    /** `{ keys: [..], note? }` → posts those waiting vouchers → `{ vouchers: [{ id, number, type, memo, total }] }` (`accounts:post`). */
+    public function postHeldVouchers(Request $request, Bookkeeper $books): array
+    {
+        $data = $request->validate([
+            'keys' => ['required', 'array', 'min:1', 'max:500'],
+            'keys.*' => ['string', 'max:60'],
+            'note' => ['nullable', 'string', 'max:120'],
+        ]);
+        $posted = $books->postHeld($data['keys'], AccountsAccess::branchIds($request), $data['note'] ?? null);
+
+        return ['vouchers' => array_map(fn ($e) => ['id' => $e->id, 'number' => $e->number, 'type' => $e->type, 'memo' => $e->memo, 'total' => $e->total], $posted)];
     }
 
     /** Posts them now, up to `until` (default today — the rest of today follows tonight) → `{ vouchers: [{ id, number, type, memo, total }] }`. */

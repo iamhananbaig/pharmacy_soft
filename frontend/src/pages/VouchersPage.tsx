@@ -98,9 +98,11 @@ export function VouchersPage() {
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-muted/40 p-3 text-sm">
           <span className="flex-1">
             Waiting for the books: {waiting.sales} bill{waiting.sales === 1 ? '' : 's'}{waiting.voids ? `, ${waiting.voids} void${waiting.voids === 1 ? '' : 's'}` : ''}{waiting.returns ? `, ${waiting.returns} return${waiting.returns === 1 ? '' : 's'}` : ''} on {pending.length} branch-day{pending.length === 1 ? '' : 's'}.
-            Each day posts as one Sales, one Voids and one Refunds voucher per branch — by itself after midnight.
+            {settings?.stock_vouchers === 'review'
+              ? <>Each day is one Sales, one Voids and one Refunds voucher per branch — post them in <Link to="/vouchers-to-post" className="underline">Vouchers to post</Link>.</>
+              : 'Each day posts as one Sales, one Voids and one Refunds voucher per branch — by itself after midnight.'}
           </span>
-          {canPost && <Button variant="outline" onClick={postSales} disabled={posting}><Notebook className="size-4 mr-1" />Post sales now</Button>}
+          {canPost && settings?.stock_vouchers !== 'review' && <Button variant="outline" onClick={postSales} disabled={posting}><Notebook className="size-4 mr-1" />Post sales now</Button>}
         </div>
       )}
 

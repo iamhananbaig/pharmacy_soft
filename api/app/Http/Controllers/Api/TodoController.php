@@ -9,6 +9,7 @@ use App\Models\Grn;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\VoidRequest;
+use App\Services\Bookkeeper;
 use App\Services\SettlementService;
 use App\Support\CashDrawers;
 use App\Support\CustomerLedger;
@@ -99,6 +100,11 @@ class TodoController extends Controller
             $overdue = collect(CustomerLedger::ageing($owing))->filter(fn ($a) => ($a['overdue'] ?? 0) > 0);
             $add('receivables', 'info', $overdue->count(), $plural($overdue->count(), 'customer').' overdue',
                 $rs((int) $overdue->sum('overdue')).' past their credit days', '/receivables');
+        }
+        if ($user->can('accounts:post')) {
+            $held = collect(app(Bookkeeper::class)->held([$branch->id]));
+            $add('vouchers', 'warn', $held->count(), $plural($held->count(), 'voucher').' to post',
+                'Day’s sales, goods received, returns and stock changes waiting for the books'.($held->isNotEmpty() ? ' · oldest '.Carbon::parse($held->first()['date'])->format('d-M') : ''), '/vouchers-to-post');
         }
         if ($user->can('accounts:view')) {
             $svc = app(SettlementService::class);

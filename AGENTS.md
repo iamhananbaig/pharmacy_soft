@@ -65,7 +65,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Vouchers, ChartOfAccounts + AccountLedger,
-                                   TrialBalance (+ books check), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
+                                   TrialBalance (+ books check), VouchersToPost (stock vouchers waiting for the accountant), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
                                    (start date, closed months, till method accounts; components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Backup, Guide + GuideSlides (staff user guide and a training slideshow made from it; text in lib/guide.ts, slides + PDF download in lib/guideSlides.ts,
                                    screenshots in public/guide/*.webp, short videos in public/guide/videos/*.mp4 recorded by
@@ -167,7 +167,9 @@ OpenAPI docs: http://localhost:8000/api/docs.
   Accounts routes aren't branch-scoped: `branch_id` comes with the request (`AccountsAccess`).
   Sales, voids and returns post as daily summary vouchers per branch (`Bookkeeper::postDay`, nightly
   `accounts:post-sales`, on demand, and before a month closes); every other document that moves
-  money or stock calls `Bookkeeper` inside its transaction (a new one must too); undo entries are
+  money or stock calls `Bookkeeper` inside its transaction (a new one must too); day vouchers and stock documents
+  (GRN, purchase return, adjustment, opening stock and their reversals) are held for the accountant when `stock_vouchers` = review
+  (`Bookkeeper::held` / `postHeld`, page Vouchers to post) — a held voucher is rebuilt from its document, never stored; undo entries are
   built from the document, not from its entry. Cash out of a cashier's
   drawer (`drawer_user_id`) lowers that drawer's expected cash (`CashDrawers::payouts`).
 - **Audit**: sensitive changes go through `Activity::log()` with before → after.

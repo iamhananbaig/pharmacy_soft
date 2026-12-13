@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\BusinessRuleException;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\CashClosing;
@@ -18,9 +19,11 @@ use App\Models\StockMovement;
 use App\Models\SupplierLedgerEntry;
 use App\Models\SupplierPayment;
 use App\Support\AccountsConfig;
+use App\Support\Activity;
 use App\Support\ChartOfAccounts;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -51,41 +54,60 @@ class Bookkeeper
         if (! JournalService::books($date)) {
             return [];
         }
-        $posted = [];
-        $code = $branch->code;
+
+        return array_values(array_filter(array_map(fn ($kind) => $this->postDayKind($branch, $date, $kind), self::DAY_KINDS)));
+    }
+
+    /** The three summary vouchers of a branch's day, in posting order. */
+    public const DAY_KINDS = ['sales-day', 'voids-day', 'returns-day'];
+
+    /** Posts one of a branch's day vouchers (what came in since the last one) and marks its documents. */
+    private function postDayKind(Branch $branch, string $date, string $kind, ?string $note = null): ?JournalEntry
+    {
+        return DB::transaction(function () use ($branch, $date, $kind, $note) {
+            [$docs, $v, $table, $column] = $this->dayVoucher($branch, $date, $kind, true);
+            if ($docs->isEmpty()) {
+                return null;
+            }
+            $entry = $this->post($branch->id, $date, $kind, $v['memo'].($note ? ' — '.$note : ''), null, $v['lines']);
+            $this->mark($table, $column, $docs->pluck('id')->all(), $entry);
+
+            return $entry;
+        });
+    }
+
+    /**
+     * A day voucher as it stands: the bills / voids / returns not yet in the books and the voucher
+     * they make. `after` = the Sales days that must go in first (bills voided or returned that are
+     * not in the books yet).
+     *
+     * @return array{0: Collection, 1: array, 2: string, 3: string}
+     */
+    private function dayVoucher(Branch $branch, string $date, string $kind, bool $lock = false): array
+    {
         $label = Carbon::parse($date)->format('d-M-y');
+        $code = $branch->code;
+        $plural = fn (int $n, string $one) => $n.' '.$one.($n === 1 ? '' : 's');
+        $lockIt = fn ($q) => $lock ? $q->lockForUpdate() : $q;
+        $daysOf = fn ($sales) => $sales->filter(fn ($s) => $s->journal_entry_id === null)
+            ->map(fn ($s) => "sales-day:{$s->branch_id}:".$s->created_at->toDateString())->unique()->values()->all();
 
-        $posted[] = DB::transaction(function () use ($branch, $date, $code, $label) {
-            $sales = Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereDate('created_at', $date)
-                ->whereNull('journal_entry_id')->orderBy('id')->lockForUpdate()->get();
-            $entry = $this->post($branch->id, $date, 'sales-day', "Sales {$label} — {$code}: {$sales->count()} bill".($sales->count() === 1 ? '' : 's'), null,
-                $sales->flatMap(fn (Sale $s) => $this->saleLines($s))->all());
-            $this->mark('sales', 'journal_entry_id', $sales->pluck('id')->all(), $entry);
+        if ($kind === 'sales-day') {
+            $docs = $lockIt(Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereDate('created_at', $date)->whereNull('journal_entry_id')->orderBy('id'))->get();
 
-            return $entry;
-        });
+            return [$docs, ['memo' => "Sales {$label} — {$code}: ".$plural($docs->count(), 'bill'), 'number' => "Sales {$label} · {$code}",
+                'lines' => self::merge($docs->flatMap(fn (Sale $s) => $this->saleLines($s))->all()), 'after' => []], 'sales', 'journal_entry_id'];
+        }
+        if ($kind === 'voids-day') {
+            $docs = $lockIt(Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereNotNull('voided_at')->whereDate('voided_at', $date)->whereNull('void_journal_entry_id')->orderBy('id'))->get();
 
-        $posted[] = DB::transaction(function () use ($branch, $date, $code, $label) {
-            $voids = Sale::with(['items', 'payments'])->where('branch_id', $branch->id)->whereNotNull('voided_at')->whereDate('voided_at', $date)
-                ->whereNull('void_journal_entry_id')->orderBy('id')->lockForUpdate()->get();
-            $entry = $this->post($branch->id, $date, 'voids-day', "Voids {$label} — {$code}: {$voids->count()} bill".($voids->count() === 1 ? '' : 's'), null,
-                self::swap($voids->flatMap(fn (Sale $s) => $this->saleLines($s))->all()));
-            $this->mark('sales', 'void_journal_entry_id', $voids->pluck('id')->all(), $entry);
+            return [$docs, ['memo' => "Voids {$label} — {$code}: ".$plural($docs->count(), 'bill'), 'number' => "Voids {$label} · {$code}",
+                'lines' => self::merge(self::swap($docs->flatMap(fn (Sale $s) => $this->saleLines($s))->all())), 'after' => $daysOf($docs)], 'sales', 'void_journal_entry_id'];
+        }
+        $docs = $lockIt(SaleReturn::with(['items.saleItem', 'sale'])->where('branch_id', $branch->id)->whereDate('created_at', $date)->whereNull('journal_entry_id')->orderBy('id'))->get();
 
-            return $entry;
-        });
-
-        $posted[] = DB::transaction(function () use ($branch, $date, $code, $label) {
-            $returns = SaleReturn::with(['items.saleItem'])->where('branch_id', $branch->id)->whereDate('created_at', $date)
-                ->whereNull('journal_entry_id')->orderBy('id')->lockForUpdate()->get();
-            $entry = $this->post($branch->id, $date, 'returns-day', "Refunds {$label} — {$code}: {$returns->count()} return".($returns->count() === 1 ? '' : 's'), null,
-                $returns->flatMap(fn (SaleReturn $r) => $this->returnLines($r, $branch))->all());
-            $this->mark('sale_returns', 'journal_entry_id', $returns->pluck('id')->all(), $entry);
-
-            return $entry;
-        });
-
-        return array_values(array_filter($posted));
+        return [$docs, ['memo' => "Refunds {$label} — {$code}: ".$plural($docs->count(), 'return'), 'number' => "Refunds {$label} · {$code}",
+            'lines' => self::merge($docs->flatMap(fn (SaleReturn $r) => $this->returnLines($r, $branch))->all()), 'after' => $daysOf($docs->pluck('sale')->filter())], 'sale_returns', 'journal_entry_id'];
     }
 
     /**
@@ -217,15 +239,35 @@ class Bookkeeper
 
     // ── Suppliers & purchasing ─────────────────────────────────────────────────────────
 
-    /** Stock (after discounts) and advance tax in; owed to the supplier. */
+    /** Stock (after discounts) and advance tax in; owed to the supplier. Dated the GRN's date. */
     public function grn(Grn $grn): ?JournalEntry
     {
-        return $this->post($grn->branch_id, ($grn->invoice_date ?? today())->toDateString(), 'grn', "Goods received {$grn->number}".($grn->supplier_invoice_no ? " (invoice {$grn->supplier_invoice_no})" : ''), $grn, $this->grnLines($grn));
+        return $this->postOrHold($this->grnVoucher($grn));
     }
 
     public function grnReversal(Grn $grn): ?JournalEntry
     {
-        return $this->post($grn->branch_id, today()->toDateString(), 'grn-reversal', "{$grn->number} reversed", $grn, self::swap($this->grnLines($grn)));
+        $v = $this->grnReversalVoucher($grn);
+        // Its GRN still waiting for the accountant: the reversal waits too (it can't go in first).
+        if (! self::reviewed() && $this->isHeld($this->grnVoucher($grn))) {
+            $this->assertCanHold($v['date']);
+
+            return null;
+        }
+
+        return $this->postOrHold($v);
+    }
+
+    private function grnVoucher(Grn $grn): array
+    {
+        return $this->voucher($grn->branch_id, ($grn->invoice_date ?? $grn->posted_at ?? today())->toDateString(), 'grn',
+            "Goods received {$grn->number}".($grn->supplier_invoice_no ? " (invoice {$grn->supplier_invoice_no})" : ''), $grn, $this->grnLines($grn), $grn->posted_at);
+    }
+
+    private function grnReversalVoucher(Grn $grn): array
+    {
+        return $this->voucher($grn->branch_id, ($grn->reversed_at ?? now())->toDateString(), 'grn-reversal', "{$grn->number} reversed", $grn,
+            self::swap($this->grnLines($grn)), $grn->reversed_at, 'grn');
     }
 
     private function grnLines(Grn $grn): array
@@ -242,14 +284,19 @@ class Bookkeeper
     /** Owed less by the credit; stock out at cost; the difference between credit and cost to its own account. */
     public function purchaseReturn(PurchaseReturn $return): ?JournalEntry
     {
+        return $this->postOrHold($this->purchaseReturnVoucher($return));
+    }
+
+    private function purchaseReturnVoucher(PurchaseReturn $return): array
+    {
         $cost = -$this->movementValue('PurchaseReturn', $return->id);
         $diff = $return->total - $cost;
 
-        return $this->post($return->branch_id, $return->created_at->toDateString(), 'purchase-return', "Returned {$return->number} to the supplier", $return, [
+        return $this->voucher($return->branch_id, $return->created_at->toDateString(), 'purchase-return', "Returned {$return->number} to the supplier", $return, [
             [ChartOfAccounts::system('payables'), $return->total, 0],
             [ChartOfAccounts::system('inventory'), 0, $cost],
             [ChartOfAccounts::system('purchase_return_diff'), max(-$diff, 0), max($diff, 0)],
-        ]);
+        ], $return->created_at);
     }
 
     public function supplierPayment(SupplierPayment $p): ?JournalEntry
@@ -282,24 +329,47 @@ class Bookkeeper
     /** Adjustments, counts and write-offs at cost: losses to Stock loss (expired stock to its own account), gains back. */
     public function stockAdjustment(StockAdjustment $a): ?JournalEntry
     {
+        return $this->postOrHold($this->stockAdjustmentVoucher($a));
+    }
+
+    private function stockAdjustmentVoucher(StockAdjustment $a): array
+    {
         $other = ChartOfAccounts::system($a->reason === 'expired' ? 'expired_stock' : 'stock_loss');
         $label = $a->reason === 'expired' ? 'Expired stock written off' : ($a->reason === 'count' ? 'Shelf count differences' : "Stock adjustment ({$a->reason})");
 
-        return $this->post($a->branch_id, $a->created_at->toDateString(), 'stock-adjustment', "{$label} #{$a->id}", $a, self::signed(ChartOfAccounts::system('inventory'), $other, $a->value));
+        return $this->voucher($a->branch_id, $a->created_at->toDateString(), 'stock-adjustment', "{$label} #{$a->id}", $a,
+            self::signed(ChartOfAccounts::system('inventory'), $other, $a->value), $a->created_at);
     }
 
     /** Opening stock entered after the books started: stock against Opening balances. */
     public function stockImport(StockImport $import): ?JournalEntry
     {
-        return $this->post($import->branch_id, ($import->posted_at ?? now())->toDateString(), 'stock-opening', "Opening stock “{$import->name}”", $import, $this->stockImportLines($import));
+        return $this->postOrHold($this->stockImportVoucher($import));
     }
 
     public function stockImportReversal(StockImport $import): ?JournalEntry
     {
-        // The stock has just been taken back out: value the import by what went in.
-        $lines = $this->stockImportLines($import, true);
+        $v = $this->stockImportReversalVoucher($import);
+        if (! self::reviewed() && $this->isHeld($this->stockImportVoucher($import))) {
+            $this->assertCanHold($v['date']);
 
-        return $this->post($import->branch_id, today()->toDateString(), 'stock-opening-reversal', "Opening stock “{$import->name}” reversed", $import, self::swap($lines));
+            return null;
+        }
+
+        return $this->postOrHold($v);
+    }
+
+    private function stockImportVoucher(StockImport $import): array
+    {
+        return $this->voucher($import->branch_id, ($import->posted_at ?? now())->toDateString(), 'stock-opening', "Opening stock “{$import->name}”", $import,
+            $this->stockImportLines($import), $import->posted_at);
+    }
+
+    private function stockImportReversalVoucher(StockImport $import): array
+    {
+        // The stock has just been taken back out: value the import by what went in.
+        return $this->voucher($import->branch_id, ($import->reversed_at ?? now())->toDateString(), 'stock-opening-reversal', "Opening stock “{$import->name}” reversed", $import,
+            self::swap($this->stockImportLines($import, true)), $import->reversed_at, 'stock-opening');
     }
 
     private function stockImportLines(StockImport $import, bool $inOnly = false): array
@@ -308,6 +378,208 @@ class Bookkeeper
             ->when($inOnly, fn ($q) => $q->where('qty', '>', 0))->sum(DB::raw('qty * unit_cost')));
 
         return self::signed(ChartOfAccounts::system('inventory'), ChartOfAccounts::system('opening_balances'), $value);
+    }
+
+    // ── Vouchers waiting for the accountant ──────────────────────────────────────────
+
+    /**
+     * Whether stock documents (GRNs, purchase returns, adjustments, opening stock) wait for the
+     * accountant instead of posting themselves (Accounts settings `stock_vouchers`).
+     */
+    public static function reviewed(): bool
+    {
+        return AccountsConfig::get()['stock_vouchers'] === 'review';
+    }
+
+    /**
+     * Vouchers waiting to be posted, oldest first (`$branchIds` null = all; `$until` = dated up to):
+     * `[{ key, type, label, number, date, branch_id, memo, total, lines: [{ account_id, account, debit, credit }], after, document: { type, id } }]`.
+     * `after` = keys of the vouchers that must go in first (a reversal's own document; the Sales days of bills voided
+     * or returned), still waiting. Daily sales / voids / refunds are listed when the accountant posts (`reviewed()`).
+     *
+     * @param  int[]|null  $branchIds
+     */
+    public function held(?array $branchIds = null, ?string $until = null): array
+    {
+        if (! AccountsConfig::startDate()) {
+            return [];
+        }
+        // Stock documents: nothing has been held unless holding was switched on (it records when).
+        $since = AccountsConfig::get()['stock_vouchers_since'] ?: '9999-12-31';
+        // Documents of these types without their voucher, done since holding began.
+        $without = function (string $model, string $type, string $at) use ($branchIds, $since) {
+            $table = (new $model)->getTable();
+
+            return $model::query()
+                ->when($branchIds !== null, fn ($q) => $q->whereIn('branch_id', $branchIds))
+                ->whereNotNull($at)
+                ->where($at, '>=', $since)
+                ->whereNotExists(fn ($q) => $q->from('journal_entries')->whereColumn('journal_entries.source_id', "{$table}.id")
+                    ->where('journal_entries.source_type', class_basename($model))->where('journal_entries.type', $type))
+                ->orderBy('id')->get();
+        };
+        $vouchers = [
+            ...$without(Grn::class, 'grn', 'posted_at')->map(fn ($d) => $this->grnVoucher($d)),
+            ...$without(Grn::class, 'grn-reversal', 'reversed_at')->map(fn ($d) => $this->grnReversalVoucher($d)),
+            ...$without(PurchaseReturn::class, 'purchase-return', 'created_at')->map(fn ($d) => $this->purchaseReturnVoucher($d)),
+            ...$without(StockAdjustment::class, 'stock-adjustment', 'created_at')->map(fn ($d) => $this->stockAdjustmentVoucher($d)),
+            ...$without(StockImport::class, 'stock-opening', 'posted_at')->map(fn ($d) => $this->stockImportVoucher($d)),
+            ...$without(StockImport::class, 'stock-opening-reversal', 'reversed_at')->map(fn ($d) => $this->stockImportReversalVoucher($d)),
+        ];
+        $vouchers = array_values(array_filter($vouchers, fn ($v) => JournalService::books($v['date']) && $v['lines'] && ($until === null || $v['date'] <= $until)));
+        // Daily sales, voids and refunds: one voucher each per branch per day.
+        foreach (self::reviewed() ? self::pending($branchIds, $until) : [] as $day) {
+            $branch = Branch::findOrFail($day['branch_id']);
+            foreach (['sales-day' => 'sales', 'voids-day' => 'voids', 'returns-day' => 'returns'] as $kind => $count) {
+                if (! $day[$count]) {
+                    continue;
+                }
+                [, $v] = $this->dayVoucher($branch, $day['date'], $kind);
+                if ($v['lines']) {
+                    $vouchers[] = [...$v, 'key' => "{$kind}:{$branch->id}:{$day['date']}", 'type' => $kind, 'date' => $day['date'], 'branch_id' => $branch->id,
+                        'source' => null, 'document' => ['type' => 'Day', 'id' => $branch->id]];
+                }
+            }
+        }
+        $keys = array_flip(array_column($vouchers, 'key'));
+        $order = fn ($v) => [$v['date'], $v['after'] ? 1 : 0, array_search($v['type'], self::DAY_KINDS, true) === false ? 9 : array_search($v['type'], self::DAY_KINDS, true), $v['key']];
+        usort($vouchers, fn ($a, $b) => $order($a) <=> $order($b));
+
+        return array_map(fn ($v) => [
+            'key' => $v['key'], 'type' => $v['type'], 'label' => self::HELD_LABELS[$v['type']], 'number' => $v['number'], 'date' => $v['date'],
+            'branch_id' => $v['branch_id'], 'memo' => $v['memo'], 'total' => array_sum(array_column($v['lines'], 'debit')),
+            'lines' => array_map(fn ($l) => ['account_id' => $l['account']->id, 'account' => $l['account']->label(), 'debit' => $l['debit'], 'credit' => $l['credit']], $v['lines']),
+            // An undo waits for its own document's voucher only while that one is still waiting.
+            'after' => array_values(array_filter($v['after'], fn ($k) => isset($keys[$k]))),
+            'document' => $v['document'] ?? ['type' => class_basename($v['source']), 'id' => $v['source']->getKey()],
+        ], $vouchers);
+    }
+
+    /**
+     * Posts the chosen waiting vouchers (by `key`), oldest first, each in its own transaction.
+     * `$note` is added to each voucher's memo.
+     *
+     * @param  string[]  $keys
+     * @return list<JournalEntry>
+     */
+    public function postHeld(array $keys, ?array $branchIds = null, ?string $note = null): array
+    {
+        $chosen = array_flip($keys);
+        $posted = [];
+        foreach ($this->held($branchIds) as $row) {
+            if (! isset($chosen[$row['key']])) {
+                continue;
+            }
+            foreach ($row['after'] as $first) {
+                if (! isset($chosen[$first])) {
+                    throw new BusinessRuleException("{$row['number']}: post {$this->keyNumber($first)} first — it can’t go into the books before the bills / document it undoes.");
+                }
+            }
+            if (in_array($row['type'], self::DAY_KINDS, true)) {
+                [$kind, $branchId, $date] = explode(':', $row['key']);
+                $posted[] = $this->postDayKind(Branch::findOrFail((int) $branchId), $date, $kind, $note);
+
+                continue;
+            }
+            $posted[] = DB::transaction(function () use ($row, $note) {
+                [$type, $id] = explode(':', $row['key']);
+                $model = 'App\\Models\\'.$row['document']['type'];
+                $doc = $model::whereKey($id)->lockForUpdate()->firstOrFail();
+                if (JournalEntry::where('source_type', $row['document']['type'])->where('source_id', $id)->where('type', $type)->exists()) {
+                    throw new BusinessRuleException("{$row['number']} is already in the books — refresh the list.");
+                }
+                $v = match ($type) {
+                    'grn' => $this->grnVoucher($doc),
+                    'grn-reversal' => $this->grnReversalVoucher($doc),
+                    'purchase-return' => $this->purchaseReturnVoucher($doc),
+                    'stock-adjustment' => $this->stockAdjustmentVoucher($doc),
+                    'stock-opening' => $this->stockImportVoucher($doc),
+                    'stock-opening-reversal' => $this->stockImportReversalVoucher($doc),
+                };
+                if ($note) {
+                    $v['memo'] .= ' — '.$note;
+                }
+
+                return $this->postVoucher($v);
+            });
+        }
+        $posted = array_values(array_filter($posted));
+        if ($posted) {
+            Activity::log('accounts.vouchers-posted', 'Posted '.count($posted).' waiting voucher(s): '.collect($posted)->pluck('number')->implode(', '), null);
+        }
+
+        return $posted;
+    }
+
+    /** "Sales 12-Dec-26 · BR1" / "GRN-…" for a waiting voucher's key (messages). */
+    private function keyNumber(string $key): string
+    {
+        $parts = explode(':', $key);
+        if (count($parts) === 3) {
+            $code = Branch::whereKey($parts[1])->value('code');
+
+            return ['sales-day' => 'Sales', 'voids-day' => 'Voids', 'returns-day' => 'Refunds'][$parts[0]].' '.Carbon::parse($parts[2])->format('d-M-y').' · '.$code;
+        }
+
+        return match ($parts[0]) {
+            'grn' => Grn::whereKey($parts[1])->value('number') ?? $key,
+            'stock-opening' => "Opening stock #{$parts[1]}",
+            default => $key,
+        };
+    }
+
+    public const HELD_LABELS = [
+        'sales-day' => 'Day’s sales', 'voids-day' => 'Day’s voids', 'returns-day' => 'Day’s refunds',
+        'grn' => 'Goods received', 'grn-reversal' => 'GRN reversed', 'purchase-return' => 'Purchase return',
+        'stock-adjustment' => 'Stock adjustment', 'stock-opening' => 'Opening stock', 'stock-opening-reversal' => 'Opening stock reversed',
+    ];
+
+    /** A document's voucher: the header and its merged lines; `key` names it in the waiting list. */
+    private function voucher(int $branchId, string $date, string $type, string $memo, Model $source, array $lines, mixed $at, ?string $after = null): array
+    {
+        $key = "{$type}:{$source->getKey()}";
+
+        return [
+            'key' => $key, 'branch_id' => $branchId, 'date' => $date, 'type' => $type, 'memo' => $memo, 'source' => $source,
+            'number' => $source->number ?? ($source instanceof StockImport ? "Opening stock #{$source->id}" : "Adjustment #{$source->id}"),
+            'lines' => self::merge($lines), 'at' => $at, 'after' => $after ? ["{$after}:{$source->getKey()}"] : [],
+        ];
+    }
+
+    /** Posted now, or — when the accountant posts stock vouchers — left waiting (the month must still be open). */
+    private function postOrHold(array $v): ?JournalEntry
+    {
+        if (self::reviewed()) {
+            $this->assertCanHold($v['date']);
+
+            return null;
+        }
+
+        return $this->postVoucher($v);
+    }
+
+    /** Whether this voucher is (or would be) waiting in the list: in the books' period, not posted, done since holding began. */
+    private function isHeld(array $v): bool
+    {
+        $since = AccountsConfig::get()['stock_vouchers_since'] ?: null;
+
+        return $since && JournalService::books($v['date']) && $v['lines']
+            && $v['at'] && $v['at']->toDateTimeString() >= $since
+            && ! JournalEntry::where('source_type', class_basename($v['source']))->where('source_id', $v['source']->getKey())->where('type', $v['type'])->exists();
+    }
+
+    /** A document dated in a closed month can't wait for a voucher that could never be posted. */
+    private function assertCanHold(string $date): void
+    {
+        $locked = AccountsConfig::lockedThrough();
+        if (JournalService::books($date) && $locked !== null && $date <= $locked) {
+            throw new BusinessRuleException("The books are closed up to {$locked}. Use a date in an open month.");
+        }
+    }
+
+    private function postVoucher(array $v): ?JournalEntry
+    {
+        return $this->post($v['branch_id'], $v['date'], $v['type'], $v['memo'], $v['source'], $v['lines']);
     }
 
     // ── Cash ───────────────────────────────────────────────────────────────────────────
@@ -347,7 +619,28 @@ class Bookkeeper
         if (! JournalService::books($date)) {
             return null;
         }
-        // One line per account: debits and credits to the same account are netted.
+        $merged = self::merge($lines);
+        if (! $merged) {
+            return null;
+        }
+
+        return $this->journal->post([
+            'branch' => Branch::findOrFail($branchId), 'date' => $date, 'type' => $type, 'memo' => $memo,
+            'source' => $source, 'drawer_user_id' => $drawerUserId,
+        ], $merged);
+    }
+
+    /**
+     * One line per account: debits and credits to the same account are netted; zero lines dropped.
+     *
+     * @return list<array{account: Account, debit: int, credit: int}>
+     */
+    private static function merge(array $lines): array
+    {
+        // Already merged (a held voucher being posted).
+        if ($lines && isset(array_values($lines)[0]['account'])) {
+            return $lines;
+        }
         $net = [];
         $accounts = [];
         foreach (array_filter($lines) as [$account, $dr, $cr]) {
@@ -360,14 +653,8 @@ class Bookkeeper
                 $merged[] = ['account' => $accounts[$id], 'debit' => max($amount, 0), 'credit' => max(-$amount, 0)];
             }
         }
-        if (! $merged) {
-            return null;
-        }
 
-        return $this->journal->post([
-            'branch' => Branch::findOrFail($branchId), 'date' => $date, 'type' => $type, 'memo' => $memo,
-            'source' => $source, 'drawer_user_id' => $drawerUserId,
-        ], $merged);
+        return $merged;
     }
 
     /** Rounding added to a bill (+) is income; taken off (−) is a cost. */
