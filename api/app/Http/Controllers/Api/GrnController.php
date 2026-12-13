@@ -6,10 +6,12 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Grn;
+use App\Models\GrnAssetItem;
 use App\Models\GrnItem;
 use App\Models\Product;
 use App\Models\SaleItem;
 use App\Models\SupplierProduct;
+use App\Services\FixedAssets;
 use App\Services\GrnService;
 use App\Services\StockService;
 use App\Support\Activity;
@@ -54,12 +56,13 @@ class GrnController extends Controller
             ->through(fn (Grn $g) => $this->summary($g));
     }
 
-    /** `{ supplier_id | purchase_order_id, supplier_invoice_no?, invoice_date?, notes? }` → 201 draft (lines copied from the PO). */
+    /** `{ supplier_id | purchase_order_id, kind?: stock|asset, supplier_invoice_no?, invoice_date?, notes? }` → 201 draft (lines copied from the PO). */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
             'supplier_id' => ['required_without:purchase_order_id', 'nullable', 'integer'],
             'purchase_order_id' => ['nullable', 'integer'],
+            'kind' => ['nullable', Rule::in(['stock', 'asset'])],
             'supplier_invoice_no' => ['nullable', 'string', 'max:50'],
             'invoice_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -108,6 +111,9 @@ class GrnController extends Controller
     public function addItem(Request $request, Grn $grn): JsonResponse
     {
         $this->own($request, $grn);
+        if ($grn->kind === 'asset') {
+            throw new BusinessRuleException('A fixed-asset GRN takes asset lines, not products.');
+        }
         $result = $this->grns->addItem($grn, $this->branch($request), $request->validate([
             'code' => ['required_without:product_id', 'nullable', 'string', 'max:120'],
             'product_id' => ['required_without:code', 'nullable', 'integer'],
@@ -288,6 +294,7 @@ class GrnController extends Controller
             // Shown as a tag beside the number (GRN numbers don't carry the branch).
             'branch' => $g->branch ? ['id' => $g->branch->id, 'code' => $g->branch->code, 'name' => $g->branch->name] : null,
             'status' => $g->status,
+            'kind' => $g->kind ?? 'stock',
             'to_shelf' => (bool) $g->to_shelf,
             'supplier' => ['id' => $g->supplier->id, 'name' => $g->supplier->name],
             'purchase_order' => $g->purchaseOrder ? ['id' => $g->purchaseOrder->id, 'number' => $g->purchaseOrder->number] : null,
@@ -307,6 +314,39 @@ class GrnController extends Controller
         ];
     }
 
+    /** A line of a fixed-asset GRN: `{ description, asset_category_id, quantity, unit_cost, serial_no?, location? }` (new or `{item}` changed). */
+    public function saveAssetItem(Request $request, Grn $grn, ?GrnAssetItem $item = null): array
+    {
+        $this->own($request, $grn);
+        abort_if($item && $item->grn_id !== $grn->id, 404);
+        $req = $item ? 'sometimes' : 'required';
+        $data = $request->validate([
+            'description' => [$req, 'string', 'min:2', 'max:200'],
+            'asset_category_id' => [$req, 'integer', 'exists:asset_categories,id'],
+            'quantity' => [$req, 'integer', 'min:1', 'max:1000'],
+            'unit_cost' => [$req, 'integer', 'min:1'],
+            'serial_no' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'location' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ]);
+        app(FixedAssets::class)->saveItem($grn, $data, $item);
+
+        return $this->detail($grn->refresh());
+    }
+
+    public function updateAssetItem(Request $request, Grn $grn, GrnAssetItem $item): array
+    {
+        return $this->saveAssetItem($request, $grn, $item);
+    }
+
+    public function deleteAssetItem(Request $request, Grn $grn, GrnAssetItem $item): array
+    {
+        $this->own($request, $grn);
+        abort_if($item->grn_id !== $grn->id || $grn->status !== 'draft', 404);
+        $item->delete();
+
+        return $this->detail($grn->refresh());
+    }
+
     private function detail(Grn $g): array
     {
         $g->load(['supplier', 'creator:id,name', 'poster:id,name', 'purchaseOrder:id,number', 'items.unit', 'items.product.units']);
@@ -319,6 +359,10 @@ class GrnController extends Controller
             'notes' => $g->notes,
             'posted_by' => $g->poster?->name,
             ...$this->grns->totals($g),
+            'asset_items' => $g->kind === 'asset' ? $g->assetItems()->with('category:id,name')->get()->map(fn ($i) => [
+                'id' => $i->id, 'description' => $i->description, 'category' => ['id' => $i->asset_category_id, 'name' => $i->category?->name],
+                'quantity' => $i->quantity, 'unit_cost' => $i->unit_cost, 'serial_no' => $i->serial_no, 'location' => $i->location, 'amount' => $i->quantity * $i->unit_cost,
+            ])->values() : [],
             'errors' => $issues[0]['errors'] ?? [],
             'warnings' => $issues[0]['warnings'] ?? [],
             'lines' => $g->items->map(fn (GrnItem $i) => [

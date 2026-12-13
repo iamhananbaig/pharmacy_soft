@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { HandCoins, Invoice, Percent, Stamp, CreditCard, Bank, Money, TrendUp, Files, Scales, TreeStructure, BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
+import { Armchair, HandCoins, Invoice, Percent, Stamp, CreditCard, Bank, Money, TrendUp, Files, Scales, TreeStructure, BookOpen, Database, HandPalm, Gift, RocketLaunch, Warehouse, CheckSquareOffset, CalendarCheck, ChartLine, DeviceMobile, AddressBook, CashRegister, Coins, Prohibit, Receipt, Storefront, ArrowUUpLeft, ClipboardText, ListChecks, TrayArrowDown, Wallet, Barcode, Buildings, CalendarX, ChartBar, Notebook, Package, Scan, SlidersHorizontal, Stack, ClockCounterClockwise, FileArrowUp, FlowArrow, GearSix, House, ListBullets, Pill, Shield, Tag, Truck, Users } from '@phosphor-icons/react';
 
 export interface NavItem {
   path: string;
@@ -54,6 +54,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/vouchers-to-post', label: 'Vouchers to post', permission: ['accounts:view'], icon: Stamp, group: 'Accounts' },
   { path: '/vouchers', label: 'Vouchers', permission: ['accounts:view'], icon: Files, group: 'Accounts' },
   { path: '/expenses', label: 'Expenses', permission: ['accounts:view'], icon: HandCoins, group: 'Accounts' },
+  { path: '/fixed-assets', label: 'Fixed assets', permission: ['accounts:view'], icon: Armchair, group: 'Accounts' },
   { path: '/supplier-invoices', label: 'Supplier invoices', permission: ['accounts:view', 'purchases:view'], icon: Invoice, group: 'Accounts' },
   { path: '/withholding', label: 'Withholding tax', permission: ['accounts:view'], icon: Percent, group: 'Accounts' },
   { path: '/accounts', label: 'Chart of accounts', permission: ['accounts:view'], icon: TreeStructure, group: 'Accounts' },

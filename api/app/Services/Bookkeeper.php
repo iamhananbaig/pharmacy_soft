@@ -279,6 +279,9 @@ class Bookkeeper
 
     private function grnLines(Grn $grn): array
     {
+        if ($grn->kind === 'asset') {
+            return FixedAssets::grnLines($grn);
+        }
         $charges = (int) $grn->other_charges;
 
         return [

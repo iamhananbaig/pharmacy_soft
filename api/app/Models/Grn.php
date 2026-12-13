@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Grn extends Model
 {
     protected $fillable = [
-        'branch_id', 'supplier_id', 'purchase_order_id', 'number', 'status', 'to_shelf', 'supplier_invoice_no', 'invoice_date',
+        'branch_id', 'supplier_id', 'purchase_order_id', 'number', 'kind', 'status', 'to_shelf', 'supplier_invoice_no', 'invoice_date',
         'discount', 'other_charges', 'total', 'notes', 'created_by', 'posted_by', 'posted_at', 'reversed_by', 'reversed_at',
     ];
 
@@ -53,6 +53,12 @@ class Grn extends Model
     public function poster(): BelongsTo
     {
         return $this->belongsTo(User::class, 'posted_by');
+    }
+
+    /** Lines of a fixed-asset GRN (`kind` = asset). */
+    public function assetItems(): HasMany
+    {
+        return $this->hasMany(GrnAssetItem::class);
     }
 
     /** The supplier's invoice posted against it (not voided). */

@@ -100,8 +100,12 @@ class GrnService
             $supplier = Supplier::where('is_active', true)->find($header['supplier_id'] ?? 0)
                 ?? throw new BusinessRuleException('Supplier not found or inactive.');
 
+            if (($header['kind'] ?? 'stock') === 'asset' && $order) {
+                throw new BusinessRuleException('Fixed assets are received without a purchase order.');
+            }
             $grn = Grn::create([
                 'branch_id' => $branch->id,
+                'kind' => $header['kind'] ?? 'stock',
                 'supplier_id' => $supplier->id,
                 'purchase_order_id' => $order?->id,
                 'number' => Sequence::monthly('GRN'),
@@ -371,6 +375,12 @@ class GrnService
     /** @return array{subtotal: int, discount: int, other_charges: int, total: int, items: int, base_qty: int} */
     public function totals(Grn $grn): array
     {
+        if ($grn->kind === 'asset') {
+            $grn->loadMissing('assetItems');
+            $sum = (int) $grn->assetItems->sum(fn ($i) => $i->quantity * $i->unit_cost);
+
+            return ['subtotal' => $sum, 'discount' => 0, 'other_charges' => 0, 'total' => $sum, 'items' => $grn->assetItems->count(), 'base_qty' => (int) $grn->assetItems->sum('quantity')];
+        }
         $grn->loadMissing('items.unit');
         $subtotal = $this->subtotal($grn);
 
@@ -389,6 +399,9 @@ class GrnService
         return DB::transaction(function () use ($grn, $branch, $stock) {
             $grn = Grn::whereKey($grn->id)->lockForUpdate()->firstOrFail();
             $this->assertDraft($grn);
+            if ($grn->kind === 'asset') {
+                return app(FixedAssets::class)->postGrn($grn, $branch);
+            }
             $order = $grn->purchase_order_id ? PurchaseOrder::whereKey($grn->purchase_order_id)->lockForUpdate()->first() : null;
             $grn->load(['items.unit', 'items.product', 'supplier']);
             $issues = $this->issues($grn);
@@ -446,6 +459,9 @@ class GrnService
             }
             if ($invoice = SupplierInvoice::where('grn_id', $grn->id)->whereNull('voided_at')->first()) {
                 throw new BusinessRuleException("Invoice {$invoice->invoice_no} is posted against this GRN — the accountant must void it first.");
+            }
+            if ($grn->kind === 'asset') {
+                return app(FixedAssets::class)->reverseGrn($grn, $branch, $reason);
             }
             $order = $grn->purchase_order_id ? PurchaseOrder::whereKey($grn->purchase_order_id)->lockForUpdate()->first() : null;
             $movements = StockMovement::where('reference_type', 'Grn')->where('reference_id', $grn->id)->orderBy('id')->get();

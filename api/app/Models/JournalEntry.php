@@ -50,6 +50,8 @@ class JournalEntry extends Model
         'supplier-advance-void' => 'Supplier advance voided',
         'supplier-invoice' => 'Supplier invoice (advance tax / difference)',
         'supplier-invoice-void' => 'Supplier invoice voided',
+        'depreciation' => 'Depreciation',
+        'asset-disposal' => 'Fixed asset disposed of',
         'expense-bill' => 'Expense recorded',
         'expense-bill-void' => 'Expense voided',
         'expense-payment' => 'Expenses paid',

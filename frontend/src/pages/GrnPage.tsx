@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { AssetGrnLines } from '@/components/purchasing/AssetGrnLines';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { getErrorMessage, showErrorToast, showToast } from '@/lib/toast';
@@ -217,7 +218,7 @@ export function GrnPage() {
         )}
       </div>
 
-      {draft && (
+      {draft && grn.kind !== 'asset' && (
         <form onSubmit={submitScan} className="space-y-2 rounded-xl border bg-card p-3">
           <div className="relative">
             <Barcode className="absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
@@ -239,7 +240,7 @@ export function GrnPage() {
         </form>
       )}
 
-      {grn.lines.length === 0 ? <EmptyState title="No lines yet" description={draft ? 'Scan the first pack' : undefined} /> : (
+      {grn.kind === 'asset' ? <AssetGrnLines grn={grn} draft={draft} onChange={setGrn} /> : grn.lines.length === 0 ? <EmptyState title="No lines yet" description={draft ? 'Scan the first pack' : undefined} /> : (
         <div className="overflow-x-auto rounded-xl border">
           <Table>
             <TableHeader>
@@ -355,8 +356,8 @@ export function GrnPage() {
           )}
         </div>
         <div className="w-full max-w-sm space-y-2 rounded-xl border bg-card p-3 text-sm">
-          <Row label={`Items (${grn.lines.length})`} value={formatPKR(grn.subtotal)} />
-          <Row label="Invoice discount" value={draft ? <MoneyInput value={grn.discount} onSave={(v) => updateHeader({ discount: v })} /> : `${formatPKR(-(grn.discount))}`} />
+          <Row label={`Items (${grn.kind === 'asset' ? grn.asset_items?.length ?? 0 : grn.lines.length})`} value={formatPKR(grn.subtotal)} />
+          {grn.kind !== 'asset' && <Row label="Invoice discount" value={draft ? <MoneyInput value={grn.discount} onSave={(v) => updateHeader({ discount: v })} /> : `${formatPKR(-(grn.discount))}`} />}
           {grn.other_charges > 0 && <Row label="Advance tax (entered on this GRN before invoices)" value={formatPKR(grn.other_charges)} />}
           <div className="border-t pt-2"><Row label={<b>{grn.other_charges > 0 ? 'Total payable' : 'Goods total'}</b>} value={<b className="text-base">{formatPKR(grn.total)}</b>} /></div>
           {draft && (

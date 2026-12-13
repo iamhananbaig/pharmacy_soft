@@ -83,7 +83,7 @@ export function GrnsPage() {
               <TableBody>
                 {data.data.map((g) => (
                   <TableRow key={g.id} className={cn('cursor-pointer', g.status === 'reversed' && 'opacity-60')} onClick={() => navigate(`/grns/${g.id}`)}>
-                    <TableCell className="font-mono text-xs">{g.number}{g.branch && <StatusBadge status={g.branch.code} variant="outline" className="ml-1.5 font-sans" />}{g.purchase_order && <div className="text-muted-foreground">{g.purchase_order.number}</div>}</TableCell>
+                    <TableCell className="font-mono text-xs">{g.number}{g.branch && <StatusBadge status={g.branch.code} variant="outline" className="ml-1.5 font-sans" />}{g.purchase_order && <div className="text-muted-foreground">{g.purchase_order.number}</div>}{g.kind === 'asset' && <div className="font-sans text-muted-foreground">Fixed assets</div>}</TableCell>
                     <TableCell>{g.supplier.name}</TableCell>
                     <TableCell className="text-sm">{g.invoice ? <>{g.invoice.invoice_no}<div className="text-xs text-muted-foreground">{formatDate(g.invoice.invoice_date)}</div></> : g.invoice_pending ? <StatusBadge status="Not invoiced" variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400" /> : '—'}</TableCell>
                     <TableCell>{g.items}</TableCell>
@@ -109,11 +109,12 @@ function NewGrnDialog({ open, presetOrder, onClose, onCreated }: { open: boolean
   const [orders, setOrders] = useState<PurchaseOrderSummary[]>([]);
   const [orderId, setOrderId] = useState('');
   const [supplierId, setSupplierId] = useState('');
+  const [kind, setKind] = useState<'stock' | 'asset'>('stock');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setOrderId(presetOrder ?? ''); setSupplierId('');
+    setOrderId(presetOrder ?? ''); setSupplierId(''); setKind('stock');
     api.get<Paginated<PurchaseOrderSummary>>('/purchase-orders', { params: { status: 'open', per_page: 100 } }).then((r) => setOrders(r.data.data.filter((o) => o.status !== 'draft' || o.items > 0))).catch(() => setOrders([]));
   }, [open, presetOrder]);
 
@@ -122,7 +123,7 @@ function NewGrnDialog({ open, presetOrder, onClose, onCreated }: { open: boolean
     setBusy(true);
     try {
       const r = await api.post<{ id: number }>('/grns', {
-        ...(orderId ? { purchase_order_id: Number(orderId) } : { supplier_id: Number(supplierId) }),
+        ...(orderId && kind === 'stock' ? { purchase_order_id: Number(orderId) } : { supplier_id: Number(supplierId) }), kind,
       });
       onCreated(r.data.id);
     } catch (err) {
@@ -140,7 +141,15 @@ function NewGrnDialog({ open, presetOrder, onClose, onCreated }: { open: boolean
           <DialogDescription>Against a purchase order (its lines are filled in), or straight from a supplier.</DialogDescription>
         </DialogHeader>
         <form onSubmit={create} className="space-y-3">
-          {orders.length > 0 && (
+          <div className="grid grid-cols-2 gap-2">
+            {([['stock', 'Stock', 'Medicines and goods for sale'], ['asset', 'Fixed assets', 'AC, computers, furniture — into the asset register']] as const).map(([k, title, hint]) => (
+              <label key={k} className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm has-checked:border-primary has-checked:bg-primary/5">
+                <input type="radio" name="grn-kind" className="mt-1 accent-[var(--primary)]" checked={kind === k} onChange={() => setKind(k)} />
+                <span><span className="font-medium">{title}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
+              </label>
+            ))}
+          </div>
+          {kind === 'stock' && orders.length > 0 && (
             <FormField label="Purchase order">
               <NativeSelect className="w-full" value={orderId} onChange={(e) => setOrderId(e.target.value)}>
                 <NativeSelectOption value="">No order — choose the supplier</NativeSelectOption>
@@ -148,10 +157,10 @@ function NewGrnDialog({ open, presetOrder, onClose, onCreated }: { open: boolean
               </NativeSelect>
             </FormField>
           )}
-          {!orderId && <FormField label="Supplier" required><SupplierSelect value={supplierId} onChange={setSupplierId} required /></FormField>}
+          {(!orderId || kind === 'asset') && <FormField label="Supplier" required><SupplierSelect value={supplierId} onChange={setSupplierId} required /></FormField>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || (!orderId && !supplierId)} className="bg-accent hover:bg-accent/90 text-accent-foreground">Start</Button>
+            <Button type="submit" disabled={busy || ((!orderId || kind === 'asset') && !supplierId)} className="bg-accent hover:bg-accent/90 text-accent-foreground">Start</Button>
           </DialogFooter>
         </form>
       </DialogContent>

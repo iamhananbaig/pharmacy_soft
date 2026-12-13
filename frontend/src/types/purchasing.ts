@@ -36,6 +36,8 @@ export const GRN_STATUS_VARIANT = { draft: 'outline', posted: 'default', reverse
 
 export interface GrnSummary {
   id: number; number: string; status: GrnStatus;
+  /** stock = medicines into stock; asset = fixed assets into the register. */
+  kind?: 'stock' | 'asset';
   /** GRN numbers don't carry the branch: it is shown as a tag beside them. */
   branch: { id: number; code: string; name: string } | null;
   supplier: { id: number; name: string };
@@ -68,6 +70,8 @@ export interface Grn extends GrnSummary {
   subtotal: number; discount: number; other_charges: number; base_qty: number;
   errors: string[]; warnings: string[];
   lines: GrnLine[];
+  /** Lines of a fixed-asset GRN (`kind` = asset). */
+  asset_items?: { id: number; description: string; category: { id: number; name: string }; quantity: number; unit_cost: number; serial_no: string | null; location: string | null; amount: number }[];
 }
 
 export interface Suggestion {

@@ -581,6 +581,7 @@ export const GUIDE: GuideSection[] = [
             'Owner capital / drawings: money the owner puts in or takes out.',
             'Journal voucher: anything else. Debits must equal credits.',
           ] },
+          { tip: 'Fixed assets (AC, computers, furniture): Goods received → Receive goods → Fixed assets. Type each item with its category, quantity, cost, serial and location, then post — it goes into Accounts → Fixed assets, not stock; the supplier invoice and payment work as for medicines. Each month, Fixed assets → Depreciation → Post depreciation (it shows every asset’s charge first). Sold or scrapped: Dispose, and the gain or loss is posted. The balance sheet shows each category’s cost and its accumulated depreciation.' },
           { tip: 'Bills to pay later (rent, utilities, salaries): Accounts → Expenses → New expense records each when it is owed. To pay, tick them in To pay (type part of one to pay it in part) and press Pay — the voucher builds itself as you pick, with tax withheld at the payee’s rate, and posts exactly as shown. Payees (with NTN, entity type, filer) are kept in the Payees tab.' },
           { tip: 'Salaries owed at month end, paid later: make a liability account once (Chart of accounts → e.g. 2400 Salaries payable). At month end, a Journal voucher: debit Salaries & wages, credit Salaries payable. When paid, a Payment from that account: pick Salaries payable as the amount owed, paid from the bank — in parts if need be.' },
         ],
