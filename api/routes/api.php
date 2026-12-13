@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\DayEndController;
 use App\Http\Controllers\Api\DealController;
 use App\Http\Controllers\Api\DeviceController;
 use App\Http\Controllers\Api\DiscountRequestController;
+use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\GrnController;
 use App\Http\Controllers\Api\HeldBillController;
 use App\Http\Controllers\Api\JournalController;
@@ -281,6 +282,14 @@ Route::middleware('auth:api')->group(function () {
         Route::post('/supplier-payments/invoices', [SupplierPayablesController::class, 'pay'])->middleware('permission:accounts:post');
         Route::get('/supplier-advances', [SupplierPayablesController::class, 'advances'])->middleware('permission:accounts:view');
         Route::post('/supplier-advances', [SupplierPayablesController::class, 'storeAdvance'])->middleware('permission:accounts:post');
+        // Expenses recorded first, paid later (the accountant)
+        Route::get('/expense-bills', [ExpenseController::class, 'bills'])->middleware('permission:accounts:view');
+        Route::post('/expense-bills', [ExpenseController::class, 'storeBill'])->middleware('permission:accounts:post');
+        Route::post('/expense-bills/{bill}/void', [ExpenseController::class, 'voidBill'])->middleware('permission:accounts:post');
+        Route::get('/expense-payments', [ExpenseController::class, 'payments'])->middleware('permission:accounts:view');
+        Route::post('/expense-payments/preview', [ExpenseController::class, 'preview'])->middleware('permission:accounts:post');
+        Route::post('/expense-payments', [ExpenseController::class, 'pay'])->middleware('permission:accounts:post');
+        Route::post('/expense-payments/{payment}/void', [ExpenseController::class, 'voidPayment'])->middleware('permission:accounts:post');
         Route::post('/supplier-advances/{advance}/void', [SupplierPayablesController::class, 'voidAdvance'])->middleware('permission:accounts:post');
     });
 
@@ -327,6 +336,9 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/accounts/drawers', [AccountController::class, 'drawers'])->middleware('permission:accounts:post|suppliers:payments');
     Route::put('/accounts/{account}', [AccountController::class, 'update'])->middleware('permission:accounts:manage');
     Route::get('/accounts/{account}/ledger', [AccountController::class, 'ledger'])->middleware('permission:accounts:view');
+    Route::get('/payees', [ExpenseController::class, 'payees'])->middleware('permission:accounts:view');
+    Route::post('/payees', [ExpenseController::class, 'storePayee'])->middleware('permission:accounts:post');
+    Route::put('/payees/{payee}', [ExpenseController::class, 'updatePayee'])->middleware('permission:accounts:post');
     Route::get('/withholding-taxes', [SupplierPayablesController::class, 'taxes'])->middleware('permission:accounts:view');
     Route::post('/withholding-taxes', [SupplierPayablesController::class, 'storeTax'])->middleware('permission:accounts:manage');
     Route::put('/withholding-taxes/{tax}', [SupplierPayablesController::class, 'updateTax'])->middleware('permission:accounts:manage');

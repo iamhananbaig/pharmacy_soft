@@ -6,6 +6,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\Branch;
+use App\Models\ExpensePayment;
 use App\Models\Grn;
 use App\Models\Supplier;
 use App\Models\SupplierAdvance;
@@ -334,7 +335,7 @@ class SupplierPayablesController extends Controller
             'withholding_tax_id' => ['nullable', 'integer'], 'supplier_id' => ['nullable', 'integer'], 'deposited' => ['nullable', 'boolean'],
         ]);
         $ids = AccountsAccess::branchIds($request);
-        $rows = WithholdingDeduction::with(['tax:id,name,kind', 'supplier:id,name,ntn,strn,entity_type', 'deposit:id,number,cpr_no,deposit_date'])
+        $rows = WithholdingDeduction::with(['tax:id,name,kind', 'supplier:id,name,ntn,strn,entity_type', 'payee:id,name,ntn,entity_type', 'deposit:id,number,cpr_no,deposit_date'])
             ->whereNull('voided_at')->when($ids !== null, fn ($q) => $q->whereIn('branch_id', $ids))
             ->when($request->filled('from'), fn ($q) => $q->where('deduction_date', '>=', $request->from))
             ->when($request->filled('to'), fn ($q) => $q->where('deduction_date', '<=', $request->to))
@@ -345,13 +346,17 @@ class SupplierPayablesController extends Controller
         $numbers = [
             'SupplierPayment' => SupplierPayment::whereIn('id', $rows->where('source_type', 'SupplierPayment')->pluck('source_id'))->pluck('number', 'id'),
             'SupplierAdvance' => SupplierAdvance::whereIn('id', $rows->where('source_type', 'SupplierAdvance')->pluck('source_id'))->pluck('number', 'id'),
+            'ExpensePayment' => ExpensePayment::whereIn('id', $rows->where('source_type', 'ExpensePayment')->pluck('source_id'))->pluck('number', 'id'),
         ];
         $branches = Branch::whereIn('id', $rows->pluck('branch_id')->unique())->pluck('code', 'id');
 
         return [
             'rows' => $rows->map(fn (WithholdingDeduction $d) => [
                 'id' => $d->id, 'date' => $d->deduction_date->toDateString(), 'branch' => $branches[$d->branch_id] ?? null,
-                'supplier' => ['id' => $d->supplier_id, 'name' => $d->supplier?->name, 'ntn' => $d->supplier?->ntn, 'strn' => $d->supplier?->strn, 'entity_type' => $d->supplier?->entity_type],
+                // The party: a supplier, or a payee of an expense.
+                'supplier' => $d->supplier_id
+                    ? ['id' => $d->supplier_id, 'name' => $d->supplier?->name, 'ntn' => $d->supplier?->ntn, 'strn' => $d->supplier?->strn, 'entity_type' => $d->supplier?->entity_type]
+                    : ['id' => null, 'payee_id' => $d->payee_id, 'name' => $d->payee?->name, 'ntn' => $d->payee?->ntn, 'strn' => null, 'entity_type' => $d->payee?->entity_type],
                 'tax' => ['id' => $d->withholding_tax_id, 'name' => $d->tax?->name, 'kind' => $d->tax?->kind], 'filer' => $d->filer, 'rate' => $d->rate,
                 'section' => $d->section, 'tax_code' => $d->tax_code,
                 'base' => $d->base, 'amount' => $d->amount, 'reason' => $d->reason,

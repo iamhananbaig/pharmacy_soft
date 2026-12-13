@@ -17,7 +17,7 @@ class Account extends Model
 
     public const KINDS = ['general', 'cash', 'bank', 'wallet'];
 
-    protected $fillable = ['code', 'name', 'type', 'parent_id', 'is_group', 'system_key', 'kind', 'branch_id', 'bank_name', 'account_number', 'description', 'is_active'];
+    protected $fillable = ['code', 'name', 'type', 'parent_id', 'is_group', 'system_key', 'kind', 'withholding_tax_id', 'branch_id', 'bank_name', 'account_number', 'description', 'is_active'];
 
     protected $attributes = ['is_group' => false, 'kind' => 'general', 'is_active' => true];
 

@@ -1,0 +1,96 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Account;
+use App\Models\JournalEntry;
+use App\Models\WithholdingTax;
+use App\Support\ChartOfAccounts;
+use Tests\TestCase;
+
+/** Expenses recorded first, then paid together: the preview is the voucher that posts; tax withheld per bill. */
+class ExpenseBillsTest extends TestCase
+{
+    private int $bank;
+
+    private int $rentTax;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->putJson('/api/v1/accounts/settings', ['start_date' => today()->subMonths(2)->startOfMonth()->toDateString()], $this->admin())->assertOk();
+        $this->bank = $this->postJson('/api/v1/accounts', ['code' => '1201', 'name' => 'HBL', 'kind' => 'bank', 'parent_id' => Account::where('code', '1200')->value('id')], $this->admin())->json('id');
+        $this->rentTax = WithholdingTax::where('kind', 'income')->value('id');
+        $this->postJson("/api/v1/withholding-taxes/{$this->rentTax}/rates", ['effective_from' => '2020-01-01', 'section' => '155', 'tax_code' => '64150001',
+            'description' => 'Rent of property', 'filer_rate' => 10, 'non_filer_rate' => 20], $this->admin())->assertCreated();
+    }
+
+    private function br1(): array
+    {
+        return $this->admin($this->branches['BR1']);
+    }
+
+    private function balance(int $id): int
+    {
+        return collect($this->getJson('/api/v1/accounts', $this->admin())->json())->firstWhere('id', $id)['balance'];
+    }
+
+    public function test_record_then_pay_with_a_preview(): void
+    {
+        $landlord = $this->postJson('/api/v1/payees', ['name' => 'Landlord', 'ntn' => '111', 'entity_type' => 'sole_proprietor'], $this->admin())->assertCreated()->json('id');
+        $kelectric = $this->postJson('/api/v1/payees', ['name' => 'K-Electric', 'entity_type' => 'company'], $this->admin())->assertCreated()->json('id');
+        $rent = Account::where('code', '6100')->value('id');
+        $power = Account::where('code', '6120')->value('id');
+
+        $r1 = $this->postJson('/api/v1/expense-bills', ['payee_id' => $landlord, 'account_id' => $rent, 'bill_date' => today()->toDateString(), 'amount' => 15000000,
+            'withholding_tax_id' => $this->rentTax, 'notes' => 'December rent'], $this->br1())->assertCreated()->json();
+        $this->assertSame($this->rentTax, Account::find($rent)->withholding_tax_id); // remembered for the account
+        $r2 = $this->postJson('/api/v1/expense-bills', ['payee_id' => $landlord, 'account_id' => $rent, 'bill_date' => today()->toDateString(), 'amount' => 5000000,
+            'withholding_tax_id' => $this->rentTax], $this->br1())->assertCreated()->json();
+        $kb = $this->postJson('/api/v1/expense-bills', ['payee_id' => $kelectric, 'account_id' => $power, 'bill_date' => today()->toDateString(), 'amount' => 1840000, 'bill_no' => '1123'], $this->br1())
+            ->assertCreated()->json();
+        $this->postJson('/api/v1/expense-bills', ['payee_id' => $landlord, 'account_id' => Account::where('code', '5100')->value('id'), 'bill_date' => today()->toDateString(), 'amount' => 1], $this->br1())
+            ->assertStatus(422); // cost of goods sold is the app's
+
+        // Recorded: the expense is in the books, owed in Expenses payable.
+        $payable = ChartOfAccounts::system('expenses_payable')->id;
+        $this->assertSame(21840000, $this->balance($payable));
+        $this->assertSame(15000000 + 5000000, $this->balance($rent));
+        $this->assertCount(3, $this->getJson('/api/v1/expense-bills?status=open', $this->br1())->json('data'));
+
+        // Preview: rent 1 in full + Rs 20,000 of rent 2; 10% (filer) withheld; the rest from HBL.
+        $body = ['payee_id' => $landlord, 'payment_date' => today()->toDateString(), 'method' => 'bank', 'account_id' => $this->bank, 'reference' => 'CHQ 9',
+            'bills' => [['id' => $r1['id'], 'amount' => 15000000], ['id' => $r2['id'], 'amount' => 2000000]]];
+        $preview = $this->postJson('/api/v1/expense-payments/preview', $body, $this->br1())->assertOk()->json();
+        $this->assertSame([17000000, 1700000, 15300000], [$preview['settled'], $preview['tax_withheld'], $preview['amount']]);
+        $this->assertSame(['155', '64150001'], [$preview['taxes'][0]['section'], $preview['taxes'][0]['tax_code']]);
+        $this->assertSame([[15000000, 0], [2000000, 0], [0, 1700000], [0, 15300000]], array_map(fn ($l) => [$l['debit'], $l['credit']], $preview['lines']));
+        $this->assertStringContainsString('Landlord', $preview['lines'][0]['memo']);
+
+        // Paying posts exactly that voucher.
+        $this->postJson('/api/v1/expense-payments', [...$body, 'payee_id' => $kelectric], $this->br1())->assertStatus(422); // not that payee's bills
+        $pay = $this->postJson('/api/v1/expense-payments', $body, $this->br1())->assertCreated()->json();
+        $entry = JournalEntry::with('lines')->where('type', 'expense-payment')->latest('id')->first();
+        $this->assertSame([[15000000, 0], [2000000, 0], [0, 1700000], [0, 15300000]], $entry->lines->map(fn ($l) => [(int) $l->debit, (int) $l->credit])->all());
+        $this->assertSame(21840000 - 17000000, $this->balance($payable));
+        $open = collect($this->getJson('/api/v1/expense-bills?status=open', $this->br1())->json('data'))->keyBy('id');
+        $this->assertFalse($open->has($r1['id']));
+        $this->assertSame(3000000, $open[$r2['id']]['due']);
+        $this->assertSame('Landlord', $this->getJson('/api/v1/withholding/deductions', $this->admin())->json('rows.0.supplier.name'));
+
+        // Can't over-pay; books agree; void puts the bills back.
+        $this->postJson('/api/v1/expense-payments', [...$body, 'bills' => [['id' => $r1['id'], 'amount' => 1]]], $this->br1())->assertStatus(422);
+        $check = collect($this->getJson('/api/v1/accounts/books-check', $this->admin())->json('rows'))->keyBy('key');
+        $this->assertSame(0, $check['expenses_payable']['difference']);
+        $this->postJson("/api/v1/expense-bills/{$r1['id']}/void", ['reason' => 'x x x'], $this->br1())->assertStatus(422); // paid
+        $this->postJson("/api/v1/expense-payments/{$pay['id']}/void", ['reason' => 'Wrong cheque'], $this->br1())->assertOk();
+        $this->assertSame(21840000, $this->balance($payable));
+        $this->assertCount(3, $this->getJson('/api/v1/expense-bills?status=open', $this->br1())->json('data'));
+        $this->postJson("/api/v1/expense-bills/{$kb['id']}/void", ['reason' => 'Duplicate'], $this->br1())->assertOk();
+        $this->assertSame(20000000, $this->balance($payable));
+
+        // A store keeper can't record or pay.
+        $keeper = $this->makeUser(['store-keeper'], ['BR1']);
+        $this->postJson('/api/v1/expense-payments', $body, $this->bearer($keeper['token'], $this->branches['BR1']))->assertForbidden();
+    }
+}

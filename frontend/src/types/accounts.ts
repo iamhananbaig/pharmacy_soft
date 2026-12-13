@@ -11,6 +11,8 @@ export interface Account {
   system_key: string | null;
   kind: AccountKind;
   branch: { id: number; name: string; code: string } | null;
+  /** Tax usually withheld when bills on this expense are paid (remembered from the last bill). */
+  withholding_tax_id?: number | null;
   bank_name: string | null;
   account_number: string | null;
   description: string | null;
@@ -84,6 +86,7 @@ export const AUTO_LABEL: Record<string, string> = {
   'cash-closing': 'Cash closing difference', settlement: 'Card / wallet payout',
   'supplier-advance': 'Supplier advance', 'supplier-advance-void': 'Supplier advance voided',
   'supplier-invoice': 'Supplier invoice (advance tax / difference)', 'supplier-invoice-void': 'Supplier invoice voided',
+  'expense-bill': 'Expense recorded', 'expense-bill-void': 'Expense voided', 'expense-payment': 'Expenses paid',
   'withholding-deposit': 'Withheld tax deposited', 'withholding-deposit-void': 'Withheld tax deposit voided',
 };
 

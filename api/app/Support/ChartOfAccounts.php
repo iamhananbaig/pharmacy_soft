@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 final class ChartOfAccounts
 {
     /** Control accounts: their detail lives elsewhere (customer / supplier ledgers, batches), so only automatic entries and the opening entry post to them. */
-    public const CONTROL = ['receivables', 'payables', 'inventory', 'supplier_advances'];
+    public const CONTROL = ['receivables', 'payables', 'inventory', 'supplier_advances', 'expenses_payable'];
 
     /**
      * [code, name, type, parent code, is_group, system_key, kind]. Groups first, so parents
@@ -39,6 +39,7 @@ final class ChartOfAccounts
         ['2200', 'Sales tax payable', 'liability', '2000', false, 'sales_tax', 'general'],
         ['2300', 'Income tax withheld (to deposit)', 'liability', '2000', false, 'wht_income', 'general'],
         ['2310', 'Sales tax withheld (to deposit)', 'liability', '2000', false, 'wht_sales', 'general'],
+        ['2350', 'Expenses payable', 'liability', '2000', false, 'expenses_payable', 'general'],
         ['3000', 'Equity', 'equity', null, true, null, 'general'],
         ['3100', "Owner's capital", 'equity', '3000', false, 'capital', 'general'],
         ['3200', "Owner's drawings", 'equity', '3000', false, 'drawings', 'general'],

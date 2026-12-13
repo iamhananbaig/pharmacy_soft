@@ -65,7 +65,7 @@ frontend/                          React 19 + Vite 8 + TS + Tailwind 4 + shadcn/
                                    Grns + Grn (receiving), Reorder (short list), PurchaseOrders + PurchaseOrder,
                                    PurchaseReturns, SupplierBalances + SupplierLedger, Pos, Sales, Voids, CashClosing,
                                    Customers + CustomerAccount, Receivables, TillSettings, Vouchers, ChartOfAccounts + AccountLedger,
-                                   TrialBalance (+ books check), VouchersToPost (stock vouchers waiting for the accountant), SupplierInvoices, Withholding (tax withheld, deposits, rates), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
+                                   TrialBalance (+ books check), VouchersToPost (stock vouchers waiting for the accountant), Expenses (bills, payments, payees), SupplierInvoices, Withholding (tax withheld, deposits, rates), ProfitLoss, BalanceSheet, CashBank, Settlements, AccountsSettings
                                    (start date, closed months, till method accounts; components/accounts), Reports (Home = dashboard; stock movement tab), DayEnd, Deals, DiscountApprovals,
                                    Staff, Roles, Branches, Settings, Activity, Backup, Guide + GuideSlides (staff user guide and a training slideshow made from it; text in lib/guide.ts, slides + PDF download in lib/guideSlides.ts,
                                    screenshots in public/guide/*.webp, short videos in public/guide/videos/*.mp4 recorded by
@@ -164,6 +164,8 @@ OpenAPI docs: http://localhost:8000/api/docs.
   against one GRN (`SupplierPayables::postInvoice`, matched or with a reason), then pays invoices with advances
   (general or per PO) and withholding tax (income + sales, dated filer / non-filer rates, deposits with CPR).
   `supplier_payments.settled` is what a payment takes off the balance (`amount` is paid out).
+- **Expenses payable**: `ExpensePayables` — bills (Dr expense / Cr Expenses payable, at once) owed to `payees`, paid in
+  batches; `build()` makes the payment voucher used both for the live preview and for posting.
 - **Accounts**: double-entry books. Every entry goes through `JournalService::post()` (balanced,
   no groups / inactive accounts, not before `AccountsConfig` start date or in a closed month)
   and is never edited — `reverse()` posts the opposite. Inventory / receivables / payables

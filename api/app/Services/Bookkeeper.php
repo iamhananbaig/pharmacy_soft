@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\CashClosing;
 use App\Models\CustomerLedgerEntry;
 use App\Models\CustomerPayment;
+use App\Models\ExpenseBill;
 use App\Models\Grn;
 use App\Models\JournalEntry;
 use App\Models\PurchaseOrder;
@@ -379,6 +380,23 @@ class Bookkeeper
             ...self::signed(ChartOfAccounts::system('invoice_differences'), ChartOfAccounts::system('payables'), $i->difference),
             [ChartOfAccounts::system('payables'), 0, $i->advance_tax],
         ];
+    }
+
+    /** An expense recorded before it is paid: the expense against Expenses payable, dated the bill. */
+    public function expenseBill(ExpenseBill $b): ?JournalEntry
+    {
+        $b->loadMissing(['payee:id,name', 'account']);
+
+        return $this->post($b->branch_id, $b->bill_date->toDateString(), 'expense-bill', "{$b->account->name} — {$b->payee->name}".($b->bill_no ? " (bill {$b->bill_no})" : '')." {$b->number}", $b,
+            self::signed($b->account, ChartOfAccounts::system('expenses_payable'), $b->amount));
+    }
+
+    public function expenseBillVoid(ExpenseBill $b): ?JournalEntry
+    {
+        $b->loadMissing(['payee:id,name', 'account']);
+
+        return $this->post($b->branch_id, today()->toDateString(), 'expense-bill-void', "{$b->number} voided", $b,
+            self::signed(ChartOfAccounts::system('expenses_payable'), $b->account, $b->amount));
     }
 
     /** Withheld tax paid to FBR: the tax account (each branch its share) against the bank. */

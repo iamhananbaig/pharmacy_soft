@@ -20,6 +20,7 @@ class AccountResource extends JsonResource
             'is_group' => $this->is_group,
             'system_key' => $this->system_key,
             'kind' => $this->kind,
+            'withholding_tax_id' => $this->withholding_tax_id,
             'branch' => $this->branch_id ? ['id' => $this->branch_id, 'name' => $this->branch?->name, 'code' => $this->branch?->code] : null,
             'bank_name' => $this->bank_name,
             'account_number' => $this->account_number,

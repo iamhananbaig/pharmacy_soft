@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class WithholdingDeduction extends Model
 {
-    protected $fillable = ['branch_id', 'supplier_id', 'withholding_tax_id', 'source_type', 'source_id', 'deduction_date', 'filer', 'rate', 'section', 'tax_code', 'base', 'amount', 'reason', 'withholding_deposit_id'];
+    protected $fillable = ['branch_id', 'supplier_id', 'payee_id', 'withholding_tax_id', 'source_type', 'source_id', 'deduction_date', 'filer', 'rate', 'section', 'tax_code', 'base', 'amount', 'reason', 'withholding_deposit_id'];
 
     protected function casts(): array
     {
@@ -27,6 +27,11 @@ class WithholdingDeduction extends Model
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);
+    }
+
+    public function payee(): BelongsTo
+    {
+        return $this->belongsTo(Payee::class);
     }
 
     public function deposit(): BelongsTo

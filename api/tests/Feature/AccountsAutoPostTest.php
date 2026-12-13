@@ -148,7 +148,7 @@ class AccountsAutoPostTest extends TestCase
         // The books agree with the customer, supplier and stock records, and balance.
         $check = $this->getJson('/api/v1/accounts/books-check', $this->admin())->assertOk();
         $this->assertTrue($check->json('balanced'));
-        $this->assertSame([0, 0, 0, 0], array_column($check->json('rows'), 'difference'));
+        $this->assertSame([0, 0, 0, 0, 0], array_column($check->json('rows'), 'difference'));
         $tb = $this->getJson('/api/v1/accounts/trial-balance', $this->admin())->json();
         $this->assertSame($tb['total_debit'], $tb['total_credit']);
         // Automatic entries can't be reversed by hand.
